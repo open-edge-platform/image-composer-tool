@@ -240,13 +240,28 @@
 
 - `systemConfig.network.backend` now names the component that owns
   networking on the installed image, and ICT enables `systemd-networkd` only
-  when that owner is `systemd-networkd`. Two values join `systemd-networkd`
-  and `netplan`: `networkmanager` (NetworkManager owns networking) and
-  `none` (ICT leaves networking alone). `interfaces` can still only be
-  rendered for `systemd-networkd` and `netplan`; `networkmanager` and `none`
-  reject them. ICT logs a warning when `systemd-networkd` is selected and
-  NetworkManager is installed in the image, and when `networkmanager` is
-  selected without NetworkManager installed.
+  when that owner is `systemd-networkd`. Two new values join
+  `systemd-networkd` and `netplan`: `networkmanager` (NetworkManager owns
+  networking) and `none` (ICT leaves networking alone); `interfaces` can
+  still only be rendered for `systemd-networkd` and `netplan`. Every OS
+  default config that ships a networkd DHCP drop-in (`dhcp.network` /
+  `99-dhcp-en.network`) now declares `backend: systemd-networkd`, and the
+  el10 raw default, which installs NetworkManager, declares
+  `networkmanager`, so an image with no network section still gets DHCP.
+  This fixes images that lost their network when ICT stopped enabling
+  `systemd-networkd` for an unset backend: Debian-family images have no
+  other service that enables it, so minimal Ubuntu, Debian and eLxr images
+  that install no NetworkManager or cloud-init booted with a DHCP drop-in
+  nothing read. Templates that install NetworkManager now set `backend:
+  networkmanager`, and Debian-family templates that rely on cloud-init set
+  `backend: netplan` (cloud-init renders netplan config and the netplan
+  generator enables the renderer at boot); neither gets `systemd-networkd`
+  enabled alongside the real owner. A custom template that installs
+  NetworkManager or cloud-init on top of an OS default should set the
+  matching backend; ICT logs a warning when `systemd-networkd` is selected
+  and NetworkManager is installed. A unit test over the shipped templates
+  fails if one resolves to `systemd-networkd` while installing
+  NetworkManager or cloud-init.
 - Building ICT now requires Go 1.26 or newer.
 - Ubuntu 26.04 is now a supported build host, alongside Ubuntu 24.04. CI
   runs the host-sensitive unit tests and builds minimal raw images on an
@@ -472,6 +487,14 @@
 
 *Unattended ISO*
 
+- the four EdgePack unattended-ISO templates now set
+  `systemConfig.network.backend: netplan` explicitly. Leaving it unset made
+  ICT also enable `systemd-networkd`, whose unit ships with the base
+  `systemd` package, and it then competed with NetworkManager and
+  cloud-init's netplan output for control of the NIC. DHCP still succeeded
+  and `nmcli` still reported "connected", but routing became inconsistent
+  and outbound connectivity failed. See the `systemConfig.network.backend`
+  entry below for how ICT now decides when to enable `systemd-networkd`.
 - The live installer aborted on installer environments with a merged
   `/usr`, such as the Ubuntu 26.04 initramfs, with `command chroot full path
   recorded in [/usr/sbin/chroot] not exist`. ICT now also finds `chroot` and
