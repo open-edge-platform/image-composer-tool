@@ -105,7 +105,7 @@ targets:
 // do routes a request through the full mux + middleware and returns the recorder.
 func (s *Server) do(req *http.Request) *httptest.ResponseRecorder {
 	rr := httptest.NewRecorder()
-	withMiddleware(s.routes()).ServeHTTP(rr, req)
+	withMiddleware(authenticateAPI(s.auth, s.routes())).ServeHTTP(rr, req)
 	return rr
 }
 
@@ -956,7 +956,7 @@ func TestHandleListBuilds(t *testing.T) {
 func TestOEPInstallerTokenMapping(t *testing.T) {
 	t.Parallel()
 	token := "  github_pat_x \n"
-	req := toBuildRequest(httpapi.BuildRequest{Yaml: optStr("y"), OepInstallerToken: &token})
+	req := toBuildRequest(httpapi.BuildRequest{Yaml: optStr("y"), OepInstallerToken: &token}, "")
 	if req.OEPInstallerToken != "github_pat_x" {
 		t.Errorf("OEPInstallerToken = %q, want trimmed", req.OEPInstallerToken)
 	}
