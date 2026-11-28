@@ -19,43 +19,28 @@ type overlayProvenanceArtifacts struct {
 	buildSidePath string
 }
 
-func stageOverlayProvenanceArtifacts(template *config.ImageTemplate, info *BaselineInfo, rootMount string, plan *ResolutionPlan, report *FinalInventoryReport) (*overlayProvenanceArtifacts, error) {
+func stageOverlayProvenanceArtifacts(template *config.ImageTemplate, info *BaselineInfo, rootMount string, report *FinalInventoryReport) (*overlayProvenanceArtifacts, error) {
 	if template == nil {
 		return nil, fmt.Errorf("overlay provenance: image template cannot be nil")
 	}
 	binaryPackages := make([]manifest.ProvenanceBinary, 0)
+	sourceMap := make(map[string]manifest.ProvenanceSource)
 	if report != nil {
 		for _, pkg := range report.Packages {
 			if pkg.Class == ReconciliationRemoved {
 				continue
 			}
-			mappingStatus := manifest.ProvenanceStatusOriginUnknown
-			if pkg.CoverageGap {
-				mappingStatus = manifest.ProvenanceStatusOriginUnknown
-			} else if pkg.Class == ReconciliationResolvedAndInstalled && pkg.SourceName != "" {
-				mappingStatus = manifest.ProvenanceStatusResolved
-			} else if pkg.Class == ReconciliationBaselineRetained {
-				mappingStatus = manifest.ProvenanceStatusOriginUnknown
-			}
 			binaryPackages = append(binaryPackages, manifest.ProvenanceBinary{
 				Name: pkg.Name, Version: pkg.Version, Arch: pkg.Arch, MultiArch: pkg.MultiArch,
-				SourceName: pkg.SourceName, SourceVersion: pkg.SourceVersion, RepositoryID: pkg.RepositoryID,
-				InventoryClass: string(pkg.Class), MappingStatus: mappingStatus, CoverageGap: pkg.CoverageGap,
+				SourceName: pkg.SourceName, SourceVersion: pkg.SourceVersion,
+				InventoryClass: string(pkg.Class), MappingStatus: provenanceMappingStatus(pkg), CoverageGap: pkg.CoverageGap,
 			})
-		}
-	}
-
-	sourceMap := make(map[string]manifest.ProvenanceSource)
-	if plan != nil {
-		for _, pkg := range append(append([]ResolvedPackage{}, plan.Closure...), plan.ToInstall...) {
-			if pkg.SourceName == "" {
-				continue
-			}
-			key := pkg.SourceRepository + "\x00" + pkg.SourceName + "\x00" + pkg.SourceVersion
-			sourceMap[key] = manifest.ProvenanceSource{
-				Name: pkg.SourceName, Version: pkg.SourceVersion, RepositoryID: pkg.SourceRepository,
-				MappingStatus:     manifest.ProvenanceStatusResolved,
-				ArtifactRetrieval: manifest.ProvenanceArtifactNotRequested,
+			if pkg.hasVerifiedSource() {
+				binaryPackages[len(binaryPackages)-1].RepositoryID = pkg.RepositoryID
+				key := pkg.RepositoryID + "\x00" + pkg.SourceName + "\x00" + pkg.SourceVersion
+				if _, found := sourceMap[key]; !found {
+					sourceMap[key] = provenanceSource(pkg)
+				}
 			}
 		}
 	}
@@ -120,6 +105,37 @@ func stageOverlayProvenanceArtifacts(template *config.ImageTemplate, info *Basel
 		return nil, fmt.Errorf("writing build-side provenance manifest: %w", err)
 	}
 	return &overlayProvenanceArtifacts{embeddedPath: embeddedPath, buildSidePath: buildSidePath}, nil
+}
+
+func provenanceMappingStatus(pkg ReconciledPackage) string {
+	if pkg.Class != ReconciliationResolvedAndInstalled || pkg.CoverageGap {
+		return manifest.ProvenanceStatusOriginUnknown
+	}
+	if pkg.hasVerifiedSource() {
+		return manifest.ProvenanceStatusResolved
+	}
+	if pkg.MappingStatus == "" || pkg.MappingStatus == manifest.ProvenanceStatusResolved {
+		return manifest.ProvenanceStatusUnavailable
+	}
+	return pkg.MappingStatus
+}
+
+func provenanceSource(pkg ReconciledPackage) manifest.ProvenanceSource {
+	evidence := pkg.SourceEvidence
+	status := "verified"
+	if evidence.Offline {
+		status = "verified-offline"
+	}
+	source := manifest.ProvenanceSource{
+		Name: pkg.SourceName, Version: pkg.SourceVersion, RepositoryID: evidence.RepositoryID,
+		ReleaseDigest: evidence.ReleaseDigest, SourceIndexDigest: evidence.IndexDigest,
+		SigningKeyFingerprint: evidence.SigningKeyFingerprint, RepositoryStatus: status,
+		MappingStatus: manifest.ProvenanceStatusResolved, ArtifactRetrieval: manifest.ProvenanceArtifactNotRequested,
+	}
+	for _, artifact := range evidence.Artifacts {
+		source.Artifacts = append(source.Artifacts, manifest.ProvenanceArtifact(artifact))
+	}
+	return source
 }
 
 func finalizeOverlayProvenance(buildSidePath, destination, imageSHA256 string) error {

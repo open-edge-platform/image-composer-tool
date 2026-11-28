@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
+	"github.com/open-edge-platform/image-composer-tool/internal/config/manifest"
+	"github.com/open-edge-platform/image-composer-tool/internal/ospackage"
 )
 
 // ReconciliationClass describes the evidence for a package in the final inventory.
@@ -22,15 +24,26 @@ const (
 
 // ReconciledPackage is one package or removal in the final overlay inventory view.
 type ReconciledPackage struct {
-	Name          string
-	Version       string
-	Arch          string
-	MultiArch     string
-	SourceName    string
-	SourceVersion string
-	RepositoryID  string
-	Class         ReconciliationClass
-	CoverageGap   bool
+	Name           string
+	Version        string
+	Arch           string
+	MultiArch      string
+	SourceName     string
+	SourceVersion  string
+	RepositoryID   string
+	MappingStatus  string
+	SourceEvidence *ospackage.SourceEvidence
+	Class          ReconciliationClass
+	CoverageGap    bool
+}
+
+func (pkg ReconciledPackage) hasVerifiedSource() bool {
+	evidence := pkg.SourceEvidence
+	return pkg.Class == ReconciliationResolvedAndInstalled && !pkg.CoverageGap &&
+		pkg.MappingStatus == manifest.ProvenanceStatusResolved && pkg.SourceName != "" && pkg.SourceVersion != "" &&
+		evidence != nil && pkg.RepositoryID != "" && pkg.RepositoryID == evidence.RepositoryID &&
+		evidence.ReleaseDigest != "" && evidence.IndexDigest != "" && evidence.SigningKeyFingerprint != "" &&
+		len(evidence.Artifacts) > 0
 }
 
 // FinalInventoryReport compares the baseline and final dpkg inventories against
@@ -78,6 +91,8 @@ func ReconcileFinalInventory(baseline, final []BaselinePackage, plan *Resolution
 			reconciled.SourceName = resolved.SourceName
 			reconciled.SourceVersion = resolved.SourceVersion
 			reconciled.RepositoryID = resolved.SourceRepository
+			reconciled.MappingStatus = resolved.SourceMappingStatus
+			reconciled.SourceEvidence = resolved.SourceEvidence
 		} else if _, found := baselineByIdentity[key]; found {
 			reconciled.Class = ReconciliationBaselineRetained
 		} else {
@@ -137,8 +152,7 @@ func EvaluateSourceProvenancePolicy(policy *config.SourceProvenancePolicy, repor
 		if pkg.Class == ReconciliationRemoved {
 			continue
 		}
-		resolved := pkg.Class == ReconciliationResolvedAndInstalled && pkg.SourceName != "" && pkg.SourceVersion != "" && pkg.RepositoryID != ""
-		if !resolved {
+		if !pkg.hasVerifiedSource() {
 			result.Unresolved = append(result.Unresolved, pkg.Name+"@"+pkg.Version+":"+pkg.Arch)
 		}
 	}
@@ -168,8 +182,7 @@ func EvaluateSourceProvenancePolicy(policy *config.SourceProvenancePolicy, repor
 			if !matched {
 				continue
 			}
-			resolved := pkg.Class == ReconciliationResolvedAndInstalled && pkg.SourceName != "" && pkg.SourceVersion != "" && pkg.RepositoryID != ""
-			if !resolved {
+			if !pkg.hasVerifiedSource() {
 				result.Failures = append(result.Failures, pkg.Name+"@"+pkg.Version+":"+pkg.Arch)
 			}
 		}

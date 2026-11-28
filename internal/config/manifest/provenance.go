@@ -17,6 +17,7 @@ const (
 	ProvenanceStatusDisabled             = "disabled"
 	ProvenanceStatusOriginUnknown        = "origin-unknown"
 	ProvenanceStatusSourceIndexMissing   = "source-index-missing"
+	ProvenanceStatusSourceIndexExpired   = "source-index-expired"
 	ProvenanceStatusSourceVersionMissing = "source-version-missing"
 	ProvenanceStatusNetworkError         = "network-error"
 	ProvenanceStatusVerificationFailed   = "verification-failed"

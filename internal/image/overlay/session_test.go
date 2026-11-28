@@ -31,14 +31,14 @@ type builderSeams struct {
 	extractPackages func(string, string) ([]BaselinePackage, error)
 	resize          func(*config.ImageTemplate, *Context, *Layout, *ResolutionPlan) error
 	sbom            func(*config.ImageTemplate, *BaselineInfo, string, *ResolutionPlan, *PreflightReport) (*overlaySBOMArtifacts, error)
-	provenance      func(*config.ImageTemplate, *BaselineInfo, string, *ResolutionPlan, *FinalInventoryReport) (*overlayProvenanceArtifacts, error)
+	provenance      func(*config.ImageTemplate, *BaselineInfo, string, *FinalInventoryReport) (*overlayProvenanceArtifacts, error)
 	emit            func(*config.ImageTemplate, string, string, *overlaySBOMArtifacts) (string, error)
 	inspect         func(string) error
 	convert         func(string, *config.ImageTemplate) error
 }
 
 func saveBuilderSeams() builderSeams {
-	builderProvenanceFn = func(*config.ImageTemplate, *BaselineInfo, string, *ResolutionPlan, *FinalInventoryReport) (*overlayProvenanceArtifacts, error) {
+	builderProvenanceFn = func(*config.ImageTemplate, *BaselineInfo, string, *FinalInventoryReport) (*overlayProvenanceArtifacts, error) {
 		return nil, nil
 	}
 	builderExtractPackagesFn = func(root string, packageType string) ([]BaselinePackage, error) {

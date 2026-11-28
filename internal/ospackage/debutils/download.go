@@ -45,6 +45,8 @@ type RepoConfig struct {
 	Name          string // human-readable name from name=
 	PkgList       string
 	PkgPrefix     string
+	Suite         string
+	Component     string
 	GPGCheck      bool
 	RepoGPGCheck  bool
 	Enabled       bool
@@ -577,7 +579,7 @@ func PackagesFromMultipleRepos() ([]ospackage.PackageInfo, error) {
 	for i, repoCfg := range RepoCfgs {
 		log.Infof("fetching packages from repository %d: %s (%s)", i+1, repoCfg.Name, repoCfg.PkgList)
 
-		packages, err := ParseRepositoryMetadata(repoCfg.PkgPrefix, repoCfg.PkgList, repoCfg.ReleaseFile, repoCfg.ReleaseSign, repoCfg.PbGPGKey, repoCfg.BuildPath, repoCfg.Arch, repoCfg.AllowPackages)
+		packages, err := packagesFromRepoConfig(repoCfg)
 		if err != nil {
 			log.Warnf("Failed to parse repository %s: %v", repoCfg.Name, err)
 			failedRepos = append(failedRepos, repoCfg.Name)
@@ -595,6 +597,20 @@ func PackagesFromMultipleRepos() ([]ospackage.PackageInfo, error) {
 
 	log.Infof("found total of %d packages from %d repositories", len(allPackages), len(RepoCfgs))
 	return allPackages, nil
+}
+
+func packagesFromRepoConfig(repo RepoConfig) ([]ospackage.PackageInfo, error) {
+	packages, err := ParseRepositoryMetadata(repo.PkgPrefix, repo.PkgList, repo.ReleaseFile,
+		repo.ReleaseSign, repo.PbGPGKey, repo.BuildPath, repo.Arch, repo.AllowPackages)
+	if err != nil {
+		return nil, err
+	}
+	for index := range packages {
+		packages[index].BinaryRepository = ospackage.BinaryRepository{
+			ID: repo.Name, URL: repo.PkgPrefix, Suite: repo.Suite, Component: repo.Component,
+		}
+	}
+	return packages, nil
 }
 
 func repoMetadataBuildPath(id, baseURL, codename, arch, component, packageListURL string) string {
@@ -745,6 +761,8 @@ func BuildRepoConfigs(userRepoList []Repository, arch string) ([]RepoConfig, err
 					ReleaseFile:   releaseFileURL,
 					ReleaseSign:   releaseSignURL,
 					PkgPrefix:     baseURL,
+					Suite:         codename,
+					Component:     componentName,
 					Name:          id,
 					GPGCheck:      true,
 					RepoGPGCheck:  true,
@@ -855,20 +873,22 @@ func initializeUserRepoCfgs() error {
 	log.Infof("fetching packages from %s", "user package list")
 
 	var repoList []Repository
-	repoGroup := "custrepo"
-	for i, repo := range UserRepo {
+	for _, repo := range UserRepo {
 		// if baseURL is a placeholder, dont process it
 		if repo.URL == "<URL>" || repo.URL == "" {
 			continue
 		}
 
-		baseURL := strings.TrimPrefix(strings.TrimPrefix(repo.URL, "http://"), "https://")
+		id := repo.ID
+		if id == "" {
+			id = "user-" + repo.Codename
+		}
 		priority := repo.Priority
 		if priority == 0 {
 			priority = 500
 		}
 		repoList = append(repoList, Repository{
-			ID:            fmt.Sprintf("%s%d", repoGroup+"-"+baseURL, i+1),
+			ID:            id,
 			Codename:      repo.Codename,
 			URL:           repo.URL,
 			Path:          repo.Path,
@@ -904,7 +924,7 @@ func UserPackages() ([]ospackage.PackageInfo, error) {
 
 	var allUserPackages []ospackage.PackageInfo
 	for _, rpItx := range UserRepoCfgs {
-		userPkgs, err := ParseRepositoryMetadata(rpItx.PkgPrefix, rpItx.PkgList, rpItx.ReleaseFile, rpItx.ReleaseSign, rpItx.PbGPGKey, rpItx.BuildPath, rpItx.Arch, rpItx.AllowPackages)
+		userPkgs, err := packagesFromRepoConfig(rpItx)
 		if err != nil {
 			return nil, fmt.Errorf("parsing user repo failed: %w", err)
 		}

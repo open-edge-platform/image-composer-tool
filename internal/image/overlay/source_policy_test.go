@@ -4,13 +4,17 @@ import (
 	"testing"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
+	"github.com/open-edge-platform/image-composer-tool/internal/config/manifest"
 )
 
 func TestEvaluateSourceProvenancePolicy(t *testing.T) {
 	t.Parallel()
 
 	report := FinalInventoryReport{Packages: []ReconciledPackage{
-		{Name: "linux-image-1", Version: "1", Arch: "amd64", SourceName: "linux", SourceVersion: "1", RepositoryID: "repo-a", Class: ReconciliationResolvedAndInstalled},
+		{Name: "linux-image-1", Version: "1", Arch: "amd64", SourceName: "linux", SourceVersion: "1", RepositoryID: "repo-a",
+			Class: ReconciliationResolvedAndInstalled, MappingStatus: manifest.ProvenanceStatusResolved, SourceEvidence: verifiedSourceFixture()},
+		{Name: "unverified", Version: "1", Arch: "amd64", SourceName: "unverified", SourceVersion: "1", RepositoryID: "repo-a",
+			Class: ReconciliationResolvedAndInstalled, MappingStatus: manifest.ProvenanceStatusResolved},
 		{Name: "mesa-dri", Version: "26", Arch: "amd64", Class: ReconciliationBaselineRetained},
 		{Name: "scripted", Version: "1", Arch: "amd64", Class: ReconciliationScriptInstalled, CoverageGap: true},
 		{Name: "old", Version: "1", Arch: "amd64", Class: ReconciliationRemoved},
@@ -25,7 +29,8 @@ func TestEvaluateSourceProvenancePolicy(t *testing.T) {
 	}{
 		{"nil is advisory", nil, 0, 0, false},
 		{"advisory", &config.SourceProvenancePolicy{Mode: "advisory"}, 0, 0, false},
-		{"strict all", &config.SourceProvenancePolicy{Mode: "strict-all"}, 2, 0, true},
+		{"strict all", &config.SourceProvenancePolicy{Mode: "strict-all"}, 3, 0, true},
+		{"strict critical unverified", &config.SourceProvenancePolicy{Mode: "strict-critical", CriticalPackages: []string{"unverified"}}, 1, 0, true},
 		{"strict critical mesa", &config.SourceProvenancePolicy{Mode: "strict-critical", CriticalPackages: []string{"mesa-*"}}, 1, 0, true},
 		{"strict critical absent", &config.SourceProvenancePolicy{Mode: "strict-critical", CriticalPackages: []string{"ffmpeg-*"}}, 0, 1, false},
 	}

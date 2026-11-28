@@ -523,7 +523,7 @@ func (b *Builder) Postprocess(buildErr error) (err error) {
 	// documents in the temp dir for the emit stage to place beside the artifact.
 	var sbomArtifacts *overlaySBOMArtifacts
 	if err := b.timeStage("Generate Provenance", func() error {
-		artifacts, perr := builderProvenanceFn(b.template, b.info, b.layout.RootMount, b.plan, b.finalInventoryReport)
+		artifacts, perr := builderProvenanceFn(b.template, b.info, b.layout.RootMount, b.finalInventoryReport)
 		if perr != nil {
 			return fmt.Errorf("overlay postprocess: provenance generation failed: %w", perr)
 		}
@@ -904,7 +904,7 @@ func contributedPackages(info *BaselineInfo, plan *ResolutionPlan) []ospackage.P
 			Checksums:   rp.Checksums,
 			SourceName:  rp.SourceName, SourceVersion: rp.SourceVersion,
 			SourceRepository: rp.SourceRepository, SourceMappingStatus: rp.SourceMappingStatus,
-			SourceArtifacts: append([]string(nil), rp.SourceArtifacts...),
+			SourceEvidence: rp.SourceEvidence,
 		})
 	}
 	return pkgs

@@ -47,29 +47,30 @@ func findSourcePackage(packages []SourcePackageMetadata, name, version string) (
 	return match, nil
 }
 
-func verifySourceRelease(release, signature, key []byte, inRelease bool) ([]byte, error) {
+func verifySourceRelease(release, signature, key []byte, inRelease bool) ([]byte, string, error) {
 	keyring, err := parseKeyring(key)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid signing key: %w", errSourceVerification, err)
+		return nil, "", fmt.Errorf("%w: invalid signing key: %w", errSourceVerification, err)
 	}
 	if inRelease {
 		block, rest := clearsign.Decode(release)
 		if block == nil || len(bytes.TrimSpace(rest)) != 0 {
-			return nil, fmt.Errorf("%w: invalid InRelease", errSourceVerification)
+			return nil, "", fmt.Errorf("%w: invalid InRelease", errSourceVerification)
 		}
-		if _, err := block.VerifySignature(keyring, &packet.Config{}); err != nil {
-			return nil, fmt.Errorf("%w: invalid InRelease signature: %w", errSourceVerification, err)
+		signer, err := block.VerifySignature(keyring, &packet.Config{})
+		if err != nil {
+			return nil, "", fmt.Errorf("%w: invalid InRelease signature: %w", errSourceVerification, err)
 		}
-		return block.Plaintext, nil
+		return block.Plaintext, hex.EncodeToString(signer.PrimaryKey.Fingerprint), nil
 	}
-	_, err = openpgp.CheckArmoredDetachedSignature(keyring, bytes.NewReader(release), bytes.NewReader(signature), &packet.Config{})
+	signer, err := openpgp.CheckArmoredDetachedSignature(keyring, bytes.NewReader(release), bytes.NewReader(signature), &packet.Config{})
 	if err != nil {
-		_, err = openpgp.CheckDetachedSignature(keyring, bytes.NewReader(release), bytes.NewReader(signature), &packet.Config{})
+		signer, err = openpgp.CheckDetachedSignature(keyring, bytes.NewReader(release), bytes.NewReader(signature), &packet.Config{})
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid Release signature: %w", errSourceVerification, err)
+		return nil, "", fmt.Errorf("%w: invalid Release signature: %w", errSourceVerification, err)
 	}
-	return release, nil
+	return release, hex.EncodeToString(signer.PrimaryKey.Fingerprint), nil
 }
 
 type SourceIndexMetadata struct {

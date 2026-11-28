@@ -43,15 +43,16 @@ type SourceRepositoryOptions struct {
 }
 
 type SourceRepositoryResult struct {
-	Packages      []SourcePackageMetadata
-	Release       []byte
-	Signature     []byte
-	InRelease     bool
-	Index         []byte
-	IndexMetadata sourceIndexMetadata
-	Offline       bool
-	Expired       bool
-	ValidUntil    time.Time
+	SigningKeyFingerprint string
+	Packages              []SourcePackageMetadata
+	Release               []byte
+	Signature             []byte
+	InRelease             bool
+	Index                 []byte
+	IndexMetadata         sourceIndexMetadata
+	Offline               bool
+	Expired               bool
+	ValidUntil            time.Time
 }
 
 type sourceRepositoryOptions = SourceRepositoryOptions
@@ -116,10 +117,11 @@ func fetchSourceRepository(ctx context.Context, options sourceRepositoryOptions)
 	if err != nil {
 		return nil, fmt.Errorf("fetch source Release metadata: %w", err)
 	}
-	verified, err := verifySourceRelease(result.Release, result.Signature, options.Key, result.InRelease)
+	verified, fingerprint, err := verifySourceRelease(result.Release, result.Signature, options.Key, result.InRelease)
 	if err != nil {
 		return nil, err
 	}
+	result.SigningKeyFingerprint = fingerprint
 	result.ValidUntil, result.Expired, err = sourceReleaseExpiry(verified)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errSourceVerification, err)
@@ -278,10 +280,11 @@ func loadSourceCache(options sourceRepositoryOptions) (*sourceRepositoryResult, 
 	if sourceCacheSnapshotKey(options, result) != string(key) {
 		return nil, fmt.Errorf("source cache identity mismatch")
 	}
-	verified, err := verifySourceRelease(result.Release, result.Signature, options.Key, result.InRelease)
+	verified, fingerprint, err := verifySourceRelease(result.Release, result.Signature, options.Key, result.InRelease)
 	if err != nil {
 		return nil, err
 	}
+	result.SigningKeyFingerprint = fingerprint
 	result.ValidUntil, result.Expired, err = sourceReleaseExpiry(verified)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errSourceVerification, err)
