@@ -66,7 +66,10 @@ func TestVerifySourceRelease(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := verifySourceRelease(tt.release, tt.signature, tt.key, tt.inRelease)
+			got, fingerprint, err := verifySourceRelease(tt.release, tt.signature, tt.key, tt.inRelease)
+			if err == nil && fingerprint == "" {
+				t.Error("verified Release missing signing key fingerprint")
+			}
 			if tt.wantErr {
 				if !errors.Is(err, errSourceVerification) || got != nil {
 					t.Fatalf("verifySourceRelease = %q, %v; want verification error", got, err)

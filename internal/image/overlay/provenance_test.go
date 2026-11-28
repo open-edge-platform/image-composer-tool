@@ -9,7 +9,17 @@ import (
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
 	"github.com/open-edge-platform/image-composer-tool/internal/config/manifest"
+	"github.com/open-edge-platform/image-composer-tool/internal/ospackage"
 )
+
+func verifiedSourceFixture() *ospackage.SourceEvidence {
+	digest := strings.Repeat("a", 64)
+	return &ospackage.SourceEvidence{
+		RepositoryID: "repo-a", ReleaseDigest: digest, IndexDigest: digest,
+		SigningKeyFingerprint: strings.Repeat("b", 40),
+		Artifacts:             []ospackage.SourceArtifact{{Filename: "test.dsc", URL: "https://example.test/test.dsc", Size: 42, SHA256: digest}},
+	}
+}
 
 func TestStageOverlayProvenanceArtifacts(t *testing.T) {
 	t.Parallel()
@@ -19,17 +29,17 @@ func TestStageOverlayProvenanceArtifacts(t *testing.T) {
 		Image:  config.ImageInfo{Name: "edge", Version: "1.0"},
 		Target: config.TargetInfo{OS: "ubuntu", Dist: "24.04", Arch: "amd64", ImageType: "raw"},
 	}
-	plan := &ResolutionPlan{ToInstall: []ResolvedPackage{{
-		Name: "gstreamer1.0-tools", Version: "1.28.2", Arch: "amd64",
-		SourceName: "gstreamer1.0", SourceVersion: "1.28.2", SourceRepository: "repo-a",
-	}}}
 	report := &FinalInventoryReport{Packages: []ReconciledPackage{{
 		Name: "gstreamer1.0-tools", Version: "1.28.2", Arch: "amd64",
 		SourceName: "gstreamer1.0", SourceVersion: "1.28.2", RepositoryID: "repo-a",
-		Class: ReconciliationResolvedAndInstalled,
+		Class:         ReconciliationResolvedAndInstalled,
+		MappingStatus: manifest.ProvenanceStatusResolved, SourceEvidence: verifiedSourceFixture(),
+	}, {
+		Name: "unverified", Version: "1", Arch: "amd64", SourceName: "unverified", SourceVersion: "1",
+		Class: ReconciliationResolvedAndInstalled, MappingStatus: manifest.ProvenanceStatusVerificationFailed,
 	}}}
 
-	artifacts, err := stageOverlayProvenanceArtifacts(template, &BaselineInfo{OS: "ubuntu", Arch: "amd64"}, root, plan, report)
+	artifacts, err := stageOverlayProvenanceArtifacts(template, &BaselineInfo{OS: "ubuntu", Arch: "amd64"}, root, report)
 	if err != nil {
 		t.Fatalf("stageOverlayProvenanceArtifacts: %v", err)
 	}
@@ -45,18 +55,24 @@ func TestStageOverlayProvenanceArtifacts(t *testing.T) {
 	if embedded.ImageSHA256 != "" {
 		t.Errorf("embedded provenance contains image digest %q", embedded.ImageSHA256)
 	}
-	if len(embedded.BinaryPackages) != 1 || embedded.BinaryPackages[0].SourceName != "gstreamer1.0" ||
-		embedded.BinaryPackages[0].MappingStatus != manifest.ProvenanceStatusResolved {
+	if len(embedded.BinaryPackages) != 2 || embedded.BinaryPackages[0].SourceName != "gstreamer1.0" ||
+		embedded.BinaryPackages[0].MappingStatus != manifest.ProvenanceStatusResolved ||
+		embedded.BinaryPackages[1].MappingStatus != manifest.ProvenanceStatusVerificationFailed {
 		t.Errorf("unexpected embedded binary records: %+v", embedded.BinaryPackages)
 	}
 	if len(embedded.SourcePackages) != 1 || embedded.SourcePackages[0].ArtifactRetrieval != manifest.ProvenanceArtifactNotRequested {
-		t.Errorf("unexpected source records: %+v", embedded.SourcePackages)
+		t.Fatalf("unexpected source records: %+v", embedded.SourcePackages)
+	}
+	source := embedded.SourcePackages[0]
+	if evidence := verifiedSourceFixture(); source.SigningKeyFingerprint != evidence.SigningKeyFingerprint ||
+		len(source.Artifacts) != 1 || source.Artifacts[0] != manifest.ProvenanceArtifact(evidence.Artifacts[0]) {
+		t.Errorf("verified source evidence was not preserved: %+v", source)
 	}
 	if artifacts.embeddedPath == "" || artifacts.buildSidePath == "" {
 		t.Errorf("missing staged provenance paths: %+v", artifacts)
 	}
 
-	plan = &ResolutionPlan{ToInstall: []ResolvedPackage{{Name: "tree", Version: "2", Arch: "amd64", Type: "deb"}}}
+	plan := &ResolutionPlan{ToInstall: []ResolvedPackage{{Name: "tree", Version: "2", Arch: "amd64", Type: "deb"}}}
 	spdxArtifacts, err := stageOverlaySBOMArtifacts(template, &BaselineInfo{PackageType: "deb"}, root, plan, nil)
 	if err != nil {
 		t.Fatalf("stageOverlaySBOMArtifacts after provenance: %v", err)

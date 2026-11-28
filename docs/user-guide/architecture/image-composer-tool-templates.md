@@ -806,6 +806,53 @@ published by `aptly`-based repositories that don't also serve a separate
 See [Multiple Package Repository Support](./image-composer-tool-multi-repo-support.md)
 for detailed configuration guidance.
 
+#### Opt-in source provenance
+
+For Debian-based overlay builds, add `sourceProvenance` to a template repository
+to request exact source-package locations and checksums without downloading
+source artifacts:
+
+```yaml
+packageRepositories:
+  - codename: resolute
+    url: https://packages.example.org/ubuntu/snapshot/
+    pkey: https://packages.example.org/key.gpg
+    component: main
+    sourceProvenance:
+      enabled: true
+      url: https://sources.example.org/ubuntu/snapshot/
+      codename: resolute
+      component: main
+      pkey: https://sources.example.org/key.gpg
+
+sourceProvenancePolicy:
+  mode: advisory # advisory | strict-all | strict-critical
+  criticalPackages:
+    - linux-image-*
+    - mesa-*
+```
+
+Omitting `sourceProvenance` or setting `enabled: false` makes no source-index
+requests. Source repository URL, suite/codename, component, and signing keys can
+be independently overridden. ICT looks up the exact source name and version
+only in the source repository associated with the selected binary repository.
+For a multi-component repository, discovery uses the selected binary component
+unless the source override names a single different component. It does not try
+another repository when the source is missing.
+
+A mapping is resolved only when ICT verifies the signed Release and the
+matching Sources index and records the exact source entry's artifact checksums.
+An unexpired cache reverified offline can satisfy this check; expired or
+unverifiable metadata cannot. The manifest records the artifact URLs, sizes,
+and SHA-256 checksums without claiming the source files were downloaded.
+
+Advisory mode reports gaps; strict-all fails unresolved final installed packages;
+strict-critical fails unresolved packages matching the critical selector list.
+A selector with no installed match is reported as absent, not as a failure.
+Retained baseline and script-installed packages are not attributed to a
+repository from their dpkg `Source` fields alone. Create builds, local
+repositories, and RPM targets do not produce this source evidence.
+
 ---
 
 ### `systemConfig`

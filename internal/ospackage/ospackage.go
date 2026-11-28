@@ -1,5 +1,28 @@
 package ospackage
 
+type BinaryRepository struct {
+	ID        string
+	URL       string
+	Suite     string
+	Component string
+}
+
+type SourceArtifact struct {
+	Filename string
+	URL      string
+	Size     uint64
+	SHA256   string
+}
+
+type SourceEvidence struct {
+	RepositoryID          string
+	ReleaseDigest         string
+	IndexDigest           string
+	SigningKeyFingerprint string
+	Offline               bool
+	Artifacts             []SourceArtifact
+}
+
 // PackageInfo holds everything you need to fetch + verify one artifact.
 type PackageInfo struct {
 	Name                string // e.g. file name "abseil-cpp.rpm"
@@ -12,6 +35,8 @@ type PackageInfo struct {
 	SourceVersion       string
 	SourceRepository    string
 	SourceMappingStatus string
+	SourceEvidence      *SourceEvidence
+	BinaryRepository    BinaryRepository
 	Arch                string // e.g. "x86_64", "noarch", "src"
 	MultiArch           string
 	URL                 string // download URL
