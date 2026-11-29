@@ -124,14 +124,93 @@ func TestAddImageConfigs(t *testing.T) {
 	})
 }
 
+// The default stage runs the commands that carry no stage, in order, and leaves the
+// post-bootloader ones for postBootloaderImageConfig, which runs only those. A command with an unknown
+// stage is an error, never silently skipped.
+func TestConfigurationStages(t *testing.T) {
+	originalExecutor := shell.Default
+	t.Cleanup(func() { shell.Default = originalExecutor })
+
+	cmds := []config.ConfigurationInfo{
+		{Cmd: "echo first"},
+		{Cmd: "echo late", Stage: config.ConfigurationStagePostBootloader},
+		{Cmd: "echo second", Stage: config.ConfigurationStageDefault},
+	}
+	template := &config.ImageTemplate{SystemConfig: config.SystemConfig{Configurations: cmds}}
+	ran := func(rec *recordingExecutor) string { return strings.Join(rec.cmds, "\n") }
+
+	t.Run("default stage skips post-bootloader commands, keeps order", func(t *testing.T) {
+		rec := &recordingExecutor{}
+		shell.Default = rec
+		if err := addImageConfigs(t.TempDir(), template); err != nil {
+			t.Fatalf("addImageConfigs() err = %v", err)
+		}
+		got := ran(rec)
+		if strings.Contains(got, "late") {
+			t.Errorf("post-bootloader command ran in the default stage:\n%s", got)
+		}
+		if len(rec.cmds) != 2 || !strings.Contains(rec.cmds[0], "first") || !strings.Contains(rec.cmds[1], "second") {
+			t.Errorf("default stage ran %v, want [first second] in order", rec.cmds)
+		}
+	})
+
+	t.Run("post-bootloader stage runs only the post-bootloader commands", func(t *testing.T) {
+		rec := &recordingExecutor{}
+		shell.Default = rec
+		if err := postBootloaderImageConfig(t.TempDir(), template); err != nil {
+			t.Fatalf("postBootloaderImageConfig() err = %v", err)
+		}
+		if len(rec.cmds) != 1 || !strings.Contains(rec.cmds[0], "late") {
+			t.Errorf("post-bootloader stage ran %v, want only the late command", rec.cmds)
+		}
+	})
+
+	t.Run("no post-bootloader commands is a no-op", func(t *testing.T) {
+		rec := &recordingExecutor{}
+		shell.Default = rec
+		plain := &config.ImageTemplate{SystemConfig: config.SystemConfig{Configurations: []config.ConfigurationInfo{{Cmd: "echo x"}}}}
+		if err := postBootloaderImageConfig(t.TempDir(), plain); err != nil {
+			t.Fatalf("postBootloaderImageConfig() err = %v", err)
+		}
+		if len(rec.cmds) != 0 {
+			t.Errorf("ran %v, want nothing", rec.cmds)
+		}
+	})
+
+	t.Run("unknown stage is an error", func(t *testing.T) {
+		rec := &recordingExecutor{}
+		shell.Default = rec
+		bad := &config.ImageTemplate{SystemConfig: config.SystemConfig{Configurations: []config.ConfigurationInfo{{Cmd: "echo x", Stage: "post-boot"}}}}
+		for name, run := range map[string]func() error{
+			"default":         func() error { return addImageConfigs(t.TempDir(), bad) },
+			"post-bootloader": func() error { return postBootloaderImageConfig(t.TempDir(), bad) },
+		} {
+			err := run()
+			if err == nil || !strings.Contains(err.Error(), "unknown configurations stage") {
+				t.Errorf("%s stage: err = %v, want an unknown-stage error", name, err)
+			}
+		}
+		if len(rec.cmds) != 0 {
+			t.Errorf("a command with an unknown stage ran: %v", rec.cmds)
+		}
+	})
+}
+
 // recordingExecutor captures the exact command string handed to ExecCmd,
 // bypassing shell.MockExecutor's pattern matching so a test can assert the
 // literal built command rather than just that some pattern matched it.
 type recordingExecutor struct {
 	cmds []string
+	// onCmd, when set, is called with each command before it is recorded and may fail it.
+	onCmd func(cmdStr string) error
 }
 
 func (r *recordingExecutor) ExecCmd(cmdStr string, _ bool, _ string, _ []string) (string, error) {
+	if r.onCmd != nil {
+		if err := r.onCmd(cmdStr); err != nil {
+			return "", err
+		}
+	}
 	r.cmds = append(r.cmds, cmdStr)
 	return "", nil
 }
@@ -537,4 +616,131 @@ func TestPrepareInitramfsBinariesForDebInstall(t *testing.T) {
 		t.Fatalf("backups = %v", backups)
 	}
 	restoreInitramfsBinariesAfterDebInstall(installRoot, backups, diverted)
+}
+
+// A rootfs or initrd build installs no bootloader, so a post-bootloader command is rejected there.
+func TestCheckNoPostBootloaderStage(t *testing.T) {
+	post := []config.ConfigurationInfo{{Cmd: "echo late", Stage: config.ConfigurationStagePostBootloader}}
+	plain := []config.ConfigurationInfo{{Cmd: "echo early"}}
+	tests := []struct {
+		name    string
+		cmds    []config.ConfigurationInfo
+		wantErr bool
+	}{
+		{"post-bootloader command", post, true},
+		{"default-stage commands only", plain, false},
+		{"no commands", nil, false},
+	}
+	for _, tt := range tests {
+		for _, kind := range []string{"rootfs", "initrd"} {
+			t.Run(kind+" "+tt.name, func(t *testing.T) {
+				template := &config.ImageTemplate{SystemConfig: config.SystemConfig{Configurations: tt.cmds}}
+				err := checkNoPostBootloaderStage(template, kind)
+				if (err != nil) != tt.wantErr {
+					t.Fatalf("checkNoPostBootloaderStage() err = %v, wantErr %v", err, tt.wantErr)
+				}
+				if err != nil && !strings.Contains(err.Error(), kind) {
+					t.Errorf("error %q does not name the %s build", err, kind)
+				}
+			})
+		}
+	}
+}
+
+// recordingImageBoot stands in for the bootloader installation and records when it runs.
+type recordingImageBoot struct {
+	steps *[]string
+	err   error
+}
+
+func (b *recordingImageBoot) InstallImageBoot(string, map[string]string, *config.ImageTemplate, string) error {
+	*b.steps = append(*b.steps, "bootloader")
+	return b.err
+}
+
+// TestInstallBootAndSBOM_Order guards the stage's contract in the real flow: the bootloader is
+// installed first, then the post-bootloader commands run without the deployment-site proxy, then
+// the proxy is written, then the SBOM is generated. A late command that fails stops the flow
+// before the proxy and the SBOM.
+func TestInstallBootAndSBOM_Order(t *testing.T) {
+	originalExecutor := shell.Default
+	t.Cleanup(func() { shell.Default = originalExecutor })
+
+	setup := func(t *testing.T, lateCmd string, bootErr error) (*ImageOs, *[]string, func() bool) {
+		t.Helper()
+		installRoot := t.TempDir()
+		proxyWritten := func() bool {
+			_, err := os.Stat(filepath.Join(installRoot, "etc", "environment"))
+			return err == nil
+		}
+		var steps []string
+		shell.Default = &recordingExecutor{onCmd: func(cmdStr string) error {
+			switch {
+			case strings.Contains(cmdStr, "late-command"):
+				steps = append(steps, fmt.Sprintf("post-bootloader command (proxy written: %v)", proxyWritten()))
+				if lateCmd != "" {
+					return fmt.Errorf("%s", lateCmd)
+				}
+			case strings.Contains(cmdStr, "rpm -qa"):
+				steps = append(steps, fmt.Sprintf("sbom (proxy written: %v)", proxyWritten()))
+			}
+			return nil
+		}}
+
+		template := createTestImageTemplate()
+		template.Target.OS = "redhat-compatible-distro"
+		template.Target.ImageType = "raw"
+		template.FullPkgListBom = nil
+		template.SystemConfig.Proxy = config.ProxyConfig{HTTPProxy: "http://proxy.example.com:3128"}
+		template.SystemConfig.Configurations = []config.ConfigurationInfo{
+			{Cmd: "echo default"},
+			{Cmd: "echo late-command", Stage: config.ConfigurationStagePostBootloader},
+		}
+		imageOs := &ImageOs{
+			installRoot: installRoot,
+			template:    template,
+			chrootEnv:   &MockChrootEnv{chrootImageBuildDir: installRoot, pkgType: "rpm", chrootPath: "/chroot/install", chrootRoot: t.TempDir()},
+			imageBoot:   &recordingImageBoot{steps: &steps, err: bootErr},
+		}
+		return imageOs, &steps, proxyWritten
+	}
+
+	t.Run("bootloader, post-bootloader commands, proxy, SBOM", func(t *testing.T) {
+		imageOs, steps, proxyWritten := setup(t, "", nil)
+		if _, err := imageOs.installBootAndSBOM(map[string]string{}, "rpm"); err != nil {
+			t.Fatalf("installBootAndSBOM() err = %v", err)
+		}
+		want := []string{"bootloader", "post-bootloader command (proxy written: false)", "sbom (proxy written: true)"}
+		if strings.Join(*steps, "\n") != strings.Join(want, "\n") {
+			t.Errorf("steps = %q, want %q", *steps, want)
+		}
+		if !proxyWritten() {
+			t.Error("the deployment-site proxy was not written")
+		}
+	})
+
+	t.Run("a failing post-bootloader command stops before the proxy and the SBOM", func(t *testing.T) {
+		imageOs, steps, proxyWritten := setup(t, "install failed", nil)
+		_, err := imageOs.installBootAndSBOM(map[string]string{}, "rpm")
+		if err == nil || !strings.Contains(err.Error(), "install failed") {
+			t.Fatalf("installBootAndSBOM() err = %v, want the command failure", err)
+		}
+		want := []string{"bootloader", "post-bootloader command (proxy written: false)"}
+		if strings.Join(*steps, "\n") != strings.Join(want, "\n") {
+			t.Errorf("steps = %q, want %q", *steps, want)
+		}
+		if proxyWritten() {
+			t.Error("the proxy was written although a post-bootloader command failed")
+		}
+	})
+
+	t.Run("a bootloader failure runs no post-bootloader command", func(t *testing.T) {
+		imageOs, steps, _ := setup(t, "", fmt.Errorf("grub failed"))
+		if _, err := imageOs.installBootAndSBOM(map[string]string{}, "rpm"); err == nil {
+			t.Fatal("installBootAndSBOM() err = nil, want the bootloader failure")
+		}
+		if len(*steps) != 1 || (*steps)[0] != "bootloader" {
+			t.Errorf("steps = %q, want only the bootloader", *steps)
+		}
+	})
 }

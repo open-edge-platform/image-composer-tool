@@ -727,7 +727,23 @@
         "configurations": {
           "type": "array",
           "description": "Array of shell commands to execute during system configuration",
-          "items": { "type": "object", "additionalProperties": true }
+          "items": {
+            "type": "object",
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "description": "Shell command, run in a chroot of the image"
+              },
+              "stage": {
+                "type": "string",
+                "description": "WHEN to run the command. '' (default) runs it with the system configuration, before the bootloader and initramfs are built. 'post-bootloader' runs it after they are built: the last point where the image's content can change (the SBOM, read-only root, encryption, UKI and signing follow). Overlay builds run these commands after the GRUB configuration is regenerated.",
+                "enum": ["", "post-bootloader"],
+                "default": ""
+              }
+            },
+            "required": ["cmd"],
+            "additionalProperties": false
+          }
         },
         "kernel": { "$ref": "#/$defs/Kernel" },
         "dkms": { "$ref": "#/$defs/Dkms" },
