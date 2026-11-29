@@ -124,6 +124,78 @@ func TestAddImageConfigs(t *testing.T) {
 	})
 }
 
+// The default stage runs the commands that carry no stage, in order, and leaves the
+// post-bootloader ones for postBootloaderImageConfig, which runs only those. A command with an unknown
+// stage is an error, never silently skipped.
+func TestConfigurationStages(t *testing.T) {
+	originalExecutor := shell.Default
+	t.Cleanup(func() { shell.Default = originalExecutor })
+
+	cmds := []config.ConfigurationInfo{
+		{Cmd: "echo first"},
+		{Cmd: "echo late", Stage: config.ConfigurationStagePostBootloader},
+		{Cmd: "echo second", Stage: config.ConfigurationStageDefault},
+	}
+	template := &config.ImageTemplate{SystemConfig: config.SystemConfig{Configurations: cmds}}
+	ran := func(rec *recordingExecutor) string { return strings.Join(rec.cmds, "\n") }
+
+	t.Run("default stage skips post-bootloader commands, keeps order", func(t *testing.T) {
+		rec := &recordingExecutor{}
+		shell.Default = rec
+		if err := addImageConfigs(t.TempDir(), template); err != nil {
+			t.Fatalf("addImageConfigs() err = %v", err)
+		}
+		got := ran(rec)
+		if strings.Contains(got, "late") {
+			t.Errorf("post-bootloader command ran in the default stage:\n%s", got)
+		}
+		if len(rec.cmds) != 2 || !strings.Contains(rec.cmds[0], "first") || !strings.Contains(rec.cmds[1], "second") {
+			t.Errorf("default stage ran %v, want [first second] in order", rec.cmds)
+		}
+	})
+
+	t.Run("post-bootloader stage runs only the post-bootloader commands", func(t *testing.T) {
+		rec := &recordingExecutor{}
+		shell.Default = rec
+		if err := postBootloaderImageConfig(t.TempDir(), template); err != nil {
+			t.Fatalf("postBootloaderImageConfig() err = %v", err)
+		}
+		if len(rec.cmds) != 1 || !strings.Contains(rec.cmds[0], "late") {
+			t.Errorf("post-bootloader stage ran %v, want only the late command", rec.cmds)
+		}
+	})
+
+	t.Run("no post-bootloader commands is a no-op", func(t *testing.T) {
+		rec := &recordingExecutor{}
+		shell.Default = rec
+		plain := &config.ImageTemplate{SystemConfig: config.SystemConfig{Configurations: []config.ConfigurationInfo{{Cmd: "echo x"}}}}
+		if err := postBootloaderImageConfig(t.TempDir(), plain); err != nil {
+			t.Fatalf("postBootloaderImageConfig() err = %v", err)
+		}
+		if len(rec.cmds) != 0 {
+			t.Errorf("ran %v, want nothing", rec.cmds)
+		}
+	})
+
+	t.Run("unknown stage is an error", func(t *testing.T) {
+		rec := &recordingExecutor{}
+		shell.Default = rec
+		bad := &config.ImageTemplate{SystemConfig: config.SystemConfig{Configurations: []config.ConfigurationInfo{{Cmd: "echo x", Stage: "post-boot"}}}}
+		for name, run := range map[string]func() error{
+			"default":         func() error { return addImageConfigs(t.TempDir(), bad) },
+			"post-bootloader": func() error { return postBootloaderImageConfig(t.TempDir(), bad) },
+		} {
+			err := run()
+			if err == nil || !strings.Contains(err.Error(), "unknown configurations stage") {
+				t.Errorf("%s stage: err = %v, want an unknown-stage error", name, err)
+			}
+		}
+		if len(rec.cmds) != 0 {
+			t.Errorf("a command with an unknown stage ran: %v", rec.cmds)
+		}
+	})
+}
+
 // recordingExecutor captures the exact command string handed to ExecCmd,
 // bypassing shell.MockExecutor's pattern matching so a test can assert the
 // literal built command rather than just that some pattern matched it.
@@ -537,4 +609,34 @@ func TestPrepareInitramfsBinariesForDebInstall(t *testing.T) {
 		t.Fatalf("backups = %v", backups)
 	}
 	restoreInitramfsBinariesAfterDebInstall(installRoot, backups, diverted)
+}
+
+// A post-bootloader command with the systemd-boot bootloader is rejected: there the initramfs and
+// the EFI bootloader are built after that stage, so the command would not find them.
+func TestCheckPostBootloaderSupport(t *testing.T) {
+	post := []config.ConfigurationInfo{{Cmd: "echo late", Stage: config.ConfigurationStagePostBootloader}}
+	plain := []config.ConfigurationInfo{{Cmd: "echo early"}}
+	tests := []struct {
+		name     string
+		provider string
+		cmds     []config.ConfigurationInfo
+		wantErr  bool
+	}{
+		{"systemd-boot with a post-bootloader command", "systemd-boot", post, true},
+		{"systemd-boot with default-stage commands only", "systemd-boot", plain, false},
+		{"grub2 with a post-bootloader command", "grub2", post, false},
+		{"no bootloader provider with a post-bootloader command", "", post, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			template := &config.ImageTemplate{SystemConfig: config.SystemConfig{
+				Bootloader:     config.Bootloader{Provider: tt.provider},
+				Configurations: tt.cmds,
+			}}
+			err := checkPostBootloaderSupport(template)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("checkPostBootloaderSupport() err = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
 }

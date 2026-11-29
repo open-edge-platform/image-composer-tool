@@ -495,9 +495,28 @@ type AdditionalFileInfo struct {
 	replacedOnCommandLine bool
 }
 
+// Configuration stage markers control WHEN a create-mode build runs a
+// configurations[] command.
+const (
+	// ConfigurationStageDefault runs the command with the system configuration,
+	// after the packages are installed and before the bootloader and initramfs
+	// are built. It is the default (empty stage) and the historical behavior.
+	ConfigurationStageDefault = ""
+	// ConfigurationStagePostBootloader runs the command after the bootloader and
+	// initramfs are built. It is the last point at which the image's content may
+	// still change: the SBOM, the read-only root, disk encryption, the UKI and
+	// image signing all follow and seal what is there. Use it for installers that
+	// expect a complete, bootable system (for example one that rebuilds the
+	// initramfs or reads the boot partition). Not supported with the systemd-boot
+	// bootloader, whose initramfs and EFI bootloader are built later, in the UKI step.
+	// Overlay builds run every command in the order given, whatever its stage.
+	ConfigurationStagePostBootloader = "post-bootloader"
+)
+
 // ConfigurationInfo holds information about instructions to execute during system configuration
 type ConfigurationInfo struct {
-	Cmd string `yaml:"cmd"`
+	Cmd   string `yaml:"cmd"`
+	Stage string `yaml:"stage,omitempty"`
 }
 
 // KernelConfig holds the kernel configuration

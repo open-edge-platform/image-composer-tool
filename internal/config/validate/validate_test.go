@@ -2035,3 +2035,55 @@ systemConfig:
 		t.Errorf("expected disk.maxSize with extends set to defer the mode check, got: %v", err)
 	}
 }
+
+// TestConfigurationsStageValidation guards the stage marker on configurations[] commands:
+// a misspelled key ("stgae") or an unknown stage must FAIL validation. Otherwise the
+// command would silently run in the default stage, before the bootloader and initramfs
+// exist, which is the exact order the stage is there to change.
+func TestConfigurationsStageValidation(t *testing.T) {
+	base := `image:
+  name: t
+  version: "1.0.0"
+target:
+  os: ubuntu
+  dist: ubuntu24
+  arch: x86_64
+  imageType: raw
+systemConfig:
+  name: t
+  configurations:
+    - cmd: "echo hi"
+      %s
+`
+	cases := []struct {
+		name    string
+		line    string
+		wantErr bool
+	}{
+		{"post-bootloader stage passes", `stage: post-bootloader`, false},
+		{"empty stage passes", `stage: ""`, false},
+		{"omitted stage passes", ``, false}, // the backward-compatible path: every existing template
+		{"unknown stage fails", `stage: post-boot`, true},
+		{"typo'd stage key fails", `stgae: post-bootloader`, true},
+		{"unrelated unknown key fails", `timeout: 30`, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var raw interface{}
+			if err := yaml.Unmarshal([]byte(fmt.Sprintf(base, tc.line)), &raw); err != nil {
+				t.Fatalf("yml parsing error: %v", err)
+			}
+			dataJSON, err := json.Marshal(raw)
+			if err != nil {
+				t.Fatalf("json marshaling error: %v", err)
+			}
+			err = ValidateImageTemplateJSON(dataJSON)
+			if tc.wantErr && err == nil {
+				t.Errorf("expected %q to fail schema validation, but it passed", tc.line)
+			}
+			if !tc.wantErr && err != nil {
+				t.Errorf("expected %q to pass schema validation, got: %v", tc.line, err)
+			}
+		})
+	}
+}

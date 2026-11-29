@@ -142,6 +142,39 @@ The build process follows this sequence:
 
 1. **Package Installation**: All packages listed in `packages` are installed
 2. **Custom Configurations**: Commands in `configurations` are executed sequentially
+3. **Bootloader and initramfs**: ICT installs the bootloader and builds the initramfs
+4. **Post-Bootloader Configurations**: Commands marked `stage: post-bootloader` are executed sequentially
+5. **Sealing**: the SBOM, read-only root, disk encryption, UKI and image signing
+
+### Stages
+
+By default a command runs in step 2, before the bootloader and initramfs exist. Some installers
+expect a complete, bootable system: they rebuild the initramfs, read the boot partition or
+regenerate the GRUB configuration. Mark such a command `stage: post-bootloader` to run it in step 4:
+
+```yaml
+systemConfig:
+  configurations:
+    - cmd: "echo runs before the bootloader is installed"
+    - cmd: "/opt/vendor/install.sh"
+      stage: post-bootloader        # runs after the bootloader and initramfs are built
+```
+
+Step 4 is the last point at which the image's content can change. Everything in step 5 records or
+locks in what is on the image, so a command that ran after it would be missing from the SBOM or
+would invalidate the signature, the read-only root or the encryption.
+
+Things to know:
+
+- `stage` accepts `""` (the default) or `post-bootloader`; anything else, and any other key in a
+  `configurations` entry, is rejected when the template is loaded.
+- Commands of one stage run in the order they are listed.
+- The stage is not supported with the `systemd-boot` bootloader (UKI): ICT builds the initramfs and
+  copies the EFI bootloader only in step 5, so the artifacts a post-bootloader command would read do
+  not exist yet. A template that combines them is rejected before the build starts.
+- Overlay builds run every command in the order given, whatever its stage.
+- The proxy settings for the deployed system are written after the post-bootloader commands, so they
+  never apply to commands that run during the build.
 
 
 ## Best Practices

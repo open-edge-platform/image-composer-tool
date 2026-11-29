@@ -220,6 +220,11 @@ func (imageOs *ImageOs) InstallImageOs(diskPathIdMap map[string]string) (version
 	var mounted bool = false
 	log.Infof("Installing OS for image: %s", imageOs.template.GetImageName())
 
+	// Fail before any package is installed, not after the long steps.
+	if err = checkPostBootloaderSupport(imageOs.template); err != nil {
+		return
+	}
+
 	defer func() {
 		if mounted {
 			if umountErr := imageOs.umountDiskFromChroot(imageOs.installRoot, mountPointInfoList); umountErr != nil {
@@ -313,6 +318,13 @@ func (imageOs *ImageOs) InstallImageOs(diskPathIdMap map[string]string) (version
 	log.Infof("Installing bootloader...")
 	if err = imageOs.imageBoot.InstallImageBoot(imageOs.installRoot, diskPathIdMap, imageOs.template, pkgType); err != nil {
 		err = fmt.Errorf("failed to install image boot: %w", err)
+		return
+	}
+
+	// The last point where the image's content may change: the SBOM, read-only
+	// root, encryption, UKI and signing below all seal what is on the image.
+	if err = postBootloaderImageConfig(imageOs.installRoot, imageOs.template); err != nil {
+		err = fmt.Errorf("failed to run post-bootloader configurations: %w", err)
 		return
 	}
 
@@ -1295,12 +1307,8 @@ func updateRootfsConfig(installRoot string, template *config.ImageTemplate) erro
 	if err := addImageConfigs(installRoot, template); err != nil {
 		return fmt.Errorf("failed to execute customized configurations to image: %w", err)
 	}
-	// Written last: the deployment-site proxy must not apply to the build-time
-	// configurations[] commands, which run with the build host's network.
-	if err := imageprovision.WriteProxyConfig(installRoot, template.SystemConfig.Proxy); err != nil {
-		return fmt.Errorf("failed to configure proxy: %w", err)
-	}
-	return nil
+	// There is no bootloader step in a rootfs build, so the post-bootloader commands follow directly.
+	return postBootloaderImageConfig(installRoot, template)
 }
 
 func updateImageConfig(installRoot string, diskPathIdMap map[string]string, template *config.ImageTemplate) error {
@@ -1334,11 +1342,8 @@ func updateImageConfig(installRoot string, diskPathIdMap map[string]string, temp
 	if err := addImageConfigs(installRoot, template); err != nil {
 		return fmt.Errorf("failed to execute customized configurations to image: %w", err)
 	}
-	// Written last: the deployment-site proxy must not apply to the build-time
-	// configurations[] commands, which run with the build host's network.
-	if err := imageprovision.WriteProxyConfig(installRoot, template.SystemConfig.Proxy); err != nil {
-		return fmt.Errorf("failed to configure proxy: %w", err)
-	}
+	// The deployment-site proxy is written by postBootloaderImageConfig, after the
+	// bootloader is installed and the stage: post-bootloader commands have run.
 	return nil
 }
 
@@ -1570,7 +1575,46 @@ func resolveAdditionalFileLocalPath(localPath string, templatePaths []string) (s
 	return "", fmt.Errorf("relative path not found in template search paths")
 }
 
+// addImageConfigs runs the configurations[] commands of the default stage: with the
+// system configuration, before the bootloader and initramfs are built.
 func addImageConfigs(installRoot string, template *config.ImageTemplate) error {
+	return runImageConfigs(installRoot, template, config.ConfigurationStageDefault)
+}
+
+// checkPostBootloaderSupport rejects stage: post-bootloader with the systemd-boot bootloader.
+// There InstallImageBoot only prepares /boot/cmdline.conf; the initramfs and the EFI
+// bootloader are built later, in buildImageUKI, so a command in this stage would not
+// find the artifacts it exists to read.
+func checkPostBootloaderSupport(template *config.ImageTemplate) error {
+	if template.GetBootloaderConfig().Provider != "systemd-boot" {
+		return nil
+	}
+	for _, configInfo := range template.GetConfigurationInfo() {
+		if configInfo.Stage == config.ConfigurationStagePostBootloader {
+			return fmt.Errorf("configurations stage %q is not supported with the systemd-boot bootloader: "+
+				"its initramfs and EFI bootloader are built after this stage (command: %s)",
+				config.ConfigurationStagePostBootloader, configInfo.Cmd)
+		}
+	}
+	return nil
+}
+
+// postBootloaderImageConfig runs the configurations[] commands marked stage: post-bootloader, which
+// need the bootloader and initramfs to exist, then writes the deployment-site proxy.
+// The proxy is written last of all: it must not apply to the build-time commands,
+// which run with the build host's network.
+func postBootloaderImageConfig(installRoot string, template *config.ImageTemplate) error {
+	if err := runImageConfigs(installRoot, template, config.ConfigurationStagePostBootloader); err != nil {
+		return fmt.Errorf("failed to execute post-bootloader configurations: %w", err)
+	}
+	if err := imageprovision.WriteProxyConfig(installRoot, template.SystemConfig.Proxy); err != nil {
+		return fmt.Errorf("failed to configure proxy: %w", err)
+	}
+	return nil
+}
+
+// runImageConfigs runs, in template order, the configurations[] commands of one stage.
+func runImageConfigs(installRoot string, template *config.ImageTemplate, stage string) error {
 	customConfigs := template.GetConfigurationInfo()
 	if len(customConfigs) == 0 {
 		log.Debug("No custom configurations to add to the image")
@@ -1578,6 +1622,19 @@ func addImageConfigs(installRoot string, template *config.ImageTemplate) error {
 	}
 
 	for _, configInfo := range customConfigs {
+		switch configInfo.Stage {
+		case config.ConfigurationStageDefault, config.ConfigurationStagePostBootloader:
+		default:
+			// The schema rejects this when a template is loaded; a template built another way
+			// must not have a command silently skipped.
+			return fmt.Errorf("unknown configurations stage %q for command %s", configInfo.Stage, configInfo.Cmd)
+		}
+		if configInfo.Stage != stage {
+			continue
+		}
+		if stage == config.ConfigurationStagePostBootloader {
+			log.Infof("Running post-bootloader configuration command...")
+		}
 		// TrimSpace to match overlay/configure.go's RunOverlayConfigurations:
 		// YAML block scalars (cmd: |) carry a trailing newline that would
 		// otherwise make create-mode and overlay-mode wrap the same template
