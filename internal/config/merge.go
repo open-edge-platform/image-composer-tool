@@ -168,6 +168,9 @@ func MergeConfigurations(userTemplate, defaultTemplate *ImageTemplate) (*ImageTe
 	if userTemplate.SourceProvenancePolicy != nil {
 		mergedTemplate.SourceProvenancePolicy = userTemplate.SourceProvenancePolicy
 	}
+	if userTemplate.SourceProvenanceRepositories != nil {
+		mergedTemplate.SourceProvenanceRepositories = userTemplate.SourceProvenanceRepositories
+	}
 	mergedTemplate.PackageRepositories = mergePackageRepositories(
 		defaultTemplate.PackageRepositories,
 		userTemplate.PackageRepositories,

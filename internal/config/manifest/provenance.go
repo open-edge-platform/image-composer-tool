@@ -70,16 +70,20 @@ type ProvenanceSource struct {
 }
 
 type ProvenanceBinary struct {
-	Name           string `json:"name"`
-	Version        string `json:"version"`
-	Arch           string `json:"arch,omitempty"`
-	MultiArch      string `json:"multiArch,omitempty"`
-	SourceName     string `json:"sourceName,omitempty"`
-	SourceVersion  string `json:"sourceVersion,omitempty"`
-	RepositoryID   string `json:"repositoryId,omitempty"`
-	InventoryClass string `json:"inventoryClass"`
-	MappingStatus  string `json:"mappingStatus,omitempty"`
-	CoverageGap    bool   `json:"coverageGap,omitempty"`
+	Name                      string `json:"name"`
+	Version                   string `json:"version"`
+	Arch                      string `json:"arch,omitempty"`
+	MultiArch                 string `json:"multiArch,omitempty"`
+	SourceName                string `json:"sourceName,omitempty"`
+	SourceVersion             string `json:"sourceVersion,omitempty"`
+	RepositoryID              string `json:"repositoryId,omitempty"`
+	BinaryRepositoryID        string `json:"binaryRepositoryId,omitempty"`
+	BinaryRepositoryURL       string `json:"binaryRepositoryUrl,omitempty"`
+	BinaryRepositorySuite     string `json:"binaryRepositorySuite,omitempty"`
+	BinaryRepositoryComponent string `json:"binaryRepositoryComponent,omitempty"`
+	InventoryClass            string `json:"inventoryClass"`
+	MappingStatus             string `json:"mappingStatus,omitempty"`
+	CoverageGap               bool   `json:"coverageGap,omitempty"`
 }
 
 type ProvenanceManifest struct {
@@ -112,6 +116,11 @@ func (manifest ProvenanceManifest) Validate() error {
 		return fmt.Errorf("invalid provenance coverage mode")
 	}
 	for _, source := range manifest.SourcePackages {
+		if source.RepositoryStatus == "verified" || source.RepositoryStatus == "verified-offline" {
+			if len(source.ReleaseDigest) != 64 || len(source.SourceIndexDigest) != 64 || source.SigningKeyFingerprint == "" {
+				return fmt.Errorf("verified provenance source has incomplete repository evidence")
+			}
+		}
 		if source.ArtifactRetrieval != ProvenanceArtifactNotRequested {
 			return fmt.Errorf("Phase 1 provenance does not permit source artifact retrieval")
 		}

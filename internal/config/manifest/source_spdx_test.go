@@ -27,7 +27,10 @@ func TestWriteMergedSPDXWithSources(t *testing.T) {
 	sources := []ProvenanceSource{{
 		Name: "gstreamer1.0", Version: "1.28.2", RepositoryID: "repo-a",
 		ArtifactRetrieval: ProvenanceArtifactNotRequested,
-		Artifacts:         []ProvenanceArtifact{{Filename: "gstreamer1.0.dsc", URL: "https://example.org/pool/gstreamer1.0.dsc", Size: 10, SHA256: checksum}},
+		Artifacts: []ProvenanceArtifact{
+			{Filename: "gstreamer1.0.dsc", URL: "https://example.org/pool/gstreamer1.0.dsc", Size: 10, SHA256: checksum},
+			{Filename: "gstreamer1.0.tar.xz", URL: "https://example.org/pool/gstreamer1.0.tar.xz", Size: 20, SHA256: strings.Repeat("b", 64)},
+		},
 	}}
 	overlay := []ospackage.PackageInfo{{
 		Name: "gstreamer1.0-tools", PkgName: "gstreamer1.0-tools", Type: "deb", Version: "1.28.2", Arch: "amd64",
@@ -66,8 +69,11 @@ func TestWriteMergedSPDXWithSources(t *testing.T) {
 		}
 		if relationship.RelationshipType == "GENERATED_FROM" {
 			generated = true
-			if relationship.SPDXElementID != sourcePackage.SPDXID {
-				t.Errorf("GENERATED_FROM element = %q, want source %q", relationship.SPDXElementID, sourcePackage.SPDXID)
+			if relationship.RelatedSPDXElement != sourcePackage.SPDXID {
+				t.Errorf("GENERATED_FROM related element = %q, want source %q", relationship.RelatedSPDXElement, sourcePackage.SPDXID)
+			}
+			if relationship.SPDXElementID == sourcePackage.SPDXID {
+				t.Errorf("GENERATED_FROM element is source %q, want binary package", sourcePackage.SPDXID)
 			}
 		}
 	}

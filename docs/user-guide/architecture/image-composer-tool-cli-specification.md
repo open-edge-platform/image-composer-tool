@@ -1084,8 +1084,10 @@ baseline:
 - An overlay build always emits a `*.delta.spdx.json` SBOM (the packages it
   added). It also emits `*.complete.spdx.json` (baseline plus delta) only when a
   baseline SBOM is available; without one, the complete file is skipped because
-  it would be identical to the delta. Use [`compare`](#compare-command) to diff
-  the baseline and overlay images.
+  it would be identical to the delta. When source provenance is enabled, every
+  surviving RAW, compressed, or converted disk output receives an adjacent
+  `<artifact-filename>.provenance.json` sidecar after conversion. Use [`compare`](#compare-command)
+  to diff the baseline and overlay images.
 
 See the [`baseline`](./image-composer-tool-templates.md#baseline) and
 [`overlayPolicy`](./image-composer-tool-templates.md#overlaypolicy) field

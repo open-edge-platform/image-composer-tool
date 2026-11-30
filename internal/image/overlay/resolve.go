@@ -1,26 +1,17 @@
 package overlay
 
 import (
-	"context"
-	"crypto/sha256"
-	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
-	"github.com/open-edge-platform/image-composer-tool/internal/config/manifest"
+	"github.com/open-edge-platform/image-composer-tool/internal/image/sourceprovenance"
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage"
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage/debutils"
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage/rpmutils"
-	"github.com/open-edge-platform/image-composer-tool/internal/utils/network"
-	"github.com/open-edge-platform/image-composer-tool/internal/utils/runctx"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/system"
 )
 
@@ -79,6 +70,7 @@ type ResolvedPackage struct {
 	ProvidesVer         []string
 	Name                string
 	Version             string
+	BinaryRepository    ospackage.BinaryRepository
 	SourceName          string
 	SourceVersion       string
 	SourceRepository    string
@@ -142,6 +134,7 @@ type resolveRequest struct {
 	seed      []string
 	repos     []Repository
 	userRepos []config.PackageRepository
+	bindings  []config.SourceProvenanceRepositoryBinding
 	arch      string
 	dist      string
 	destDir   string
@@ -340,6 +333,7 @@ func resolveSinglePass(ctx resolvePassContext, effectiveRequested []string) (*Re
 			seed:      seed,
 			repos:     ctx.repos,
 			userRepos: ctx.template.GetPackageRepositories(),
+			bindings:  ctx.template.SourceProvenanceRepositories,
 			arch:      ctx.arch,
 			dist:      ctx.template.Target.Dist,
 			destDir:   ctx.destDir,
@@ -918,7 +912,8 @@ func buildResolutionPlan(in planInput) *ResolutionPlan {
 		name := canonicalPackageName(p)
 		rp := ResolvedPackage{
 			MultiArch: p.MultiArch, ProvidesVer: p.ProvidesVer,
-			Name: name, Version: p.Version, SourceName: p.SourceName, SourceVersion: p.SourceVersion,
+			Name: name, Version: p.Version, BinaryRepository: p.BinaryRepository,
+			SourceName: p.SourceName, SourceVersion: p.SourceVersion,
 			SourceRepository: p.SourceRepository, SourceMappingStatus: p.SourceMappingStatus,
 			SourceEvidence: p.SourceEvidence, Arch: p.Arch, URL: p.URL,
 			Type: p.Type, Description: p.Description, Origin: p.Origin,
@@ -1145,7 +1140,7 @@ func buildRepositorySet(providerRepos []config.ProviderRepoConfig, userRepos []c
 			repoURL = url
 		}
 		add(Repository{
-			ID:           fmt.Sprintf("provider-%s-%d", name, i+1),
+			ID:           "provider-" + name,
 			Name:         name,
 			URL:          repoURL,
 			Type:         repoType,
@@ -1227,171 +1222,23 @@ type debResolverBackend struct{}
 
 func (b *debResolverBackend) family() PackageManager { return PackageManagerAPT }
 
-func readSourceSigningKey(ctx context.Context, keyReference string) ([]byte, error) {
-	if strings.TrimSpace(keyReference) == "" {
-		return nil, fmt.Errorf("missing source signing key")
-	}
-	if strings.HasPrefix(keyReference, "/") {
-		data, err := os.ReadFile(filepath.Clean(keyReference))
-		if err != nil {
-			return nil, fmt.Errorf("reading source signing key: %w", err)
-		}
-		return data, nil
-	}
-	parsed, err := url.Parse(keyReference)
-	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return nil, fmt.Errorf("invalid source signing key URL")
-	}
-	client := network.NewSecureHTTPClient()
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
-	if err != nil {
-		return nil, fmt.Errorf("creating source signing key request: %w", err)
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, fmt.Errorf("fetching source signing key: %w", err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("source signing key HTTP status %d", response.StatusCode)
-	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, (16<<20)+1))
-	if err != nil {
-		return nil, fmt.Errorf("reading source signing key: %w", err)
-	}
-	if len(data) > 16<<20 {
-		return nil, fmt.Errorf("source signing key exceeds size limit")
-	}
-	return data, nil
-}
-
-func selectedSourceRepository(repos []config.PackageRepository, selected ospackage.BinaryRepository) (config.SourceProvenanceConfig, string) {
-	var effective config.SourceProvenanceConfig
-	matched := false
-	for _, repo := range repos {
-		id := repo.ID
-		if id == "" {
-			id = "user-" + repo.Codename
-		}
-		if id != selected.ID || strings.TrimSpace(repo.URL) != selected.URL || repo.Codename != selected.Suite {
-			continue
-		}
-		components := strings.Fields(repo.Component)
-		if len(components) == 0 {
-			components = []string{"main"}
-		}
-		if !slices.Contains(components, selected.Component) {
-			continue
-		}
-		if matched {
-			return config.SourceProvenanceConfig{}, manifest.ProvenanceStatusContradictory
-		}
-		matched = true
-		effective = repo.EffectiveSourceRepository()
-	}
-	if !effective.Enabled {
-		return effective, manifest.ProvenanceStatusDisabled
-	}
-	components := strings.Fields(effective.Component)
-	switch {
-	case len(components) == 1:
-		effective.Component = components[0]
-	case len(components) == 0 || slices.Contains(components, selected.Component):
-		effective.Component = selected.Component
-	default:
-		return effective, manifest.ProvenanceStatusContradictory
-	}
-	return effective, ""
-}
-
 type sourceLookup struct {
 	result *debutils.SourceRepositoryResult
 	status string
 }
 
 func loadSelectedSourceRepository(effective config.SourceProvenanceConfig) sourceLookup {
-	keyReference := effective.PKey
-	if keyReference == "" && len(effective.PKeys) > 0 {
-		keyReference = effective.PKeys[0]
-	}
-	ctx := runctx.Context()
-	key, err := readSourceSigningKey(ctx, keyReference)
-	if err != nil {
-		return sourceLookup{status: manifest.ProvenanceStatusVerificationFailed}
-	}
-	result, err := debutils.ReadSourceRepository(ctx, debutils.SourceRepositoryOptions{
-		BaseURL: effective.URL, Suite: effective.Codename, Component: effective.Component, Key: key,
-		CacheDir: filepath.Join(config.TempDir(), "source-provenance"),
-	})
-	switch {
-	case errors.Is(err, debutils.ErrSourceVerification):
-		return sourceLookup{status: manifest.ProvenanceStatusVerificationFailed}
-	case errors.Is(err, debutils.ErrSourceIndexMissing), errors.Is(err, debutils.ErrSourceNotFound):
-		return sourceLookup{status: manifest.ProvenanceStatusSourceIndexMissing}
-	case errors.Is(err, debutils.ErrSourceNetwork), errors.Is(err, debutils.ErrSourceHTTPStatus):
-		return sourceLookup{status: manifest.ProvenanceStatusNetworkError}
-	case err != nil:
-		return sourceLookup{status: manifest.ProvenanceStatusUnavailable}
-	case result.Expired:
-		return sourceLookup{status: manifest.ProvenanceStatusSourceIndexExpired}
-	default:
-		return sourceLookup{result: result}
-	}
+	lookup := sourceprovenance.LoadSourceRepository(effective)
+	return sourceLookup{result: lookup.Result, status: lookup.Status}
 }
 
-func enrichResolvedSourceProvenance(repos []config.PackageRepository, closure []ospackage.PackageInfo,
+func enrichResolvedSourceProvenance(repos []config.PackageRepository, bindings []config.SourceProvenanceRepositoryBinding, closure []ospackage.PackageInfo,
 	load func(config.SourceProvenanceConfig) sourceLookup,
 ) {
-	lookups := make(map[ospackage.BinaryRepository]sourceLookup)
-	for index := range closure {
-		pkg := &closure[index]
-		if pkg.BinaryRepository.Suite == "" || pkg.SourceName == "" || pkg.SourceVersion == "" {
-			pkg.SourceMappingStatus = manifest.ProvenanceStatusOriginUnknown
-			continue
-		}
-		effective, status := selectedSourceRepository(repos, pkg.BinaryRepository)
-		if status != "" {
-			pkg.SourceMappingStatus = status
-			continue
-		}
-		lookup, found := lookups[pkg.BinaryRepository]
-		if !found {
-			lookup = load(effective)
-			lookups[pkg.BinaryRepository] = lookup
-		}
-		attachSourceEvidence(pkg, effective, lookup)
-	}
-}
-
-func attachSourceEvidence(pkg *ospackage.PackageInfo, effective config.SourceProvenanceConfig, lookup sourceLookup) {
-	if lookup.result == nil {
-		pkg.SourceMappingStatus = lookup.status
-		return
-	}
-	result := lookup.result
-	source, err := result.FindPackage(pkg.SourceName, pkg.SourceVersion)
-	if err != nil {
-		pkg.SourceMappingStatus = manifest.ProvenanceStatusContradictory
-		if errors.Is(err, debutils.ErrSourceVersionMissing) {
-			pkg.SourceMappingStatus = manifest.ProvenanceStatusSourceVersionMissing
-		}
-		return
-	}
-	releaseDigest := fmt.Sprintf("%x", sha256.Sum256(result.Release))
-	identity := strings.Join([]string{effective.URL, effective.Codename, effective.Component, releaseDigest, result.IndexMetadata.SHA256}, "\x00")
-	evidence := &ospackage.SourceEvidence{
-		RepositoryID: fmt.Sprintf("deb-source-%x", sha256.Sum256([]byte(identity))), ReleaseDigest: releaseDigest,
-		IndexDigest: result.IndexMetadata.SHA256, SigningKeyFingerprint: result.SigningKeyFingerprint, Offline: result.Offline,
-	}
-	for _, artifact := range source.Artifacts {
-		evidence.Artifacts = append(evidence.Artifacts, ospackage.SourceArtifact{
-			Filename: artifact.Filename, URL: artifact.URL, Size: artifact.Size, SHA256: artifact.SHA256,
-		})
-	}
-	pkg.SourceRepository = evidence.RepositoryID
-	pkg.SourceMappingStatus = manifest.ProvenanceStatusResolved
-	pkg.SourceEvidence = evidence
+	sourceprovenance.EnrichDebPackagesWithLoader(repos, bindings, closure, func(effective config.SourceProvenanceConfig) sourceprovenance.SourceLookup {
+		lookup := load(effective)
+		return sourceprovenance.SourceLookup{Result: lookup.result, Status: lookup.status}
+	})
 }
 
 func (b *debResolverBackend) resolveAndDownload(req resolveRequest) ([]ospackage.PackageInfo, []string, error) {
@@ -1444,7 +1291,7 @@ func (b *debResolverBackend) resolveAndDownload(req resolveRequest) ([]ospackage
 	if err != nil {
 		return nil, nil, err
 	}
-	enrichResolvedSourceProvenance(req.userRepos, closure, loadSelectedSourceRepository)
+	enrichResolvedSourceProvenance(req.userRepos, req.bindings, closure, loadSelectedSourceRepository)
 	return closure, artifacts, nil
 }
 

@@ -2191,7 +2191,7 @@ func TestBuildUserRepoListFieldMapping(t *testing.T) {
 	if len(r.AllowPackages) != 2 || r.AllowPackages[0] != "foo" || r.AllowPackages[1] != "bar" {
 		t.Errorf("AllowPackages: expected [foo bar], got %v", r.AllowPackages)
 	}
-	expectedID := "user-example.com/repo"
+	expectedID := "user-noble"
 	if r.ID != expectedID {
 		t.Errorf("ID: expected %q, got %q", expectedID, r.ID)
 	}

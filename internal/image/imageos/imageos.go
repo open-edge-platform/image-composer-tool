@@ -21,6 +21,7 @@ import (
 	"github.com/open-edge-platform/image-composer-tool/internal/image/imageprovision"
 	"github.com/open-edge-platform/image-composer-tool/internal/image/imagesecure"
 	"github.com/open-edge-platform/image-composer-tool/internal/image/imagesign"
+	"github.com/open-edge-platform/image-composer-tool/internal/image/sourceprovenance"
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage"
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage/debutils"
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage/rpmutils"
@@ -2766,17 +2767,33 @@ func (imageOs *ImageOs) generateSBOM(installRoot string, template *config.ImageT
 	}
 
 	var finalPkgs []ospackage.PackageInfo
-	for _, pkg := range downloadedPkgs {
-		// Normalize package name by removing file extensions
-		normalizedName := pkg.Name
-		if strings.HasSuffix(normalizedName, ".rpm") {
-			normalizedName = strings.TrimSuffix(normalizedName, ".rpm")
-		} else if strings.HasSuffix(normalizedName, ".deb") {
-			normalizedName = strings.TrimSuffix(normalizedName, ".deb")
+	var sourcePackages []manifest.ProvenanceSource
+	if pkgType == "deb" && sourceprovenance.Requested(template) {
+		finalInventory, inventoryErr := sourceprovenance.ReadDpkgInventory(installRoot)
+		if inventoryErr != nil {
+			return "", fmt.Errorf("reading final package inventory for provenance: %w", inventoryErr)
 		}
-
-		if installedPkgMap[normalizedName] {
-			finalPkgs = append(finalPkgs, pkg)
+		report := sourceprovenance.Reconcile(nil, finalInventory, sourceprovenance.ResolveFromPackageInfos(template.FullPkgListBom))
+		if _, policyErr := sourceprovenance.EvaluatePolicy(template.SourceProvenancePolicy, report); policyErr != nil {
+			return "", policyErr
+		}
+		target := manifest.ProvenanceTarget{
+			ImageName: template.GetImageName(), ImageVersion: template.Image.Version,
+			OS: template.Target.OS, Dist: template.Target.Dist, Arch: template.Target.Arch, ImageType: template.Target.ImageType,
+		}
+		artifacts, stageErr := sourceprovenance.Stage(installRoot, target, report)
+		if stageErr != nil {
+			return "", fmt.Errorf("staging source provenance: %w", stageErr)
+		}
+		template.ProvenanceBuildSidePath = artifacts.BuildSidePath
+		finalPkgs = sourceprovenance.InstalledPackageInfos(report, template.FullPkgListBom)
+		sourcePackages = artifacts.Manifest.SourcePackages
+	} else {
+		for _, pkg := range downloadedPkgs {
+			normalizedName := strings.TrimSuffix(strings.TrimSuffix(pkg.Name, ".rpm"), ".deb")
+			if installedPkgMap[normalizedName] {
+				finalPkgs = append(finalPkgs, pkg)
+			}
 		}
 	}
 
@@ -2784,7 +2801,7 @@ func (imageOs *ImageOs) generateSBOM(installRoot string, template *config.ImageT
 
 	// Generate SPDX manifest, generated in temp directory
 	spdxFile := filepath.Join(config.TempDir(), manifest.DefaultSPDXFile)
-	if err := manifest.WriteSPDXToFile(finalPkgs, spdxFile); err != nil {
+	if err := manifest.WriteSPDXWithSourcesToFile(finalPkgs, sourcePackages, spdxFile); err != nil {
 		log.Warnf("SPDX SBOM creation error: %v", err)
 	}
 	log.Infof("SPDX file created at %s", spdxFile)

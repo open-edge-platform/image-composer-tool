@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
+	"github.com/open-edge-platform/image-composer-tool/internal/image/sourceprovenance"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/shell"
 )
 
@@ -661,18 +662,7 @@ func parseSourceIdentity(name, version, source string, hasSource bool) (string, 
 	if !hasSource {
 		return name, version
 	}
-	fields := strings.Fields(source)
-	if len(fields) == 1 && !strings.ContainsAny(fields[0], "()") {
-		return fields[0], version
-	}
-	if len(fields) == 2 && !strings.ContainsAny(fields[0], "()") &&
-		strings.HasPrefix(fields[1], "(") && strings.HasSuffix(fields[1], ")") {
-		sourceVersion := strings.TrimSuffix(strings.TrimPrefix(fields[1], "("), ")")
-		if sourceVersion != "" && !strings.ContainsAny(sourceVersion, "()") {
-			return fields[0], sourceVersion
-		}
-	}
-	return "", ""
+	return sourceprovenance.ParseDebSourceField(name, version, source, hasSource)
 }
 
 // parseDeb822Fields parses a single deb822 stanza into its top-level fields,

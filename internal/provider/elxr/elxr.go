@@ -9,6 +9,7 @@ import (
 	"github.com/open-edge-platform/image-composer-tool/internal/image/initrdmaker"
 	"github.com/open-edge-platform/image-composer-tool/internal/image/isomaker"
 	"github.com/open-edge-platform/image-composer-tool/internal/image/rawmaker"
+	"github.com/open-edge-platform/image-composer-tool/internal/image/sourceprovenance"
 	"github.com/open-edge-platform/image-composer-tool/internal/image/wsl2maker"
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage/debutils"
 	"github.com/open-edge-platform/image-composer-tool/internal/provider"
@@ -316,6 +317,7 @@ func (p *eLxr) downloadImagePkgs(template *config.ImageTemplate) error {
 	}
 	template.FullPkgList = fullPkgList
 	template.FullPkgListBom = fullPkgListBom
+	sourceprovenance.EnrichDebPackages(template.PackageRepositories, template.SourceProvenanceRepositories, template.FullPkgListBom)
 	// Narrow a kernel glob to the concrete package selected during download so the
 	// install step (including an installer ISO's separate process) installs only it.
 	template.ResolvedKernelPackages = debutils.ExpandKernelInstallNames(template.GetKernelPackages(), debutils.SelectedKernelPackages())
@@ -349,7 +351,6 @@ func loadRepoConfig(dist string, arch string) ([]debutils.RepoConfig, error) {
 
 func buildRepositoryList(providerConfigs []config.ProviderRepoConfig, arch string) []debutils.Repository {
 	repoList := make([]debutils.Repository, len(providerConfigs))
-	repoGroup := "elxr"
 
 	for i, providerConfig := range providerConfigs {
 		repoType, name, _, gpgKey, component, _, _, _, _, baseURL, _, _, _ := providerConfig.ToRepoConfigData(arch)
@@ -360,7 +361,7 @@ func buildRepositoryList(providerConfigs []config.ProviderRepoConfig, arch strin
 		}
 
 		repoList[i] = debutils.Repository{
-			ID:        fmt.Sprintf("%s%d", repoGroup, i+1),
+			ID:        "provider-" + name,
 			Codename:  name,
 			URL:       baseURL,
 			PKey:      gpgKey,

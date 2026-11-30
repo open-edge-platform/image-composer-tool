@@ -143,7 +143,10 @@ func WriteManifestToFile(manifest SoftwarePackageManifest, outputFile string) er
 }
 
 func WriteSPDXToFile(pkgs []ospackage.PackageInfo, outFile string) error {
+	return WriteSPDXWithSourcesToFile(pkgs, nil, outFile)
+}
 
+func WriteSPDXWithSourcesToFile(pkgs []ospackage.PackageInfo, sources []ProvenanceSource, outFile string) error {
 	log.Infof("Generating SPDX manifest for %d packages", len(pkgs))
 
 	spdx := SPDXDocument{
@@ -165,8 +168,10 @@ func WriteSPDXToFile(pkgs []ospackage.PackageInfo, outFile string) error {
 	for _, pkg := range pkgs {
 		spdx.Packages = append(spdx.Packages, buildSPDXPackage(pkg))
 	}
-
-	return writeSPDXDocument(spdx, outFile)
+	for _, source := range dedupeSPDXSources(sources) {
+		spdx.Packages = append(spdx.Packages, buildSourceSPDXPackage(source))
+	}
+	return writeSPDXDocumentWithRelations(spdx, sourceRelationships(spdx.Packages, pkgs, sources), outFile)
 }
 
 // WriteMergedSPDXToFile writes an SPDX manifest that is the UNION of an existing
@@ -352,7 +357,10 @@ func buildSourceSPDXPackage(source ProvenanceSource) SPDXPackage {
 	downloadLocation := "NOASSERTION"
 	var checksums []SPDXChecksum
 	for _, artifact := range source.Artifacts {
-		if strings.HasSuffix(strings.ToLower(artifact.Filename), ".dsc") && artifact.URL != "" {
+		if !strings.HasSuffix(strings.ToLower(artifact.Filename), ".dsc") {
+			continue
+		}
+		if artifact.URL != "" {
 			downloadLocation = artifact.URL
 		}
 		if len(artifact.SHA256) == 64 {
@@ -368,26 +376,28 @@ func buildSourceSPDXPackage(source ProvenanceSource) SPDXPackage {
 	}
 }
 
-func sourceRelationships(packages []SPDXPackage, overlayPackages []ospackage.PackageInfo, sources []ProvenanceSource) []SPDXRelationship {
+func sourceRelationships(packages []SPDXPackage, binaryPackages []ospackage.PackageInfo, sources []ProvenanceSource) []SPDXRelationship {
 	sourceIDs := make(map[string]string)
 	for _, source := range dedupeSPDXSources(sources) {
 		sourceIDs[strings.Join([]string{source.RepositoryID, source.Name, source.Version}, "\x00")] = sourceSPDXID(source.RepositoryID, source.Name, source.Version)
 	}
-	packageIDs := make(map[string]string)
+	packageIDs := make(map[string]bool, len(packages))
 	for _, pkg := range packages {
-		packageIDs[pkg.Name] = pkg.SPDXID
+		packageIDs[pkg.SPDXID] = true
 	}
 	out := make([]SPDXRelationship, 0)
-	for _, pkg := range overlayPackages {
+	for _, pkg := range binaryPackages {
 		if pkg.SourceMappingStatus != ProvenanceStatusResolved || pkg.SourceName == "" || pkg.SourceVersion == "" {
 			continue
 		}
-		binaryID := packageIDs[pkg.Name]
+		binaryID := buildSPDXPackage(pkg).SPDXID
 		sourceID := sourceIDs[strings.Join([]string{pkg.SourceRepository, pkg.SourceName, pkg.SourceVersion}, "\x00")]
-		if binaryID == "" || sourceID == "" {
+		if !packageIDs[binaryID] || sourceID == "" {
 			continue
 		}
-		out = append(out, SPDXRelationship{SPDXElementID: sourceID, RelationshipType: "GENERATED_FROM", RelatedSPDXElement: binaryID})
+		out = append(out, SPDXRelationship{
+			SPDXElementID: binaryID, RelationshipType: "GENERATED_FROM", RelatedSPDXElement: sourceID,
+		})
 	}
 	return out
 }
@@ -447,8 +457,12 @@ var supportedSPDX2Versions = map[string]bool{
 // the supplier/checksum/license normalization the SPDX schema requires. It is the
 // shared per-package conversion used by both a from-scratch write and a merge.
 func buildSPDXPackage(pkg ospackage.PackageInfo) SPDXPackage {
+	packageID := sanitizeSPDXID(pkg.Name)
+	if pkg.Arch != "" {
+		packageID += "-" + sanitizeSPDXID(pkg.Arch)
+	}
 	spdxPkg := SPDXPackage{
-		SPDXID:           fmt.Sprintf("SPDXRef-Package-%s", sanitizeSPDXID(pkg.Name)),
+		SPDXID:           fmt.Sprintf("SPDXRef-Package-%s", packageID),
 		Name:             pkg.Name,
 		Type:             pkg.Type,
 		VersionInfo:      pkg.Version,
@@ -638,12 +652,6 @@ func normalizeSPDXPackages(pkgs []SPDXPackage) {
 			pkgs[i].LicenseDeclared = "NOASSERTION"
 		}
 	}
-}
-
-// writeSPDXDocument marshals an SPDX document and writes it with symlink
-// protection, creating the parent directory as needed.
-func writeSPDXDocument(spdx SPDXDocument, outFile string) error {
-	return writeSPDXDocumentWithRelations(spdx, nil, outFile)
 }
 
 func writeSPDXDocumentWithRelations(spdx SPDXDocument, extraRelationships []SPDXRelationship, outFile string) error {

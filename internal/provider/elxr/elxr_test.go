@@ -291,8 +291,8 @@ func TestBuildRepositoryListAssignsBasePriority(t *testing.T) {
 		t.Fatalf("repoList[0].Priority = %d, want 500", got)
 	}
 
-	if got := repoList[0].ID; got != "elxr1" {
-		t.Fatalf("repoList[0].ID = %q, want %q", got, "elxr1")
+	if got := repoList[0].ID; got != "provider-aria" {
+		t.Fatalf("repoList[0].ID = %q, want %q", got, "provider-aria")
 	}
 
 	if got := repoList[0].URL; got != "https://mirror.elxr.dev/elxr/dists/aria/main" {

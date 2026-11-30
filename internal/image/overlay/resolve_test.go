@@ -36,7 +36,7 @@ func TestEnrichResolvedSourceProvenanceUsesSelectedRepository(t *testing.T) {
 	}
 
 	loads := 0
-	enrichResolvedSourceProvenance(repos, closure, func(source config.SourceProvenanceConfig) sourceLookup {
+	enrichResolvedSourceProvenance(repos, nil, closure, func(source config.SourceProvenanceConfig) sourceLookup {
 		loads++
 		if source.URL != sourceURL || source.Codename != "snapshot" || source.Component != "archive" {
 			t.Fatalf("loaded unselected source repository: %+v", source)

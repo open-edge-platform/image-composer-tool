@@ -71,6 +71,38 @@ func TestValidateSourceProvenanceRPMTarget(t *testing.T) {
 	}
 }
 
+func TestValidateSourceProvenanceBindings(t *testing.T) {
+	t.Parallel()
+
+	valid := SourceProvenanceRepositoryBinding{
+		BinaryRepositoryID: "provider-noble",
+		SourceProvenance: SourceProvenanceConfig{
+			Enabled: true, URL: "https://sources.example.org/ubuntu", Codename: "noble", Component: "main",
+			PKey: "https://sources.example.org/key.gpg",
+		},
+	}
+	tests := []struct {
+		name     string
+		template ImageTemplate
+		wantErr  bool
+	}{
+		{name: "valid raw", template: ImageTemplate{Target: TargetInfo{OS: "ubuntu", ImageType: "raw"}, SourceProvenanceRepositories: []SourceProvenanceRepositoryBinding{valid}}},
+		{name: "policy on rpm", template: ImageTemplate{Target: TargetInfo{OS: "azure-linux", ImageType: "raw"}, SourceProvenancePolicy: &SourceProvenancePolicy{Mode: "advisory"}}, wantErr: true},
+		{name: "policy on iso", template: ImageTemplate{Target: TargetInfo{OS: "ubuntu", ImageType: "iso"}, SourceProvenancePolicy: &SourceProvenancePolicy{Mode: "advisory"}}, wantErr: true},
+		{name: "missing binary id", template: ImageTemplate{Target: TargetInfo{OS: "ubuntu", ImageType: "raw"}, SourceProvenanceRepositories: []SourceProvenanceRepositoryBinding{{SourceProvenance: valid.SourceProvenance}}}, wantErr: true},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := tt.template.validateSourceProvenanceTarget()
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("validateSourceProvenanceTarget() = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestValidateSourceProvenanceRepository(t *testing.T) {
 	t.Parallel()
 

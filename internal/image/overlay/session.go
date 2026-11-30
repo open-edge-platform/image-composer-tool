@@ -14,9 +14,9 @@ import (
 	"github.com/open-edge-platform/image-composer-tool/internal/image/imageconvert"
 	"github.com/open-edge-platform/image-composer-tool/internal/image/imageinspect"
 	"github.com/open-edge-platform/image-composer-tool/internal/image/imageprovision"
+	"github.com/open-edge-platform/image-composer-tool/internal/image/sourceprovenance"
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/display"
-	utilsfile "github.com/open-edge-platform/image-composer-tool/internal/utils/file"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/security"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/system"
 )
@@ -137,8 +137,8 @@ var (
 	builderProvenanceFn      = stageOverlayProvenanceArtifacts
 	builderEmitFn            = emitOverlayArtifact
 	builderInspectFn         = inspectOverlayArtifact
-	builderConvertFn         = func(path string, template *config.ImageTemplate) error {
-		return imageconvert.NewImageConvert().ConvertImageFile(path, template)
+	builderConvertFn         = func(path string, template *config.ImageTemplate) ([]string, error) {
+		return imageconvert.NewImageConvert().ConvertImageFileWithOutputs(path, template)
 	}
 )
 
@@ -599,13 +599,23 @@ func (b *Builder) Postprocess(buildErr error) (err error) {
 	// it is a no-op when disk.artifacts is empty or lists only raw, so plain RAW
 	// overlay builds are unchanged. It runs AFTER the RAW inspection above because
 	// a request that omits raw deletes the RAW file as part of conversion.
+	var outputPaths []string
 	if err := b.timeStage("Convert Artifacts", func() error {
-		if cerr := builderConvertFn(artifact, b.template); cerr != nil {
+		outputs, cerr := builderConvertFn(artifact, b.template)
+		if cerr != nil {
 			return fmt.Errorf("overlay postprocess: failed to convert image artifact: %w", cerr)
 		}
+		outputPaths = outputs
 		return nil
 	}); err != nil {
 		return err
+	}
+	stagedProvenance := ""
+	if b.provenanceArtifacts != nil {
+		stagedProvenance = b.provenanceArtifacts.buildSidePath
+	}
+	if _, err := sourceprovenance.FinalizeArtifactSidecars(stagedProvenance, artifact, outputPaths); err != nil {
+		return fmt.Errorf("overlay postprocess: failed to publish provenance sidecars: %w", err)
 	}
 
 	// Display package statistics showing what was added/upgraded vs unchanged
@@ -927,6 +937,10 @@ func contributedPackages(info *BaselineInfo, plan *ResolutionPlan) []ospackage.P
 // the complete inventory in place of the inherited file.
 func stageOverlaySBOMArtifacts(template *config.ImageTemplate, info *BaselineInfo, rootMount string, plan *ResolutionPlan, report *PreflightReport) (*overlaySBOMArtifacts, error) {
 	pkgs := contributedPackages(info, plan)
+	sources, err := sourceprovenance.StagedSources(template.ProvenanceBuildSidePath)
+	if err != nil {
+		return nil, fmt.Errorf("reading staged source provenance: %w", err)
+	}
 
 	// Packages the overlay removed must be dropped from the base document so the
 	// complete SBOM reflects the final inventory, not the pre-removal baseline. Uses
@@ -946,7 +960,7 @@ func stageOverlaySBOMArtifacts(template *config.ImageTemplate, info *BaselineInf
 
 	// Delta SBOM: only the overlay-contributed packages.
 	deltaPath := filepath.Join(tempDir, overlayDeltaTempName(base.name))
-	if err := manifest.WriteSPDXToFile(pkgs, deltaPath); err != nil {
+	if err := manifest.WriteSPDXWithSourcesToFile(pkgs, sources, deltaPath); err != nil {
 		return nil, fmt.Errorf("writing overlay delta SBOM: %w", err)
 	}
 
@@ -956,26 +970,26 @@ func stageOverlaySBOMArtifacts(template *config.ImageTemplate, info *BaselineInf
 	completePath := filepath.Join(tempDir, base.name)
 	completeIsDeltaOnly := false
 	if base.found {
-		err := manifest.WriteMergedSPDXToFile(base.data, pkgs, removedNames, completePath)
+		err := manifest.WriteMergedSPDXWithSources(base.data, pkgs, removedNames, sources, completePath)
 		// A malformed EXTERNAL base must fall back to the inherited SBOM before
 		// degrading to delta-only, matching the documented external -> inherited ->
 		// delta-only order. (A malformed inherited base has no further base to try.)
 		if err != nil && base.fromExternal && base.inheritedFound {
 			log.Warnf("Overlay SBOM: external base SBOM failed to merge (%v); falling back to the baseline-embedded SBOM", err)
-			err = manifest.WriteMergedSPDXToFile(base.inheritedData, pkgs, removedNames, completePath)
+			err = manifest.WriteMergedSPDXWithSources(base.inheritedData, pkgs, removedNames, sources, completePath)
 		}
 		if err != nil {
 			// No usable base left; degrade the complete SBOM to the delta so the
 			// image still gets a manifest.
 			log.Warnf("Overlay SBOM: merging into base SBOM %q failed (%v); complete SBOM will contain the overlay delta only", base.name, err)
-			if werr := manifest.WriteSPDXToFile(pkgs, completePath); werr != nil {
+			if werr := manifest.WriteSPDXWithSourcesToFile(pkgs, sources, completePath); werr != nil {
 				return nil, fmt.Errorf("writing overlay complete SBOM (delta fallback): %w", werr)
 			}
 			completeIsDeltaOnly = true
 		}
 	} else {
 		log.Warnf("Overlay SBOM: no base SBOM available (external or at %s); the in-image manifest will contain the overlay delta only and no separate complete SBOM sidecar is emitted", manifest.ImageSBOMPath)
-		if err := manifest.WriteSPDXToFile(pkgs, completePath); err != nil {
+		if err := manifest.WriteSPDXWithSourcesToFile(pkgs, sources, completePath); err != nil {
 			return nil, fmt.Errorf("writing overlay complete SBOM: %w", err)
 		}
 		completeIsDeltaOnly = true
@@ -1205,9 +1219,8 @@ func emitOverlayArtifact(template *config.ImageTemplate, copyPath, version strin
 
 	base := fmt.Sprintf("%s-%s", template.GetImageName(), version)
 	finalPath := filepath.Join(buildDir, base+".raw")
-	provenanceDst := filepath.Join(buildDir, base+overlayProvenanceSuffix)
-	if sbom == nil || sbom.provenance == nil {
-		removeStaleArtifact(provenanceDst)
+	if _, err := sourceprovenance.FinalizeArtifactSidecars("", finalPath, nil); err != nil {
+		return "", fmt.Errorf("overlay emit: failed to remove stale provenance sidecars: %w", err)
 	}
 	// Move the finished baseline into place without a shell (same rationale as the
 	// mkdir above). os.Rename covers the common same-filesystem case; fall back to
@@ -1215,18 +1228,6 @@ func emitOverlayArtifact(template *config.ImageTemplate, copyPath, version strin
 	// (os.Rename returns EXDEV), which a cross-device `mv` would otherwise handle.
 	if err := moveFile(copyPath, finalPath); err != nil {
 		return "", fmt.Errorf("overlay emit: failed to move %s to %s: %w", copyPath, finalPath, err)
-	}
-
-	if sbom != nil && sbom.provenance != nil {
-		imageSHA256, err := utilsfile.SHA256(finalPath)
-		if err != nil {
-			removeEmittedOutputs(finalPath)
-			return "", fmt.Errorf("overlay emit: failed to hash final image: %w", err)
-		}
-		if err := finalizeOverlayProvenance(sbom.provenance.buildSidePath, provenanceDst, imageSHA256); err != nil {
-			removeEmittedOutputs(finalPath, provenanceDst)
-			return "", fmt.Errorf("overlay emit: failed to write provenance sidecar: %w", err)
-		}
 	}
 
 	if sbom != nil {
