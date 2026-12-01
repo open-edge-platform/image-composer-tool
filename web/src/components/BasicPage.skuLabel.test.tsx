@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Platform Enablement names its second dropdown "BKC Type". Its BKC types
-// (Upstream BKC, Ubuntu LTS BKC) offer kernel versions in a third dropdown the
-// type names (Mainline Kernel Version, HWE Kernel Version); a version or type
+// (Platform BKC, Ubuntu LTS BKC) offer kernel versions in a third dropdown the
+// type names (Upstream Kernel Version, HWE Kernel Version); a version or type
 // with no template yet is listed but grayed out.
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -37,7 +37,7 @@ const manifest: Manifest = {
   ],
   skus: [
     { id: 'edgepack', displayName: 'Base Platform Minimal Desktop' },
-    { id: 'upstream-bkc', displayName: 'Upstream BKC', kernelLabel: 'Mainline Kernel Version' },
+    { id: 'upstream-bkc', displayName: 'Platform BKC', kernelLabel: 'Upstream Kernel Version' },
     { id: 'ubuntu-lts-bkc', displayName: 'Ubuntu LTS BKC', kernelLabel: 'HWE Kernel Version' },
     { id: 'a', displayName: 'A' },
   ],
@@ -81,7 +81,7 @@ describe('dropdown labels', () => {
   })
 
   it("names the kernel dropdown by the SKU's kernelLabel, else Kernel", () => {
-    expect(kernelLabelFor(manifest, 'upstream-bkc')).toBe('Mainline Kernel Version')
+    expect(kernelLabelFor(manifest, 'upstream-bkc')).toBe('Upstream Kernel Version')
     expect(kernelLabelFor(manifest, 'ubuntu-lts-bkc')).toBe('HWE Kernel Version')
     expect(kernelLabelFor(manifest, 'edgepack')).toBe('Kernel')
   })
@@ -92,12 +92,12 @@ describe('BKC types in the cascade', () => {
     useStore.getState().setField('vertical', PE)
     expect(cascadingOptions(manifest, useStore.getState().selection).skus).toEqual([
       { id: 'edgepack', label: 'Base Platform Minimal Desktop', disabled: false },
-      { id: 'upstream-bkc', label: 'Upstream BKC', disabled: false },
+      { id: 'upstream-bkc', label: 'Platform BKC', disabled: false },
       { id: 'ubuntu-lts-bkc', label: 'Ubuntu LTS BKC', disabled: true },
     ])
   })
 
-  it("offers Upstream BKC's kernel versions by name, picking the buildable one", () => {
+  it("offers Platform BKC's kernel versions by name, picking the buildable one", () => {
     useStore.getState().setField('vertical', PE)
     useStore.getState().setField('sku', 'upstream-bkc')
     const sel = useStore.getState().selection
@@ -125,7 +125,7 @@ describe('BasicPage dropdowns', () => {
     fireEvent.change(screen.getByLabelText(/^Use Case/), { target: { value: PE } })
     fireEvent.change(screen.getByLabelText(/^BKC Type/), { target: { value: 'upstream-bkc' } })
 
-    const kernel = (await screen.findByLabelText(/^Mainline Kernel Version/)) as HTMLSelectElement
+    const kernel = (await screen.findByLabelText(/^Upstream Kernel Version/)) as HTMLSelectElement
     expect(kernel.value).toBe('mainline-7.3')
     await waitFor(() =>
       expect(mockApi.compose).toHaveBeenCalledWith(expect.objectContaining({ sku: 'upstream-bkc', kernel: 'mainline-7.3' })),
