@@ -473,7 +473,7 @@ export function labelFor(options: { id: string; displayName: string }[], id: str
 }
 
 // The label of the kernel dropdown under a SKU: the SKU's own kernelLabel
-// (e.g. "Mainline Kernel Version"), or "Kernel".
+// (e.g. "Upstream Kernel Version"), or "Kernel".
 export function kernelLabelFor(manifest: Manifest | null, sku: string): string {
   return manifest?.skus.find((s) => s.id === sku)?.kernelLabel || 'Kernel'
 }
@@ -490,7 +490,7 @@ export function cascadeOrder(manifest: Manifest | null, vertical: string): (keyo
 }
 
 // The label of the SKU dropdown under a use case: the use case's own skuLabel
-// (e.g. "Mainline Kernel Version"), or "SKU".
+// (e.g. "Upstream Kernel Version"), or "SKU".
 export function skuLabelFor(manifest: Manifest | null, vertical: string): string {
   return manifest?.verticals.find((v) => v.id === vertical)?.skuLabel || 'SKU'
 }
