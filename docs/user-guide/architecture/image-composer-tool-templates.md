@@ -808,10 +808,9 @@ for detailed configuration guidance.
 
 #### Opt-in source provenance
 
-For Debian-based overlay and create RAW builds, add `sourceProvenance` to a template
-repository to request exact source-package locations and checksums without downloading
-source artifacts. Create mode also supports explicit opt-in bindings for built-in
-provider repositories without duplicating those binary repositories:
+For Debian-based overlay and create RAW builds, add `sourceProvenance` to an
+explicitly configured template repository to request exact source-package
+locations and checksums without downloading source artifacts:
 
 ```yaml
 packageRepositories:
@@ -823,15 +822,6 @@ packageRepositories:
       enabled: true
       url: https://sources.example.org/ubuntu/snapshot/
       codename: resolute
-      component: main
-      pkey: https://sources.example.org/key.gpg
-
-sourceProvenanceRepositories:
-  - binaryRepositoryId: provider-noble
-    sourceProvenance:
-      enabled: true
-      url: https://sources.example.org/ubuntu/snapshot/
-      codename: noble
       component: main
       pkey: https://sources.example.org/key.gpg
 
@@ -850,11 +840,12 @@ For a multi-component repository, discovery uses the selected binary component
 unless the source override names a single different component. It does not try
 another repository when the source is missing.
 
-Built-in binary repository IDs use `provider-<suite>` (for example,
-`provider-noble`); explicitly configured template repositories keep their `id`,
-or default to `user-<codename>`. The binding applies only to the binary repository
-with that stable ID. It does not change guest APT sources and does not infer HTTPS
-from an HTTP binary repository.
+Explicitly configured template repositories keep their `id`, or default to
+`user-<codename>`. Source provenance does not change guest APT sources and does
+not infer a source endpoint, signing key, or HTTPS availability from a binary
+repository. Built-in provider repository enablement remains a separate follow-on;
+packages originating only from a built-in provider repository retain a coverage
+gap under the source provenance policy.
 
 A mapping is resolved only when ICT verifies the signed Release and the
 matching Sources index and records the exact source entry's artifact checksums.

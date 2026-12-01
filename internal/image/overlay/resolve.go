@@ -134,7 +134,6 @@ type resolveRequest struct {
 	seed      []string
 	repos     []Repository
 	userRepos []config.PackageRepository
-	bindings  []config.SourceProvenanceRepositoryBinding
 	arch      string
 	dist      string
 	destDir   string
@@ -333,7 +332,6 @@ func resolveSinglePass(ctx resolvePassContext, effectiveRequested []string) (*Re
 			seed:      seed,
 			repos:     ctx.repos,
 			userRepos: ctx.template.GetPackageRepositories(),
-			bindings:  ctx.template.SourceProvenanceRepositories,
 			arch:      ctx.arch,
 			dist:      ctx.template.Target.Dist,
 			destDir:   ctx.destDir,
@@ -1222,25 +1220,6 @@ type debResolverBackend struct{}
 
 func (b *debResolverBackend) family() PackageManager { return PackageManagerAPT }
 
-type sourceLookup struct {
-	result *debutils.SourceRepositoryResult
-	status string
-}
-
-func loadSelectedSourceRepository(effective config.SourceProvenanceConfig) sourceLookup {
-	lookup := sourceprovenance.LoadSourceRepository(effective)
-	return sourceLookup{result: lookup.Result, status: lookup.Status}
-}
-
-func enrichResolvedSourceProvenance(repos []config.PackageRepository, bindings []config.SourceProvenanceRepositoryBinding, closure []ospackage.PackageInfo,
-	load func(config.SourceProvenanceConfig) sourceLookup,
-) {
-	sourceprovenance.EnrichDebPackagesWithLoader(repos, bindings, closure, func(effective config.SourceProvenanceConfig) sourceprovenance.SourceLookup {
-		lookup := load(effective)
-		return sourceprovenance.SourceLookup{Result: lookup.result, Status: lookup.status}
-	})
-}
-
 func (b *debResolverBackend) resolveAndDownload(req resolveRequest) ([]ospackage.PackageInfo, []string, error) {
 	repoList := make([]debutils.Repository, 0, len(req.repos))
 	for _, r := range req.repos {
@@ -1291,7 +1270,7 @@ func (b *debResolverBackend) resolveAndDownload(req resolveRequest) ([]ospackage
 	if err != nil {
 		return nil, nil, err
 	}
-	enrichResolvedSourceProvenance(req.userRepos, req.bindings, closure, loadSelectedSourceRepository)
+	sourceprovenance.EnrichDebPackages(req.userRepos, closure)
 	return closure, artifacts, nil
 }
 

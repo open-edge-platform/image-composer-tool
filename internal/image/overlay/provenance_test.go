@@ -26,12 +26,9 @@ func TestStageOverlayProvenanceArtifacts(t *testing.T) {
 
 	root := t.TempDir()
 	template := &config.ImageTemplate{
-		Image:  config.ImageInfo{Name: "edge", Version: "1.0"},
-		Target: config.TargetInfo{OS: "ubuntu", Dist: "24.04", Arch: "amd64", ImageType: "raw"},
-		SourceProvenanceRepositories: []config.SourceProvenanceRepositoryBinding{{
-			BinaryRepositoryID: "provider-noble",
-			SourceProvenance:   config.SourceProvenanceConfig{Enabled: true},
-		}},
+		Image:                  config.ImageInfo{Name: "edge", Version: "1.0"},
+		Target:                 config.TargetInfo{OS: "ubuntu", Dist: "24.04", Arch: "amd64", ImageType: "raw"},
+		SourceProvenancePolicy: &config.SourceProvenancePolicy{Mode: "advisory"},
 	}
 	report := &FinalInventoryReport{Packages: []ReconciledPackage{{
 		Name: "gstreamer1.0-tools", Version: "1.28.2", Arch: "amd64",
@@ -40,8 +37,8 @@ func TestStageOverlayProvenanceArtifacts(t *testing.T) {
 		MappingStatus: manifest.ProvenanceStatusResolved, SourceEvidence: verifiedSourceFixture(),
 	}, {
 		Name: "unverified", Version: "1", Arch: "amd64", SourceName: "unverified", SourceVersion: "1",
-		BinaryRepositoryID: "provider-noble", BinaryRepositorySuite: "noble", BinaryRepositoryComponent: "main",
-		Class: ReconciliationResolvedAndInstalled, MappingStatus: manifest.ProvenanceStatusVerificationFailed,
+		BinaryRepository: ospackage.BinaryRepository{ID: "provider-noble", Suite: "noble", Component: "main"},
+		Class:            ReconciliationResolvedAndInstalled, MappingStatus: manifest.ProvenanceStatusVerificationFailed,
 	}}}
 
 	artifacts, err := stageOverlayProvenanceArtifacts(template, &BaselineInfo{OS: "ubuntu", Arch: "amd64"}, root, report)
@@ -59,9 +56,6 @@ func TestStageOverlayProvenanceArtifacts(t *testing.T) {
 	}
 	if embedded.ImageSHA256 != "" {
 		t.Errorf("embedded provenance contains image digest %q", embedded.ImageSHA256)
-	}
-	if embedded.BinaryPackages[1].BinaryRepositoryID != "provider-noble" || embedded.BinaryPackages[1].BinaryRepositorySuite != "noble" {
-		t.Errorf("unverified binary lost selected repository: %+v", embedded.BinaryPackages[1])
 	}
 	if len(embedded.BinaryPackages) != 2 || embedded.BinaryPackages[0].SourceName != "gstreamer1.0" ||
 		embedded.BinaryPackages[0].MappingStatus != manifest.ProvenanceStatusResolved ||

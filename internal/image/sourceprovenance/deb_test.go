@@ -1,6 +1,7 @@
 package sourceprovenance
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
@@ -9,63 +10,92 @@ import (
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage/debutils"
 )
 
-func TestEnrichDebPackagesUsesBuiltInBinding(t *testing.T) {
+func TestEnrichDebPackagesUsesExactRepository(t *testing.T) {
 	t.Parallel()
 
-	binding := config.SourceProvenanceRepositoryBinding{
-		BinaryRepositoryID: "provider-noble",
-		SourceProvenance: config.SourceProvenanceConfig{
-			Enabled: true, URL: "https://sources.example.test/ubuntu", Codename: "noble", Component: "main",
-			PKey: "https://sources.example.test/key.gpg",
-		},
+	const binaryURL = "https://binary.example.test"
+	const sourceURL = "https://source.example.test"
+	repos := []config.PackageRepository{
+		{ID: "mirror", URL: binaryURL, Codename: "stable", Component: "main",
+			SourceProvenance: &config.SourceProvenanceConfig{Enabled: true}},
+		{ID: "mirror", URL: binaryURL, Codename: "updates", Component: "main contrib",
+			SourceProvenance: &config.SourceProvenanceConfig{Enabled: true, URL: sourceURL, Codename: "snapshot", Component: "archive"}},
 	}
-	packages := []ospackage.PackageInfo{{
-		Name: "tool", Version: "1", SourceName: "tool-src", SourceVersion: "1",
-		BinaryRepository: ospackage.BinaryRepository{ID: "provider-noble", URL: "http://binary.example.test", Suite: "noble", Component: "main"},
-	}}
+	selected := ospackage.BinaryRepository{ID: "mirror", URL: binaryURL, Suite: "updates", Component: "contrib"}
+	packages := []ospackage.PackageInfo{
+		{SourceName: "tools", SourceVersion: "1", BinaryRepository: selected},
+		{SourceName: "tools", SourceVersion: "2", BinaryRepository: selected},
+		{SourceName: "tools", SourceVersion: "1", BinaryRepository: ospackage.BinaryRepository{
+			ID: "provider", URL: binaryURL, Suite: "updates", Component: "contrib",
+		}},
+	}
 	loads := 0
 
-	EnrichDebPackagesWithLoader(nil, []config.SourceProvenanceRepositoryBinding{binding}, packages,
-		func(effective config.SourceProvenanceConfig) SourceLookup {
-			loads++
-			if effective.URL != binding.SourceProvenance.URL || effective.Codename != "noble" {
-				t.Fatalf("source binding = %+v", effective)
-			}
-			return SourceLookup{Result: &debutils.SourceRepositoryResult{
-				Release: []byte("signed release"), SigningKeyFingerprint: "fingerprint",
-				IndexMetadata: debutils.SourceIndexMetadata{SHA256: "index"},
-				Packages: []debutils.SourcePackageMetadata{{Name: "tool-src", Version: "1", Artifacts: []debutils.SourceArtifactMetadata{{
-					Filename: "tool-src.dsc", URL: "https://sources.example.test/tool-src.dsc", Size: 1, SHA256: "digest",
-				}}}},
-			}}
-		})
+	EnrichDebPackagesWithLoader(repos, packages, func(source config.SourceProvenanceConfig) SourceLookup {
+		loads++
+		if source.URL != sourceURL || source.Codename != "snapshot" || source.Component != "archive" {
+			t.Fatalf("loaded unselected source repository: %+v", source)
+		}
+		return SourceLookup{Result: &debutils.SourceRepositoryResult{
+			Release: []byte("release"), SigningKeyFingerprint: strings.Repeat("a", 40),
+			IndexMetadata: debutils.SourceIndexMetadata{SHA256: strings.Repeat("b", 64)},
+			Packages: []debutils.SourcePackageMetadata{{Name: "tools", Version: "1", Artifacts: []debutils.SourceArtifactMetadata{{
+				Filename: "tools.dsc", URL: sourceURL + "/tools.dsc", Size: 42, SHA256: strings.Repeat("c", 64),
+			}}}},
+		}}
+	})
 
-	if loads != 1 {
-		t.Fatalf("source lookup count = %d, want 1", loads)
+	if loads != 1 || packages[0].SourceEvidence == nil || packages[0].SourceMappingStatus != manifest.ProvenanceStatusResolved {
+		t.Fatalf("lookup count = %d, selected record = %+v; want one verified lookup", loads, packages[0])
 	}
-	if packages[0].SourceMappingStatus != manifest.ProvenanceStatusResolved || packages[0].SourceEvidence == nil {
-		t.Fatalf("package evidence = %+v", packages[0])
+	if packages[1].SourceMappingStatus != manifest.ProvenanceStatusSourceVersionMissing || packages[1].SourceEvidence != nil {
+		t.Errorf("unexpected evidence for missing version: %+v", packages[1])
 	}
-	if packages[0].BinaryRepository.ID != "provider-noble" {
-		t.Errorf("binary repository ID = %q, want provider-noble", packages[0].BinaryRepository.ID)
+	if packages[2].SourceMappingStatus != manifest.ProvenanceStatusDisabled || packages[2].SourceEvidence != nil {
+		t.Errorf("unexpected evidence for unmatched provider repository: %+v", packages[2])
 	}
 }
 
-func TestSelectedSourceRepositoryRejectsDuplicateBinding(t *testing.T) {
+func TestSelectedSourceRepositoryRejectsDuplicateExactMatch(t *testing.T) {
 	t.Parallel()
 
-	repos := []config.PackageRepository{{
-		ID: "mirror", URL: "https://binary.example.test", Codename: "stable", Component: "main",
-		SourceProvenance: &config.SourceProvenanceConfig{Enabled: true},
-	}}
-	bindings := []config.SourceProvenanceRepositoryBinding{{
-		BinaryRepositoryID: "mirror", SourceProvenance: config.SourceProvenanceConfig{Enabled: true},
-	}}
+	repos := []config.PackageRepository{
+		{ID: "mirror", URL: "https://binary.example.test", Codename: "stable", Component: "main"},
+		{ID: "mirror", URL: "https://binary.example.test", Codename: "stable", Component: "main"},
+	}
 
-	_, status := SelectedSourceRepository(repos, bindings, ospackage.BinaryRepository{
+	_, status := SelectedSourceRepository(repos, ospackage.BinaryRepository{
 		ID: "mirror", URL: "https://binary.example.test", Suite: "stable", Component: "main",
 	})
+
 	if status != manifest.ProvenanceStatusContradictory {
 		t.Errorf("status = %q, want contradictory", status)
+	}
+}
+
+func TestEnrichDebPackagesDisabledMakesNoLookup(t *testing.T) {
+	t.Parallel()
+
+	selected := ospackage.BinaryRepository{
+		ID: "user-stable", URL: "https://binary.example.test", Suite: "stable", Component: "main",
+	}
+	packages := []ospackage.PackageInfo{{
+		SourceName: "tools", SourceVersion: "1", BinaryRepository: selected,
+	}}
+	repos := []config.PackageRepository{{
+		Codename: "stable", URL: selected.URL, Component: "main",
+	}}
+	loads := 0
+
+	EnrichDebPackagesWithLoader(repos, packages, func(config.SourceProvenanceConfig) SourceLookup {
+		loads++
+		return SourceLookup{}
+	})
+
+	if loads != 0 {
+		t.Errorf("source lookup count = %d, want 0", loads)
+	}
+	if packages[0].SourceMappingStatus != manifest.ProvenanceStatusDisabled {
+		t.Errorf("source mapping status = %q, want disabled", packages[0].SourceMappingStatus)
 	}
 }

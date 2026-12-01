@@ -46,9 +46,8 @@ func ReconcileFinalInventory(baseline, final []BaselinePackage, plan *Resolution
 		for _, pkg := range plan.ToInstall {
 			resolvedPackages = append(resolvedPackages, sourceprovenance.ResolvedPackage{
 				Name: pkg.Name, Version: pkg.Version, Arch: pkg.Arch, MultiArch: pkg.MultiArch,
-				BinaryRepositoryID: pkg.BinaryRepository.ID, BinaryRepositoryURL: pkg.BinaryRepository.URL,
-				BinaryRepositorySuite: pkg.BinaryRepository.Suite, BinaryRepositoryComponent: pkg.BinaryRepository.Component,
-				SourceName: pkg.SourceName, SourceVersion: pkg.SourceVersion,
+				BinaryRepository: pkg.BinaryRepository,
+				SourceName:       pkg.SourceName, SourceVersion: pkg.SourceVersion,
 				SourceRepository: pkg.SourceRepository, MappingStatus: pkg.SourceMappingStatus,
 				SourceEvidence: pkg.SourceEvidence,
 			})

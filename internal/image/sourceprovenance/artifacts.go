@@ -53,7 +53,6 @@ func FinalizeArtifactSidecars(stagedManifest, rawPath string, outputs []string) 
 		sidecar := artifact + ".provenance.json"
 		if err := manifest.WriteProvenanceManifest(sidecar, finalized); err != nil {
 			removeFiles(written)
-			_ = os.Remove(sidecar)
 			return nil, fmt.Errorf("writing provenance sidecar %s: %w", sidecar, err)
 		}
 		written = append(written, sidecar)
@@ -65,34 +64,53 @@ func FinalizeArtifactSidecars(stagedManifest, rawPath string, outputs []string) 
 	return written, nil
 }
 
-func RemovePublishedArtifacts(paths, sidecars []string) {
-	removeFiles(sidecars)
-	removeFiles(paths)
-}
-
 func removeStaleSidecars(rawPath string, outputs []string) error {
-	base := strings.TrimSuffix(rawPath, filepath.Ext(rawPath))
-	matches, err := filepath.Glob(base + "*.provenance.json")
-	if err != nil {
-		return fmt.Errorf("finding stale provenance sidecars: %w", err)
+	dir := filepath.Dir(rawPath)
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil
 	}
+	if err != nil {
+		return fmt.Errorf("reading provenance output directory: %w", err)
+	}
+	base := strings.TrimSuffix(filepath.Base(rawPath), filepath.Ext(rawPath))
 	current := make(map[string]bool, len(outputs))
 	for _, output := range outputs {
-		current[output+".provenance.json"] = true
+		current[filepath.Base(output)+".provenance.json"] = true
 	}
 	var failures []error
-	for _, match := range matches {
-		if current[match] {
+	for _, entry := range entries {
+		name := entry.Name()
+		if current[name] || !isImageSidecarForBase(name, base) {
 			continue
 		}
-		if err := os.Remove(match); err != nil && !os.IsNotExist(err) {
-			failures = append(failures, fmt.Errorf("remove stale provenance sidecar %s: %w", match, err))
+		path := filepath.Join(dir, name)
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			failures = append(failures, fmt.Errorf("remove stale provenance sidecar %s: %w", path, err))
 		}
 	}
 	if len(failures) > 0 {
 		return fmt.Errorf("removing stale provenance sidecars: %v", failures)
 	}
 	return nil
+}
+
+func isImageSidecarForBase(name, base string) bool {
+	artifact := strings.TrimSuffix(name, ".provenance.json")
+	if artifact == name {
+		return false
+	}
+	for _, imageType := range []string{"raw", "qcow2", "vhd", "vhdx", "vmdk", "vdi", "tar"} {
+		if artifact == base+"."+imageType {
+			return true
+		}
+		for _, compression := range []string{"gz", "gzip", "xz", "zstd", "bz2"} {
+			if artifact == base+"."+imageType+"."+compression {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func removeFiles(paths []string) {

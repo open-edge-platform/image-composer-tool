@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config/manifest"
+	"github.com/open-edge-platform/image-composer-tool/internal/ospackage"
 )
 
 func TestReconcileCreateUsesExactIdentity(t *testing.T) {
@@ -64,8 +65,8 @@ func TestReconcileReportsAmbiguousAndAbsentResolvedPackages(t *testing.T) {
 
 	final := []InstalledPackage{{Name: "ambiguous", Version: "1", Arch: "amd64", Installed: true}}
 	resolved := []ResolvedPackage{
-		{Name: "ambiguous", Version: "1", Arch: "amd64", BinaryRepositoryID: "repo-a"},
-		{Name: "ambiguous", Version: "1", Arch: "amd64", BinaryRepositoryID: "repo-b"},
+		{Name: "ambiguous", Version: "1", Arch: "amd64", BinaryRepository: ospackage.BinaryRepository{ID: "repo-a"}},
+		{Name: "ambiguous", Version: "1", Arch: "amd64", BinaryRepository: ospackage.BinaryRepository{ID: "repo-b"}},
 		{Name: "not-installed", Version: "2", Arch: "all"},
 	}
 

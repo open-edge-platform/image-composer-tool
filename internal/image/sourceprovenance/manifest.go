@@ -36,10 +36,6 @@ func BuildManifest(target manifest.ProvenanceTarget, report Report) manifest.Pro
 		if pkg.CoverageGap {
 			coverageGaps = append(coverageGaps, pkg.Name+"@"+pkg.Version+": origin unknown")
 		}
-		binary.BinaryRepositoryID = pkg.BinaryRepositoryID
-		binary.BinaryRepositoryURL = pkg.BinaryRepositoryURL
-		binary.BinaryRepositorySuite = pkg.BinaryRepositorySuite
-		binary.BinaryRepositoryComponent = pkg.BinaryRepositoryComponent
 		if pkg.HasVerifiedSource() {
 			binary.RepositoryID = pkg.RepositoryID
 			key := pkg.RepositoryID + "\x00" + pkg.SourceName + "\x00" + pkg.SourceVersion

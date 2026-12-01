@@ -925,31 +925,6 @@
         }
       ]
     },
-    "SourceProvenanceRepositoryBinding": {
-      "type": "object",
-      "properties": {
-        "binaryRepositoryId": { "type": "string", "minLength": 1 },
-        "sourceProvenance": {
-          "type": "object",
-          "properties": {
-            "enabled": { "type": "boolean", "const": true },
-            "url": { "type": "string", "pattern": "^https://" },
-            "codename": { "type": "string", "minLength": 1 },
-            "component": { "type": "string", "minLength": 1 },
-            "pkey": { "type": "string", "minLength": 1 },
-            "pkeys": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 }
-          },
-          "required": ["enabled", "url", "codename", "component"],
-          "anyOf": [
-            { "required": ["pkey"] },
-            { "required": ["pkeys"] }
-          ],
-          "additionalProperties": false
-        }
-      },
-      "required": ["binaryRepositoryId", "sourceProvenance"],
-      "additionalProperties": false
-    },
     "PackageRepository": {
       "type": "object",
       "description": "Additional package repository configuration",
@@ -1084,11 +1059,6 @@
         "target": { "$ref": "#/$defs/Target" },
         "baseline": { "$ref": "#/$defs/Baseline" },
         "overlayPolicy": { "$ref": "#/$defs/OverlayPolicy" },
-        "sourceProvenanceRepositories": {
-          "type": "array",
-          "description": "Opt-in source bindings for selected built-in binary repositories",
-          "items": { "$ref": "#/$defs/SourceProvenanceRepositoryBinding" }
-        },
         "sourceProvenancePolicy": { "$ref": "#/$defs/SourceProvenancePolicy" },
         "disk": { "$ref": "#/$defs/Disk" },
         "systemConfig": { "$ref": "#/$defs/SystemConfig" },
@@ -1197,11 +1167,6 @@
         "target": { "$ref": "#/$defs/Target" },
         "baseline": { "$ref": "#/$defs/Baseline" },
         "overlayPolicy": { "$ref": "#/$defs/OverlayPolicy" },
-        "sourceProvenanceRepositories": {
-          "type": "array",
-          "description": "Opt-in source bindings for selected built-in binary repositories",
-          "items": { "$ref": "#/$defs/SourceProvenanceRepositoryBinding" }
-        },
         "sourceProvenancePolicy": { "$ref": "#/$defs/SourceProvenancePolicy" },
         "disk": { "$ref": "#/$defs/Disk" },
         "systemConfig": { "$ref": "#/$defs/SystemConfig" },

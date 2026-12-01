@@ -209,11 +209,9 @@ func (rawMaker *RawMaker) BuildRawImage() error {
 		log.Infof("Image conversion time: %s", convertImageDuration.Round(time.Millisecond))
 	}
 
-	sidecars, err := sourceprovenance.FinalizeArtifactSidecars(
+	if _, err := sourceprovenance.FinalizeArtifactSidecars(
 		rawMaker.template.ProvenanceBuildSidePath, finalImagePath, outputPaths,
-	)
-	if err != nil {
-		sourceprovenance.RemovePublishedArtifacts(outputPaths, sidecars)
+	); err != nil {
 		return fmt.Errorf("failed to publish provenance sidecars: %w", err)
 	}
 

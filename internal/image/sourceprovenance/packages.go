@@ -12,11 +12,6 @@ func Requested(template *config.ImageTemplate) bool {
 	if template.SourceProvenancePolicy != nil {
 		return true
 	}
-	for _, binding := range template.SourceProvenanceRepositories {
-		if binding.SourceProvenance.Enabled {
-			return true
-		}
-	}
 	for _, repo := range template.PackageRepositories {
 		if repo.SourceProvenance != nil && repo.SourceProvenance.Enabled {
 			return true
@@ -30,9 +25,8 @@ func ResolveFromPackageInfos(packages []ospackage.PackageInfo) []ResolvedPackage
 	for _, pkg := range packages {
 		resolved = append(resolved, ResolvedPackage{
 			Name: pkg.Name, Version: pkg.Version, Arch: pkg.Arch, MultiArch: pkg.MultiArch,
-			BinaryRepositoryID: pkg.BinaryRepository.ID, BinaryRepositoryURL: pkg.BinaryRepository.URL,
-			BinaryRepositorySuite: pkg.BinaryRepository.Suite, BinaryRepositoryComponent: pkg.BinaryRepository.Component,
-			SourceName: pkg.SourceName, SourceVersion: pkg.SourceVersion, SourceRepository: pkg.SourceRepository,
+			BinaryRepository: pkg.BinaryRepository,
+			SourceName:       pkg.SourceName, SourceVersion: pkg.SourceVersion, SourceRepository: pkg.SourceRepository,
 			MappingStatus: pkg.SourceMappingStatus, SourceEvidence: pkg.SourceEvidence,
 		})
 	}

@@ -26,12 +26,12 @@ type SourceLookup struct {
 	Status string
 }
 
-func EnrichDebPackages(repos []config.PackageRepository, bindings []config.SourceProvenanceRepositoryBinding, packages []ospackage.PackageInfo) {
-	EnrichDebPackagesWithLoader(repos, bindings, packages, LoadSourceRepository)
+func EnrichDebPackages(repos []config.PackageRepository, packages []ospackage.PackageInfo) {
+	EnrichDebPackagesWithLoader(repos, packages, LoadSourceRepository)
 }
 
-func EnrichDebPackagesWithLoader(repos []config.PackageRepository, bindings []config.SourceProvenanceRepositoryBinding,
-	packages []ospackage.PackageInfo, load func(config.SourceProvenanceConfig) SourceLookup,
+func EnrichDebPackagesWithLoader(repos []config.PackageRepository, packages []ospackage.PackageInfo,
+	load func(config.SourceProvenanceConfig) SourceLookup,
 ) {
 	lookups := make(map[ospackage.BinaryRepository]SourceLookup)
 	for index := range packages {
@@ -40,7 +40,7 @@ func EnrichDebPackagesWithLoader(repos []config.PackageRepository, bindings []co
 			pkg.SourceMappingStatus = manifest.ProvenanceStatusOriginUnknown
 			continue
 		}
-		effective, status := SelectedSourceRepository(repos, bindings, pkg.BinaryRepository)
+		effective, status := SelectedSourceRepository(repos, pkg.BinaryRepository)
 		if status != "" {
 			pkg.SourceMappingStatus = status
 			continue
@@ -54,9 +54,7 @@ func EnrichDebPackagesWithLoader(repos []config.PackageRepository, bindings []co
 	}
 }
 
-func SelectedSourceRepository(repos []config.PackageRepository, bindings []config.SourceProvenanceRepositoryBinding,
-	selected ospackage.BinaryRepository,
-) (config.SourceProvenanceConfig, string) {
+func SelectedSourceRepository(repos []config.PackageRepository, selected ospackage.BinaryRepository) (config.SourceProvenanceConfig, string) {
 	var effective config.SourceProvenanceConfig
 	matched := false
 	for _, repo := range repos {
@@ -79,16 +77,6 @@ func SelectedSourceRepository(repos []config.PackageRepository, bindings []confi
 		}
 		matched = true
 		effective = repo.EffectiveSourceRepository()
-	}
-	for _, binding := range bindings {
-		if binding.BinaryRepositoryID != selected.ID {
-			continue
-		}
-		if matched {
-			return config.SourceProvenanceConfig{}, manifest.ProvenanceStatusContradictory
-		}
-		matched = true
-		effective = binding.SourceProvenance
 	}
 	if !effective.Enabled {
 		return effective, manifest.ProvenanceStatusDisabled

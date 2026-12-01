@@ -92,8 +92,11 @@ func TestFinalizeArtifactSidecarsRemovesStaleOutputs(t *testing.T) {
 	dir := t.TempDir()
 	rawPath := filepath.Join(dir, "edge-1.0.raw")
 	stale := filepath.Join(dir, "edge-1.0.qcow2.provenance.json")
-	if err := os.WriteFile(stale, []byte("old"), 0o644); err != nil {
-		t.Fatalf("write stale sidecar: %v", err)
+	unrelated := filepath.Join(dir, "edge-1.0.debug.provenance.json")
+	for path, content := range map[string]string{stale: "old", unrelated: "keep"} {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatalf("write sidecar fixture %s: %v", path, err)
+		}
 	}
 	if err := os.WriteFile(rawPath, []byte("raw"), 0o644); err != nil {
 		t.Fatalf("write raw artifact: %v", err)
@@ -108,5 +111,8 @@ func TestFinalizeArtifactSidecarsRemovesStaleOutputs(t *testing.T) {
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Errorf("stale sidecar still exists: %v", err)
+	}
+	if _, err := os.Stat(unrelated); err != nil {
+		t.Errorf("unrelated sidecar was removed: %v", err)
 	}
 }

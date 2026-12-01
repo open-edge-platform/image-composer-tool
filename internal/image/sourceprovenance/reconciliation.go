@@ -33,37 +33,31 @@ type InstalledPackage struct {
 }
 
 type ResolvedPackage struct {
-	Name                      string
-	Version                   string
-	Arch                      string
-	MultiArch                 string
-	SourceName                string
-	SourceVersion             string
-	BinaryRepositoryID        string
-	BinaryRepositoryURL       string
-	BinaryRepositorySuite     string
-	BinaryRepositoryComponent string
-	SourceRepository          string
-	MappingStatus             string
-	SourceEvidence            *ospackage.SourceEvidence
+	Name             string
+	Version          string
+	Arch             string
+	MultiArch        string
+	SourceName       string
+	SourceVersion    string
+	BinaryRepository ospackage.BinaryRepository
+	SourceRepository string
+	MappingStatus    string
+	SourceEvidence   *ospackage.SourceEvidence
 }
 
 type Package struct {
-	Name                      string
-	Version                   string
-	Arch                      string
-	MultiArch                 string
-	SourceName                string
-	SourceVersion             string
-	RepositoryID              string
-	BinaryRepositoryID        string
-	BinaryRepositoryURL       string
-	BinaryRepositorySuite     string
-	BinaryRepositoryComponent string
-	MappingStatus             string
-	SourceEvidence            *ospackage.SourceEvidence
-	Class                     InventoryClass
-	CoverageGap               bool
+	Name             string
+	Version          string
+	Arch             string
+	MultiArch        string
+	SourceName       string
+	SourceVersion    string
+	RepositoryID     string
+	BinaryRepository ospackage.BinaryRepository
+	MappingStatus    string
+	SourceEvidence   *ospackage.SourceEvidence
+	Class            InventoryClass
+	CoverageGap      bool
 }
 
 type Report struct {
@@ -156,10 +150,7 @@ func applyResolved(pkg *Package, resolved ResolvedPackage) {
 	pkg.SourceName = resolved.SourceName
 	pkg.SourceVersion = resolved.SourceVersion
 	pkg.RepositoryID = resolved.SourceRepository
-	pkg.BinaryRepositoryID = resolved.BinaryRepositoryID
-	pkg.BinaryRepositoryURL = resolved.BinaryRepositoryURL
-	pkg.BinaryRepositorySuite = resolved.BinaryRepositorySuite
-	pkg.BinaryRepositoryComponent = resolved.BinaryRepositoryComponent
+	pkg.BinaryRepository = resolved.BinaryRepository
 	pkg.MappingStatus = resolved.MappingStatus
 	pkg.SourceEvidence = resolved.SourceEvidence
 }
@@ -203,7 +194,11 @@ func sortReport(packages []Package) {
 		if left.Version != right.Version {
 			return left.Version < right.Version
 		}
-		return left.BinaryRepositoryID < right.BinaryRepositoryID
+		leftRepo := left.BinaryRepository.ID + "\x00" + left.BinaryRepository.URL + "\x00" +
+			left.BinaryRepository.Suite + "\x00" + left.BinaryRepository.Component
+		rightRepo := right.BinaryRepository.ID + "\x00" + right.BinaryRepository.URL + "\x00" +
+			right.BinaryRepository.Suite + "\x00" + right.BinaryRepository.Component
+		return leftRepo < rightRepo
 	})
 }
 

@@ -70,20 +70,16 @@ type ProvenanceSource struct {
 }
 
 type ProvenanceBinary struct {
-	Name                      string `json:"name"`
-	Version                   string `json:"version"`
-	Arch                      string `json:"arch,omitempty"`
-	MultiArch                 string `json:"multiArch,omitempty"`
-	SourceName                string `json:"sourceName,omitempty"`
-	SourceVersion             string `json:"sourceVersion,omitempty"`
-	RepositoryID              string `json:"repositoryId,omitempty"`
-	BinaryRepositoryID        string `json:"binaryRepositoryId,omitempty"`
-	BinaryRepositoryURL       string `json:"binaryRepositoryUrl,omitempty"`
-	BinaryRepositorySuite     string `json:"binaryRepositorySuite,omitempty"`
-	BinaryRepositoryComponent string `json:"binaryRepositoryComponent,omitempty"`
-	InventoryClass            string `json:"inventoryClass"`
-	MappingStatus             string `json:"mappingStatus,omitempty"`
-	CoverageGap               bool   `json:"coverageGap,omitempty"`
+	Name           string `json:"name"`
+	Version        string `json:"version"`
+	Arch           string `json:"arch,omitempty"`
+	MultiArch      string `json:"multiArch,omitempty"`
+	SourceName     string `json:"sourceName,omitempty"`
+	SourceVersion  string `json:"sourceVersion,omitempty"`
+	RepositoryID   string `json:"repositoryId,omitempty"`
+	InventoryClass string `json:"inventoryClass"`
+	MappingStatus  string `json:"mappingStatus,omitempty"`
+	CoverageGap    bool   `json:"coverageGap,omitempty"`
 }
 
 type ProvenanceManifest struct {

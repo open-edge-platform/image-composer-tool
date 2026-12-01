@@ -83,11 +83,6 @@ type SourceProvenanceConfig struct {
 	PKeys     []string `yaml:"pkeys,omitempty"`
 }
 
-type SourceProvenanceRepositoryBinding struct {
-	BinaryRepositoryID string                 `yaml:"binaryRepositoryId"`
-	SourceProvenance   SourceProvenanceConfig `yaml:"sourceProvenance"`
-}
-
 type PackageRepository struct {
 	ID                 string                  `yaml:"id,omitempty"`                 // Auto-assigned
 	Codename           string                  `yaml:"codename"`                     // Repository identifier/codename
@@ -336,17 +331,16 @@ type TemplateMetadata struct {
 // (metadata → image → target → … → systemConfig) so a resolved or generated
 // template reads like a hand-written one.
 type ImageTemplate struct {
-	Metadata                     *TemplateMetadata                   `yaml:"metadata,omitempty"`
-	Extends                      string                              `yaml:"extends,omitempty"`
-	Image                        ImageInfo                           `yaml:"image"`
-	Target                       TargetInfo                          `yaml:"target"`
-	Baseline                     *Baseline                           `yaml:"baseline,omitempty"`
-	OverlayPolicy                *OverlayPolicy                      `yaml:"overlayPolicy,omitempty"`
-	PackageRepositories          []PackageRepository                 `yaml:"packageRepositories,omitempty"`
-	SourceProvenanceRepositories []SourceProvenanceRepositoryBinding `yaml:"sourceProvenanceRepositories,omitempty"`
-	SourceProvenancePolicy       *SourceProvenancePolicy             `yaml:"sourceProvenancePolicy,omitempty"`
-	Disk                         DiskConfig                          `yaml:"disk,omitempty"`
-	SystemConfig                 SystemConfig                        `yaml:"systemConfig"`
+	Metadata               *TemplateMetadata       `yaml:"metadata,omitempty"`
+	Extends                string                  `yaml:"extends,omitempty"`
+	Image                  ImageInfo               `yaml:"image"`
+	Target                 TargetInfo              `yaml:"target"`
+	Baseline               *Baseline               `yaml:"baseline,omitempty"`
+	OverlayPolicy          *OverlayPolicy          `yaml:"overlayPolicy,omitempty"`
+	PackageRepositories    []PackageRepository     `yaml:"packageRepositories,omitempty"`
+	SourceProvenancePolicy *SourceProvenancePolicy `yaml:"sourceProvenancePolicy,omitempty"`
+	Disk                   DiskConfig              `yaml:"disk,omitempty"`
+	SystemConfig           SystemConfig            `yaml:"systemConfig"`
 
 	// Explicitly excluded from YAML serialization/deserialization
 	PathList                []string                `yaml:"-"`
@@ -1571,11 +1565,6 @@ func (t *ImageTemplate) validateSourceProvenanceTarget() error {
 		"redhat-compatible-distro": true,
 	}
 	enabled := t.SourceProvenancePolicy != nil
-	for _, binding := range t.SourceProvenanceRepositories {
-		if binding.SourceProvenance.Enabled {
-			enabled = true
-		}
-	}
 	for _, repo := range t.PackageRepositories {
 		if repo.SourceProvenance != nil && repo.SourceProvenance.Enabled {
 			enabled = true
@@ -1586,32 +1575,6 @@ func (t *ImageTemplate) validateSourceProvenanceTarget() error {
 	}
 	if enabled && t.Target.ImageType != "raw" {
 		return fmt.Errorf("source provenance is unsupported for create image type %q", t.Target.ImageType)
-	}
-	for _, binding := range t.SourceProvenanceRepositories {
-		if err := binding.validate(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (binding SourceProvenanceRepositoryBinding) validate() error {
-	if strings.TrimSpace(binding.BinaryRepositoryID) == "" {
-		return fmt.Errorf("source provenance repository binding requires binaryRepositoryId")
-	}
-	effective := binding.SourceProvenance
-	if !effective.Enabled {
-		return fmt.Errorf("source provenance repository binding %q must enable sourceProvenance", binding.BinaryRepositoryID)
-	}
-	if effective.URL == "" || effective.Codename == "" || effective.Component == "" {
-		return fmt.Errorf("source provenance repository binding %q requires url, codename, and component", binding.BinaryRepositoryID)
-	}
-	parsed, err := url.Parse(effective.URL)
-	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return fmt.Errorf("source provenance repository binding %q requires an HTTPS URL without credentials or query/fragment data", binding.BinaryRepositoryID)
-	}
-	if effective.PKey == "" && len(effective.PKeys) == 0 {
-		return fmt.Errorf("source provenance repository binding %q requires signing trust configuration", binding.BinaryRepositoryID)
 	}
 	return nil
 }
