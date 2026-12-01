@@ -86,11 +86,14 @@
   `templateYaml` when authoring is allowed; builds don't accept it yet.
 - The Web UI's **Platform Enablement** use case names its second dropdown
   **BKC Type**: **Base Platform Minimal Desktop**, **Base Platform Minimal
-  Server**, **Upstream BKC** and **Ubuntu LTS BKC** (grayed out until its
-  templates exist). Upstream BKC then asks for a **Mainline Kernel Version** and
-  Ubuntu LTS BKC for an **HWE Kernel Version**, after the platform and OS.
-  Upstream BKC 7.3 builds the Nova Lake Ubuntu 26.04 overlay image with the
-  Intel 7.3 kernel; 7.0.14, 7.1.13 and 7.2.11 are listed but grayed out. In the
+  Server**, **Platform BKC** (formerly the Upstream BKC SKU) and **Ubuntu LTS
+  BKC** (formerly the EdgePack Standard Base Only (Demo) SKU). Platform BKC
+  then asks for an **Upstream Kernel Version** and Ubuntu LTS BKC for an **HWE
+  Kernel Version**, after the platform and OS. Platform BKC 7.3 builds the Nova
+  Lake Ubuntu 26.04 overlay image with the Intel 7.3 kernel; 7.0.14, 7.1.13 and
+  7.2.11 are listed but grayed out. Ubuntu LTS BKC 7.0.0-38 builds the
+  Ubuntu 24.04 EdgePack Standard base ISO for Panther Lake and Wildcat Lake,
+  with the 7.0.0-38 HWE kernel. In the
   manifest, a combination's new optional `kernel` picks among combinations that
   differ only by kernel (and the server now matches on it), a SKU's
   `kernelLabel` names that dropdown, `kernels` gives the versions their display

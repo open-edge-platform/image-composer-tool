@@ -145,7 +145,7 @@ func TestEmbeddedManifestBKCKernelVersions(t *testing.T) {
 		kernelLabels[s.ID] = s.KernelLabel
 	}
 	for id, want := range map[string]string{
-		"upstream-bkc":   "Mainline Kernel Version",
+		"upstream-bkc":   "Upstream Kernel Version",
 		"ubuntu-lts-bkc": "HWE Kernel Version",
 		"edgepack":       "",
 	} {
@@ -154,10 +154,15 @@ func TestEmbeddedManifestBKCKernelVersions(t *testing.T) {
 		}
 	}
 	if got := m.findTemplate("platform-enablement", "upstream-bkc", "nvl", "ubuntu26", "mainline-7.3", "raw"); got != "ubuntu26/ubuntu26-x86_64-nvl-bkc-overlay-raw.yml" {
-		t.Errorf("Upstream BKC 7.3 template = %q, want the NVL overlay", got)
+		t.Errorf("Platform BKC 7.3 template = %q, want the NVL overlay", got)
 	}
 	if got := m.findTemplate("platform-enablement", "upstream-bkc", "nvl", "ubuntu26", "mainline-7.0.14", "raw"); got != "" {
-		t.Errorf("planned Upstream BKC 7.0.14 resolved to %q, want empty", got)
+		t.Errorf("planned Platform BKC 7.0.14 resolved to %q, want empty", got)
+	}
+	for _, platform := range []string{"ptl", "wcl"} {
+		if got := m.findTemplate("platform-enablement", "ubuntu-lts-bkc", platform, "ubuntu24", "hwe-7.0.0-38", "iso"); got != "ubuntu24/ubuntu24-x86_64-edgepack-standard-only-unattended-iso.yml" {
+			t.Errorf("Ubuntu LTS BKC 7.0.0-38 on %s template = %q, want the EdgePack Standard base", platform, got)
+		}
 	}
 	// Every kernel a combination uses has a display name.
 	names := map[string]bool{}

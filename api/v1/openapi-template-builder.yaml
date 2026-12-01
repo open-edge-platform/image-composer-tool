@@ -820,7 +820,7 @@ components:
           type: string
           description: |
             Label for the kernel dropdown this SKU's combinations offer, such
-            as "Mainline Kernel Version". Omitted means "Kernel".
+            as "Upstream Kernel Version". Omitted means "Kernel".
 
     Vertical:
       type: object
@@ -835,7 +835,7 @@ components:
           type: string
           description: |
             Label for the SKU dropdown under this use case, for a use case whose
-            second choice is not a SKU (e.g. "Mainline Kernel Version"). Omitted
+            second choice is not a SKU (e.g. "Upstream Kernel Version"). Omitted
             means the UI labels it "SKU".
         platformFirst:
           type: boolean
