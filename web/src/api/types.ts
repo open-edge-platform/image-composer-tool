@@ -75,7 +75,7 @@ export interface Combination {
 }
 
 // A SKU. kernelLabel names the kernel dropdown its combinations offer, such
-// as "Mainline Kernel Version".
+// as "Upstream Kernel Version".
 export interface Sku extends Option {
   kernelLabel?: string
 }
