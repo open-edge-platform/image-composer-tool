@@ -31,7 +31,7 @@ type Combination struct {
 }
 
 // SKU is a SKU option. KernelLabel names the kernel dropdown its combinations
-// offer, such as "Mainline Kernel Version"; empty means "Kernel".
+// offer, such as "Upstream Kernel Version"; empty means "Kernel".
 type SKU struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"displayName"`
