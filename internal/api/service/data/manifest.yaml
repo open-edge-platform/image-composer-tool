@@ -139,7 +139,7 @@ combinations:
   # `kernelLabel` (under `skus`) names that dropdown. A version with an empty
   # template is listed but grayed out; give it a template to make it buildable.
   #
-  # Upstream BKC for Nova Lake on Ubuntu 26.04 is an overlay build: it layers
+  # Platform BKC for Nova Lake on Ubuntu 26.04 is an overlay build: it layers
   # the BKC stack onto an installed Ubuntu 26.04 RAW image. The template here is
   # a starter; the full BKC template replaces it under the same name where it
   # is deployed.
@@ -177,46 +177,21 @@ combinations:
     imageType: raw
     template: ubuntu26/ubuntu26-x86_64-nvl-bkc-overlay-raw.yml
 
-  # Ubuntu LTS BKC (HWE kernels): planned, no templates yet.
+  # Ubuntu LTS BKC: the EdgePack Standard base on Ubuntu 24.04 with the
+  # 7.0.0-38 HWE kernel the template pins (linux-image-7.0.0-38-generic).
   - vertical: platform-enablement
     sku: ubuntu-lts-bkc
-    platform: nvl
-    os: ubuntu26
-    kernel: hwe-7.0
-    imageType: raw
-    template: ""
-
-  - vertical: platform-enablement
-    sku: ubuntu-lts-bkc
-    platform: nvl
-    os: ubuntu26
-    kernel: hwe-7.1
-    imageType: raw
-    template: ""
-
-  - vertical: platform-enablement
-    sku: ubuntu-lts-bkc
-    platform: nvl
-    os: ubuntu26
-    kernel: hwe-7.2
-    imageType: raw
-    template: ""
-
-  # Demo SKU: installs only the Standard base runtime, no Media or
-  # Manageability add-ons — used to exercise the Web UI Advanced tab's Edge
-  # Pack "already in template" pre-check against a selection that locks in a
-  # base runtime but leaves every domain unselected.
-  - vertical: platform-enablement
-    sku: edgepack-standard-only
     platform: ptl
     os: ubuntu24
+    kernel: hwe-7.0.0-38
     imageType: iso
     template: ubuntu24/ubuntu24-x86_64-edgepack-standard-only-unattended-iso.yml
 
   - vertical: platform-enablement
-    sku: edgepack-standard-only
+    sku: ubuntu-lts-bkc
     platform: wcl
     os: ubuntu24
+    kernel: hwe-7.0.0-38
     imageType: iso
     template: ubuntu24/ubuntu24-x86_64-edgepack-standard-only-unattended-iso.yml
 
@@ -244,11 +219,9 @@ skus:
     displayName: Base Platform Minimal Desktop
   - id: edgepack-server
     displayName: Base Platform Minimal Server
-  - id: edgepack-standard-only
-    displayName: EdgePack Standard Base Only (Demo)
   - id: upstream-bkc
-    displayName: Upstream BKC
-    kernelLabel: Mainline Kernel Version
+    displayName: Platform BKC
+    kernelLabel: Upstream Kernel Version
   - id: ubuntu-lts-bkc
     displayName: Ubuntu LTS BKC
     kernelLabel: HWE Kernel Version
@@ -295,9 +268,5 @@ kernels:
     displayName: "7.2.11"
   - id: mainline-7.3
     displayName: "7.3"
-  - id: hwe-7.0
-    displayName: HWE-7.0
-  - id: hwe-7.1
-    displayName: HWE-7.1
-  - id: hwe-7.2
-    displayName: HWE-7.2
+  - id: hwe-7.0.0-38
+    displayName: "7.0.0-38"
