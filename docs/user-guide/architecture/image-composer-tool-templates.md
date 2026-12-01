@@ -808,9 +808,9 @@ for detailed configuration guidance.
 
 #### Opt-in source provenance
 
-For Debian-based overlay builds, add `sourceProvenance` to a template repository
-to request exact source-package locations and checksums without downloading
-source artifacts:
+For Debian-based overlay and create RAW builds, add `sourceProvenance` to an
+explicitly configured template repository to request exact source-package
+locations and checksums without downloading source artifacts:
 
 ```yaml
 packageRepositories:
@@ -840,6 +840,13 @@ For a multi-component repository, discovery uses the selected binary component
 unless the source override names a single different component. It does not try
 another repository when the source is missing.
 
+Explicitly configured template repositories keep their `id`, or default to
+`user-<codename>`. Source provenance does not change guest APT sources and does
+not infer a source endpoint, signing key, or HTTPS availability from a binary
+repository. Built-in provider repository enablement remains a separate follow-on;
+packages originating only from a built-in provider repository retain a coverage
+gap under the source provenance policy.
+
 A mapping is resolved only when ICT verifies the signed Release and the
 matching Sources index and records the exact source entry's artifact checksums.
 An unexpired cache reverified offline can satisfy this check; expired or
@@ -850,8 +857,22 @@ Advisory mode reports gaps; strict-all fails unresolved final installed packages
 strict-critical fails unresolved packages matching the critical selector list.
 A selector with no installed match is reported as absent, not as a failure.
 Retained baseline and script-installed packages are not attributed to a
-repository from their dpkg `Source` fields alone. Create builds, local
-repositories, and RPM targets do not produce this source evidence.
+repository from their dpkg `Source` fields alone. A create build reconciles the
+final dpkg inventory after configuration work against the exact resolved package
+closure, including bootstrap packages, by name, version, and architecture.
+
+Source provenance is currently supported only for DEB overlay and create RAW
+builds. Enabling it, or declaring an explicit policy, for RPM targets or other
+create image formats is rejected during template validation. Local repositories
+remain unsupported as provenance sources.
+
+The embedded `/usr/share/sbom/ict.provenance.json` has no image digest. Each
+published disk artifact receives an exact-byte sidecar named
+`<artifact-filename>.provenance.json`; for example, both `image.raw.gz` and
+`image.vhdx` receive separate sidecars after conversion. A sidecar's `imageSha256`
+hashes the complete bytes of the adjacent artifact. Source bundle artifacts remain
+`not-requested` because verified index metadata is not evidence that ICT downloaded
+or verified the source files themselves.
 
 ---
 

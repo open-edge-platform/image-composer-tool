@@ -391,8 +391,8 @@ func TestBuildUserRepoList(t *testing.T) {
 		t.Fatalf("expected 2 repositories, got %d", len(got))
 	}
 
-	if got[0].ID != "user-example.com/ubuntu" {
-		t.Errorf("first repository ID: got %q, want %q", got[0].ID, "user-example.com/ubuntu")
+	if got[0].ID != "user-noble" {
+		t.Errorf("first repository ID: got %q, want %q", got[0].ID, "user-noble")
 	}
 	if got[0].Codename != "noble" {
 		t.Errorf("first repository codename: got %q, want %q", got[0].Codename, "noble")
@@ -413,8 +413,8 @@ func TestBuildUserRepoList(t *testing.T) {
 		t.Errorf("first repository allow list: got %#v", got[0].AllowPackages)
 	}
 
-	if got[1].ID != "user-mirror.internal/repo" {
-		t.Errorf("second repository ID: got %q, want %q", got[1].ID, "user-mirror.internal/repo")
+	if got[1].ID != "user-custom" {
+		t.Errorf("second repository ID: got %q, want %q", got[1].ID, "user-custom")
 	}
 	if got[1].Component != "universe" {
 		t.Errorf("second repository component: got %q, want %q", got[1].Component, "universe")
@@ -2538,7 +2538,7 @@ func TestBuildUserRepoListFieldMapping(t *testing.T) {
 	if len(r.AllowPackages) != 2 || r.AllowPackages[0] != "foo" || r.AllowPackages[1] != "bar" {
 		t.Errorf("AllowPackages: expected [foo bar], got %v", r.AllowPackages)
 	}
-	expectedID := "user-example.com/repo"
+	expectedID := "user-noble"
 	if r.ID != expectedID {
 		t.Errorf("ID: expected %q, got %q", expectedID, r.ID)
 	}

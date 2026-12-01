@@ -3,7 +3,6 @@ package debian13
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/chroot"
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
@@ -11,6 +10,7 @@ import (
 	"github.com/open-edge-platform/image-composer-tool/internal/image/isomaker"
 	"github.com/open-edge-platform/image-composer-tool/internal/image/overlay"
 	"github.com/open-edge-platform/image-composer-tool/internal/image/rawmaker"
+	"github.com/open-edge-platform/image-composer-tool/internal/image/sourceprovenance"
 	"github.com/open-edge-platform/image-composer-tool/internal/image/wsl2maker"
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage/debutils"
 	"github.com/open-edge-platform/image-composer-tool/internal/provider"
@@ -431,6 +431,7 @@ func (p *debian13) downloadImagePkgs(template *config.ImageTemplate) error {
 	}
 	template.FullPkgList = fullPkgList
 	template.FullPkgListBom = fullPkgListBom
+	sourceprovenance.EnrichDebPackages(template.PackageRepositories, template.FullPkgListBom)
 	// Narrow a kernel glob to the concrete package selected during download so the
 	// install step (including an installer ISO's separate process) installs only it.
 	template.ResolvedKernelPackages = debutils.ExpandKernelInstallNames(template.GetKernelPackages(), debutils.SelectedKernelPackages())
@@ -447,9 +448,12 @@ func buildUserRepoList(userRepos []config.PackageRepository) []debutils.Reposito
 		if userRepo.URL == "<URL>" || userRepo.URL == "" {
 			continue
 		}
-		baseURL := strings.TrimPrefix(strings.TrimPrefix(userRepo.URL, "http://"), "https://")
+		id := userRepo.ID
+		if id == "" {
+			id = "user-" + userRepo.Codename
+		}
 		repos = append(repos, debutils.Repository{
-			ID:            fmt.Sprintf("user-%s", baseURL),
+			ID:            id,
 			Codename:      userRepo.Codename,
 			URL:           userRepo.URL,
 			PKey:          userRepo.PKey,
@@ -471,7 +475,6 @@ func loadRepoConfig(repoUrl string, arch string) ([]debutils.RepoConfig, error) 
 	}
 
 	repoList := make([]debutils.Repository, len(providerConfigs))
-	repoGroup := "debian"
 
 	// Convert each ProviderRepoConfig to debutils.RepoConfig
 	for i, providerConfig := range providerConfigs {
@@ -486,7 +489,7 @@ func loadRepoConfig(repoUrl string, arch string) ([]debutils.RepoConfig, error) 
 
 		// Debian base repositories default to priority 500 (standard APT priority)
 		repoList[i] = debutils.Repository{
-			ID:        fmt.Sprintf("%s%d", repoGroup, i+1),
+			ID:        "provider-" + name,
 			Codename:  name,
 			URL:       baseURL,
 			PKey:      gpgKey,

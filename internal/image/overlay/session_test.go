@@ -34,7 +34,7 @@ type builderSeams struct {
 	provenance      func(*config.ImageTemplate, *BaselineInfo, string, *FinalInventoryReport) (*overlayProvenanceArtifacts, error)
 	emit            func(*config.ImageTemplate, string, string, *overlaySBOMArtifacts) (string, error)
 	inspect         func(string) error
-	convert         func(string, *config.ImageTemplate) error
+	convert         func(string, *config.ImageTemplate) ([]string, error)
 }
 
 func saveBuilderSeams() builderSeams {
@@ -236,9 +236,9 @@ func installOverlayTestBuilder(t *testing.T, r *builderRecorder) *Builder {
 		r.note("inspect:" + artifact)
 		return r.inspectErr
 	}
-	builderConvertFn = func(path string, _ *config.ImageTemplate) error {
+	builderConvertFn = func(path string, _ *config.ImageTemplate) ([]string, error) {
 		r.note("convert:" + path)
-		return r.convertErr
+		return []string{path}, r.convertErr
 	}
 	return b
 }

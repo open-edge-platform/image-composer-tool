@@ -343,13 +343,14 @@ type ImageTemplate struct {
 	SystemConfig           SystemConfig            `yaml:"systemConfig"`
 
 	// Explicitly excluded from YAML serialization/deserialization
-	PathList            []string                `yaml:"-"`
-	BootloaderPkgList   []string                `yaml:"-"`
-	EssentialPkgList    []string                `yaml:"-"`
-	KernelPkgList       []string                `yaml:"-"`
-	FullPkgList         []string                `yaml:"-"`
-	FullPkgListBom      []ospackage.PackageInfo `yaml:"-"`
-	SBOMPackageMetadata []ospackage.PackageInfo `yaml:"sbomPackageMetadata,omitempty"`
+	PathList                []string                `yaml:"-"`
+	BootloaderPkgList       []string                `yaml:"-"`
+	EssentialPkgList        []string                `yaml:"-"`
+	KernelPkgList           []string                `yaml:"-"`
+	FullPkgList             []string                `yaml:"-"`
+	FullPkgListBom          []ospackage.PackageInfo `yaml:"-"`
+	ProvenanceBuildSidePath string                  `yaml:"-"`
+	SBOMPackageMetadata     []ospackage.PackageInfo `yaml:"sbomPackageMetadata,omitempty"`
 	// ResolvedKernelPackages holds the concrete kernel package names a build
 	// resolved from systemConfig.kernel.packages (a glob is narrowed to the single
 	// selected kernel). It is serialized so an installer ISO's separate
@@ -1563,13 +1564,17 @@ func (t *ImageTemplate) validateSourceProvenanceTarget() error {
 		"edge-microvisor-toolkit":  true,
 		"redhat-compatible-distro": true,
 	}
-	if !rpmTargets[t.Target.OS] {
-		return nil
-	}
+	enabled := t.SourceProvenancePolicy != nil
 	for _, repo := range t.PackageRepositories {
 		if repo.SourceProvenance != nil && repo.SourceProvenance.Enabled {
-			return fmt.Errorf("source provenance is unsupported for RPM target %q", t.Target.OS)
+			enabled = true
 		}
+	}
+	if enabled && rpmTargets[t.Target.OS] {
+		return fmt.Errorf("source provenance is unsupported for RPM target %q", t.Target.OS)
+	}
+	if enabled && t.Target.ImageType != "raw" {
+		return fmt.Errorf("source provenance is unsupported for create image type %q", t.Target.ImageType)
 	}
 	return nil
 }

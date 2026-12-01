@@ -10,56 +10,8 @@ import (
 	"testing"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
-	"github.com/open-edge-platform/image-composer-tool/internal/config/manifest"
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage"
-	"github.com/open-edge-platform/image-composer-tool/internal/ospackage/debutils"
 )
-
-func TestEnrichResolvedSourceProvenanceUsesSelectedRepository(t *testing.T) {
-	t.Parallel()
-
-	const binaryURL = "https://binary.example.test"
-	const sourceURL = "https://source.example.test"
-	repos := []config.PackageRepository{
-		{ID: "mirror", URL: binaryURL, Codename: "stable", Component: "main",
-			SourceProvenance: &config.SourceProvenanceConfig{Enabled: true}},
-		{ID: "mirror", URL: binaryURL, Codename: "updates", Component: "main contrib",
-			SourceProvenance: &config.SourceProvenanceConfig{Enabled: true, URL: sourceURL, Codename: "snapshot", Component: "archive"}},
-	}
-	selected := ospackage.BinaryRepository{ID: "mirror", URL: binaryURL, Suite: "updates", Component: "contrib"}
-	closure := []ospackage.PackageInfo{
-		{SourceName: "tools", SourceVersion: "1", BinaryRepository: selected},
-		{SourceName: "tools", SourceVersion: "2", BinaryRepository: selected},
-		{SourceName: "tools", SourceVersion: "1", BinaryRepository: ospackage.BinaryRepository{
-			ID: "provider", URL: binaryURL, Suite: "updates", Component: "contrib",
-		}},
-	}
-
-	loads := 0
-	enrichResolvedSourceProvenance(repos, closure, func(source config.SourceProvenanceConfig) sourceLookup {
-		loads++
-		if source.URL != sourceURL || source.Codename != "snapshot" || source.Component != "archive" {
-			t.Fatalf("loaded unselected source repository: %+v", source)
-		}
-		return sourceLookup{result: &debutils.SourceRepositoryResult{
-			SigningKeyFingerprint: strings.Repeat("a", 40),
-			IndexMetadata:         debutils.SourceIndexMetadata{SHA256: strings.Repeat("b", 64)},
-			Packages: []debutils.SourcePackageMetadata{{Name: "tools", Version: "1", Artifacts: []debutils.SourceArtifactMetadata{{
-				Filename: "tools.dsc", URL: sourceURL + "/tools.dsc", Size: 42, SHA256: strings.Repeat("c", 64),
-			}}}},
-		}}
-	})
-
-	if loads != 1 || closure[0].SourceEvidence == nil || closure[0].SourceMappingStatus != manifest.ProvenanceStatusResolved {
-		t.Fatalf("lookup count = %d, selected record = %+v; want one verified lookup", loads, closure[0])
-	}
-	if closure[1].SourceMappingStatus != manifest.ProvenanceStatusSourceVersionMissing || closure[1].SourceEvidence != nil {
-		t.Errorf("unexpected evidence for missing version: %+v", closure[1])
-	}
-	if closure[2].SourceMappingStatus != manifest.ProvenanceStatusDisabled || closure[2].SourceEvidence != nil {
-		t.Errorf("unexpected evidence for unbound provider repository: %+v", closure[2])
-	}
-}
 
 // fakeBackend is a resolverBackend stub: it records the request it received and
 // returns a canned closure/artifact set, so the deterministic orchestration in

@@ -17,6 +17,7 @@ var log = logger.Logger()
 
 type ImageConvertInterface interface {
 	ConvertImageFile(filePath string, template *config.ImageTemplate) error
+	ConvertImageFileWithOutputs(filePath string, template *config.ImageTemplate) ([]string, error)
 }
 
 type ImageConvert struct{}
@@ -26,50 +27,78 @@ func NewImageConvert() *ImageConvert {
 }
 
 func (imageConvert *ImageConvert) ConvertImageFile(filePath string, template *config.ImageTemplate) error {
-	var keepRawImage bool
-	var rawImageCompressionType string
+	_, err := imageConvert.ConvertImageFileWithOutputs(filePath, template)
+	return err
+}
 
+func (imageConvert *ImageConvert) ConvertImageFileWithOutputs(filePath string, template *config.ImageTemplate) ([]string, error) {
 	if template == nil {
-		return fmt.Errorf("image template is nil")
+		return nil, fmt.Errorf("image template is nil")
 	}
 
-	diskConfig := template.GetDiskConfig()
-	if diskConfig.Artifacts != nil {
-		if len(diskConfig.Artifacts) > 0 {
-			for _, artifact := range diskConfig.Artifacts {
-				if artifact.Type != "raw" {
-					outputFilePath, err := convertImageFile(filePath, artifact.Type)
-					if err != nil {
-						return fmt.Errorf("failed to convert image file: %w", err)
-					}
-					if artifact.Compression != "" {
-						if err = compressImageFile(outputFilePath, artifact.Compression); err != nil {
-							return fmt.Errorf("failed to compress image file: %w", err)
-						}
-					}
-				} else {
-					keepRawImage = true
-					if artifact.Compression != "" {
-						rawImageCompressionType = artifact.Compression
-					}
-				}
-			}
+	artifacts := template.GetDiskConfig().Artifacts
+	if len(artifacts) == 0 {
+		return []string{filePath}, nil
+	}
 
-			if !keepRawImage {
-				if err := os.Remove(filePath); err != nil {
-					log.Warnf("Failed to remove raw image file: %v", err)
-				}
-			} else {
-				if rawImageCompressionType != "" {
-					if err := compressImageFile(filePath, rawImageCompressionType); err != nil {
-						return fmt.Errorf("failed to compress raw image file: %w", err)
-					}
-				}
+	var outputs []string
+	keepRawImage := false
+	rawImageCompressionType := ""
+	for _, artifact := range artifacts {
+		if artifact.Type == "raw" {
+			keepRawImage = true
+			if artifact.Compression != "" {
+				rawImageCompressionType = artifact.Compression
 			}
+			continue
+		}
+
+		outputFilePath, err := convertImageFile(filePath, artifact.Type)
+		if err != nil {
+			partialPath := strings.TrimSuffix(filePath, filepath.Ext(filePath)) + "." + artifact.Type
+			removeConversionPartial(partialPath)
+			return outputs, fmt.Errorf("failed to convert image file: %w", err)
+		}
+		if artifact.Compression != "" {
+			if err := compressImageFile(outputFilePath, artifact.Compression); err != nil {
+				removeConversionPartial(outputFilePath + "." + artifact.Compression)
+				removeConversionPartial(outputFilePath)
+				return outputs, fmt.Errorf("failed to compress image file: %w", err)
+			}
+			outputFilePath += "." + artifact.Compression
+		}
+		outputs = appendUniquePath(outputs, outputFilePath)
+	}
+
+	if !keepRawImage {
+		if err := os.Remove(filePath); err != nil && !os.IsNotExist(err) {
+			log.Warnf("Failed to remove raw image file: %v", err)
+		}
+		return outputs, nil
+	}
+	if rawImageCompressionType != "" {
+		if err := compressImageFile(filePath, rawImageCompressionType); err != nil {
+			removeConversionPartial(filePath + "." + rawImageCompressionType)
+			return outputs, fmt.Errorf("failed to compress raw image file: %w", err)
+		}
+		filePath += "." + rawImageCompressionType
+	}
+	return appendUniquePath(outputs, filePath), nil
+}
+
+func removeConversionPartial(path string) {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		log.Warnf("Failed to remove partial converted artifact %s: %v", path, err)
+	}
+}
+
+func appendUniquePath(paths []string, candidate string) []string {
+	for _, path := range paths {
+		if path == candidate {
+			return paths
 		}
 	}
-
-	return nil
+	return append(paths, candidate)
 }
 
 func DetectImageFormat(filePath string) (string, error) {

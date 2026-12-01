@@ -43,6 +43,28 @@ func TestConvertImageFile_NoArtifacts(t *testing.T) {
 	}
 }
 
+func TestConvertImageFileWithOutputsReportsSurvivors(t *testing.T) {
+	imageConvert := NewImageConvert()
+	tempDir := t.TempDir()
+	filePath := filepath.Join(tempDir, "test-image.raw")
+	if err := os.WriteFile(filePath, []byte("test data"), 0o644); err != nil {
+		t.Fatalf("write raw image: %v", err)
+	}
+	template := &config.ImageTemplate{Disk: config.DiskConfig{Artifacts: []config.ArtifactInfo{{Type: "raw"}, {Type: "vhdx"}}}}
+	originalExecutor := shell.Default
+	t.Cleanup(func() { shell.Default = originalExecutor })
+	shell.Default = shell.NewMockExecutor([]shell.MockCommand{{Pattern: "qemu-img convert", Output: "", Error: nil}})
+
+	outputs, err := imageConvert.ConvertImageFileWithOutputs(filePath, template)
+	if err != nil {
+		t.Fatalf("ConvertImageFileWithOutputs: %v", err)
+	}
+	wantVHDX := filepath.Join(tempDir, "test-image.vhdx")
+	if len(outputs) != 2 || outputs[0] != wantVHDX || outputs[1] != filePath {
+		t.Errorf("outputs = %v, want [%s %s]", outputs, wantVHDX, filePath)
+	}
+}
+
 func TestConvertImageFile_EmptyArtifacts(t *testing.T) {
 	imageConvert := NewImageConvert()
 	tempDir := t.TempDir()

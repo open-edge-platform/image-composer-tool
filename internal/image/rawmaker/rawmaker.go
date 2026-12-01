@@ -12,6 +12,7 @@ import (
 	"github.com/open-edge-platform/image-composer-tool/internal/image/imageconvert"
 	"github.com/open-edge-platform/image-composer-tool/internal/image/imagedisc"
 	"github.com/open-edge-platform/image-composer-tool/internal/image/imageos"
+	"github.com/open-edge-platform/image-composer-tool/internal/image/sourceprovenance"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/logger"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/shell"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/system"
@@ -188,11 +189,15 @@ func (rawMaker *RawMaker) BuildRawImage() error {
 
 	// Image conversion (may compress/remove original file)
 	rawMaker.template.StartConvertImageTimer()
-	if err := rawMaker.ImageConvert.ConvertImageFile(finalImagePath, rawMaker.template); err != nil {
+	outputPaths, err := rawMaker.ImageConvert.ConvertImageFileWithOutputs(finalImagePath, rawMaker.template)
+	if err != nil {
 		rawMaker.template.FinishConvertImageTimer()
 		convertImageDuration := rawMaker.template.GetConvertImageDuration()
 		if convertImageDuration > 0 {
 			log.Infof("Image conversion time before failure: %s", convertImageDuration.Round(time.Millisecond))
+		}
+		for _, outputPath := range outputPaths {
+			rawMaker.cleanupImageFileOnError(outputPath)
 		}
 		rawMaker.cleanupImageFileOnError(finalImagePath)
 		return fmt.Errorf("failed to convert image file: %w", err)
@@ -202,6 +207,12 @@ func (rawMaker *RawMaker) BuildRawImage() error {
 	convertImageDuration := rawMaker.template.GetConvertImageDuration()
 	if convertImageDuration > 0 {
 		log.Infof("Image conversion time: %s", convertImageDuration.Round(time.Millisecond))
+	}
+
+	if _, err := sourceprovenance.FinalizeArtifactSidecars(
+		rawMaker.template.ProvenanceBuildSidePath, finalImagePath, outputPaths,
+	); err != nil {
+		return fmt.Errorf("failed to publish provenance sidecars: %w", err)
 	}
 
 	// Copy SBOM to image build directory

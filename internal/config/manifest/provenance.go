@@ -112,6 +112,11 @@ func (manifest ProvenanceManifest) Validate() error {
 		return fmt.Errorf("invalid provenance coverage mode")
 	}
 	for _, source := range manifest.SourcePackages {
+		if source.RepositoryStatus == "verified" || source.RepositoryStatus == "verified-offline" {
+			if len(source.ReleaseDigest) != 64 || len(source.SourceIndexDigest) != 64 || source.SigningKeyFingerprint == "" {
+				return fmt.Errorf("verified provenance source has incomplete repository evidence")
+			}
+		}
 		if source.ArtifactRetrieval != ProvenanceArtifactNotRequested {
 			return fmt.Errorf("Phase 1 provenance does not permit source artifact retrieval")
 		}

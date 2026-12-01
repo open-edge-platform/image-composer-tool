@@ -184,6 +184,13 @@ func (m *mockImageConvert) ConvertImageFile(filePath string, template *config.Im
 	return nil
 }
 
+func (m *mockImageConvert) ConvertImageFileWithOutputs(filePath string, template *config.ImageTemplate) ([]string, error) {
+	if err := m.ConvertImageFile(filePath, template); err != nil {
+		return nil, err
+	}
+	return []string{filePath}, nil
+}
+
 func TestNewRawMaker(t *testing.T) {
 	originalExecutor := shell.Default
 	defer func() { shell.Default = originalExecutor }()

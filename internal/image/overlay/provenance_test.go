@@ -26,8 +26,9 @@ func TestStageOverlayProvenanceArtifacts(t *testing.T) {
 
 	root := t.TempDir()
 	template := &config.ImageTemplate{
-		Image:  config.ImageInfo{Name: "edge", Version: "1.0"},
-		Target: config.TargetInfo{OS: "ubuntu", Dist: "24.04", Arch: "amd64", ImageType: "raw"},
+		Image:                  config.ImageInfo{Name: "edge", Version: "1.0"},
+		Target:                 config.TargetInfo{OS: "ubuntu", Dist: "24.04", Arch: "amd64", ImageType: "raw"},
+		SourceProvenancePolicy: &config.SourceProvenancePolicy{Mode: "advisory"},
 	}
 	report := &FinalInventoryReport{Packages: []ReconciledPackage{{
 		Name: "gstreamer1.0-tools", Version: "1.28.2", Arch: "amd64",
@@ -36,7 +37,8 @@ func TestStageOverlayProvenanceArtifacts(t *testing.T) {
 		MappingStatus: manifest.ProvenanceStatusResolved, SourceEvidence: verifiedSourceFixture(),
 	}, {
 		Name: "unverified", Version: "1", Arch: "amd64", SourceName: "unverified", SourceVersion: "1",
-		Class: ReconciliationResolvedAndInstalled, MappingStatus: manifest.ProvenanceStatusVerificationFailed,
+		BinaryRepository: ospackage.BinaryRepository{ID: "provider-noble", Suite: "noble", Component: "main"},
+		Class:            ReconciliationResolvedAndInstalled, MappingStatus: manifest.ProvenanceStatusVerificationFailed,
 	}}}
 
 	artifacts, err := stageOverlayProvenanceArtifacts(template, &BaselineInfo{OS: "ubuntu", Arch: "amd64"}, root, report)
