@@ -22,8 +22,10 @@ import (
 )
 
 type SourceLookup struct {
-	Result *debutils.SourceRepositoryResult
-	Status string
+	Result     *debutils.SourceRepositoryResult
+	Status     string
+	SigningKey []byte
+	Repository *ospackage.SourceRepositoryContext
 }
 
 func EnrichDebPackages(repos []config.PackageRepository, packages []ospackage.PackageInfo) {
@@ -40,7 +42,7 @@ func EnrichDebPackagesWithLoader(repos []config.PackageRepository, packages []os
 			pkg.SourceMappingStatus = manifest.ProvenanceStatusOriginUnknown
 			continue
 		}
-		effective, status := SelectedSourceRepository(repos, pkg.BinaryRepository)
+		effective, repo, status := selectSourceRepository(repos, pkg.BinaryRepository)
 		if status != "" {
 			pkg.SourceMappingStatus = status
 			continue
@@ -48,14 +50,23 @@ func EnrichDebPackagesWithLoader(repos []config.PackageRepository, packages []os
 		lookup, found := lookups[pkg.BinaryRepository]
 		if !found {
 			lookup = load(effective)
-			lookups[pkg.BinaryRepository] = lookup
 		}
+		if lookup.Result != nil && lookup.Repository == nil {
+			lookup.Repository = sourceRepositoryContext(effective, sourceTargetKeyring(effective, repo), lookup)
+		}
+		lookups[pkg.BinaryRepository] = lookup
 		AttachSourceEvidence(pkg, effective, lookup)
 	}
 }
 
 func SelectedSourceRepository(repos []config.PackageRepository, selected ospackage.BinaryRepository) (config.SourceProvenanceConfig, string) {
+	effective, _, status := selectSourceRepository(repos, selected)
+	return effective, status
+}
+
+func selectSourceRepository(repos []config.PackageRepository, selected ospackage.BinaryRepository) (config.SourceProvenanceConfig, config.PackageRepository, string) {
 	var effective config.SourceProvenanceConfig
+	var selectedRepo config.PackageRepository
 	matched := false
 	for _, repo := range repos {
 		id := repo.ID
@@ -73,13 +84,14 @@ func SelectedSourceRepository(repos []config.PackageRepository, selected ospacka
 			continue
 		}
 		if matched {
-			return config.SourceProvenanceConfig{}, manifest.ProvenanceStatusContradictory
+			return config.SourceProvenanceConfig{}, config.PackageRepository{}, manifest.ProvenanceStatusContradictory
 		}
 		matched = true
+		selectedRepo = repo
 		effective = repo.EffectiveSourceRepository()
 	}
 	if !effective.Enabled {
-		return effective, manifest.ProvenanceStatusDisabled
+		return effective, selectedRepo, manifest.ProvenanceStatusDisabled
 	}
 	components := strings.Fields(effective.Component)
 	switch {
@@ -88,9 +100,39 @@ func SelectedSourceRepository(repos []config.PackageRepository, selected ospacka
 	case len(components) == 0 || slices.Contains(components, selected.Component):
 		effective.Component = selected.Component
 	default:
-		return effective, manifest.ProvenanceStatusContradictory
+		return effective, selectedRepo, manifest.ProvenanceStatusContradictory
 	}
-	return effective, ""
+	return effective, selectedRepo, ""
+}
+
+func sourceTargetKeyring(effective config.SourceProvenanceConfig, repo config.PackageRepository) string {
+	sourceKey := effective.PKey
+	if sourceKey == "" && len(effective.PKeys) > 0 {
+		sourceKey = effective.PKeys[0]
+	}
+	repositoryKeys := append([]string(nil), repo.PKeys...)
+	if repo.PKey != "" {
+		repositoryKeys = append([]string{repo.PKey}, repositoryKeys...)
+	}
+	if !slices.Contains(repositoryKeys, sourceKey) {
+		return ""
+	}
+	if repo.KeyFile != "" {
+		return repo.KeyFile
+	}
+	if repo.PKey != sourceKey {
+		return ""
+	}
+	if targetAptKeyringPath(repo.PKey) {
+		return filepath.Clean(repo.PKey)
+	}
+	return config.RepositoryKeyringPath(repo)
+}
+
+func targetAptKeyringPath(path string) bool {
+	cleaned := filepath.Clean(path)
+	return cleaned == path && (strings.HasPrefix(path, "/usr/share/keyrings/") ||
+		strings.HasPrefix(path, "/etc/apt/keyrings/") || strings.HasPrefix(path, "/etc/apt/trusted.gpg.d/"))
 }
 
 func LoadSourceRepository(effective config.SourceProvenanceConfig) SourceLookup {
@@ -119,7 +161,7 @@ func LoadSourceRepository(effective config.SourceProvenanceConfig) SourceLookup 
 	case result.Expired:
 		return SourceLookup{Status: manifest.ProvenanceStatusSourceIndexExpired}
 	default:
-		return SourceLookup{Result: result}
+		return SourceLookup{Result: result, SigningKey: key}
 	}
 }
 
@@ -137,11 +179,14 @@ func AttachSourceEvidence(pkg *ospackage.PackageInfo, effective config.SourcePro
 		}
 		return
 	}
-	releaseDigest := fmt.Sprintf("%x", sha256.Sum256(result.Release))
-	identity := strings.Join([]string{effective.URL, effective.Codename, effective.Component, releaseDigest, result.IndexMetadata.SHA256}, "\x00")
+	repository := lookup.Repository
+	if repository == nil {
+		repository = sourceRepositoryContext(effective, "", lookup)
+	}
 	evidence := &ospackage.SourceEvidence{
-		RepositoryID: fmt.Sprintf("deb-source-%x", sha256.Sum256([]byte(identity))), ReleaseDigest: releaseDigest,
+		RepositoryID: repository.RepositoryID, ReleaseDigest: fmt.Sprintf("%x", sha256.Sum256(result.Release)),
 		IndexDigest: result.IndexMetadata.SHA256, SigningKeyFingerprint: result.SigningKeyFingerprint, Offline: result.Offline,
+		Repository: repository,
 	}
 	for _, artifact := range source.Artifacts {
 		evidence.Artifacts = append(evidence.Artifacts, ospackage.SourceArtifact{
@@ -151,6 +196,21 @@ func AttachSourceEvidence(pkg *ospackage.PackageInfo, effective config.SourcePro
 	pkg.SourceRepository = evidence.RepositoryID
 	pkg.SourceMappingStatus = manifest.ProvenanceStatusResolved
 	pkg.SourceEvidence = evidence
+}
+
+func sourceRepositoryContext(effective config.SourceProvenanceConfig, targetKeyring string,
+	lookup SourceLookup,
+) *ospackage.SourceRepositoryContext {
+	releaseDigest := fmt.Sprintf("%x", sha256.Sum256(lookup.Result.Release))
+	identity := strings.Join([]string{
+		effective.URL, effective.Codename, effective.Component, releaseDigest, lookup.Result.IndexMetadata.SHA256,
+	}, "\x00")
+	return &ospackage.SourceRepositoryContext{
+		RepositoryID: fmt.Sprintf("deb-source-%x", sha256.Sum256([]byte(identity))),
+		URL:          effective.URL, Suite: effective.Codename, Component: effective.Component,
+		SigningKey: lookup.SigningKey, SigningKeyFingerprint: lookup.Result.SigningKeyFingerprint,
+		TargetKeyring: targetKeyring,
+	}
 }
 
 func readSourceSigningKey(ctx context.Context, keyReference string) ([]byte, error) {

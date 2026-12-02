@@ -700,14 +700,26 @@ func TestBuildRepositorySet_FiltersAndOrders(t *testing.T) {
 
 func TestBuildRepositorySet_DedupesSameURL(t *testing.T) {
 	provider := []config.ProviderRepoConfig{
-		{Name: "noble", Type: "deb", BaseURL: "https://dup", Component: "main", Enabled: true},
+		{Name: "noble", Type: "deb", BaseURL: "https://dup", Component: "main restricted universe", Enabled: true},
 	}
 	userRepos := []config.PackageRepository{
-		{Codename: "noble", URL: "https://dup", Component: "main"}, // same suite+url+component
+		{Codename: "noble", URL: "https://dup", Component: "main"},
 	}
+
 	repos := buildRepositorySet(provider, userRepos, PackageManagerAPT, "amd64")
-	if len(repos) != 1 {
-		t.Fatalf("got %d repos, want 1 after dedup; repos=%+v", len(repos), repos)
+
+	if len(repos) != 3 {
+		t.Fatalf("got %d repos, want three components after main replacement; repos=%+v", len(repos), repos)
+	}
+	components := make(map[string]Repository, len(repos))
+	for _, repo := range repos {
+		components[repo.Component] = repo
+	}
+	if components["main"].Source != "template" || components["main"].ID != "user-noble" {
+		t.Errorf("main repository = %+v, want template identity user-noble", components["main"])
+	}
+	if components["restricted"].Source != "provider" || components["universe"].Source != "provider" {
+		t.Errorf("non-overridden components did not remain provider-owned: %+v", repos)
 	}
 }
 

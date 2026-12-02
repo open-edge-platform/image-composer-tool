@@ -14,6 +14,16 @@ type SourceArtifact struct {
 	SHA256   string
 }
 
+type SourceRepositoryContext struct {
+	RepositoryID          string
+	URL                   string
+	Suite                 string
+	Component             string
+	SigningKey            []byte
+	SigningKeyFingerprint string
+	TargetKeyring         string
+}
+
 type SourceEvidence struct {
 	RepositoryID          string
 	ReleaseDigest         string
@@ -21,6 +31,7 @@ type SourceEvidence struct {
 	SigningKeyFingerprint string
 	Offline               bool
 	Artifacts             []SourceArtifact
+	Repository            *SourceRepositoryContext
 }
 
 // PackageInfo holds everything you need to fetch + verify one artifact.

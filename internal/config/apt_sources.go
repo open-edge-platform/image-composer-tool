@@ -187,6 +187,17 @@ func generateAptSourcesContent(repos []PackageRepository) string {
 // "?op=get&search=0x...", which otherwise ends up verbatim in the filename).
 var gpgFilenameUnsafeRe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
+// RepositoryKeyringPath returns the keyring path ICT stages for a repository.
+func RepositoryKeyringPath(repo PackageRepository) string {
+	if repo.KeyFile != "" {
+		return repo.KeyFile
+	}
+	if repo.PKey == "" {
+		return ""
+	}
+	return extractGPGKeyFilename(repo.PKey)
+}
+
 // extractGPGKeyFilename extracts a reasonable filename for GPG key storage.
 // The query string (if any) is dropped from the candidate name and, for
 // keyserver "pks/lookup" URLs, replaced with the requested key ID/fingerprint
