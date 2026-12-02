@@ -219,7 +219,11 @@ The server binds `127.0.0.1` by default (localhost only). Useful flags:
 
 The Basic tab's selections come from `internal/api/service/data/manifest.yaml`,
 which is embedded into the binary at build time — editing it needs a `go build`
-to take effect. To iterate without rebuilding, copy it somewhere and pass
+to take effect.
+The embedded manifest offers only the Fed Aero selections: the host-OS blueprints and
+the OEP Installer blueprints (Handheld, Uncrewed Aerial Vehicle and Mission Sensing
+Service, with Docker or K3s, on Ubuntu 24.04 and 26.04). A deployment that offers
+other selections passes its own manifest with `--manifest`. To iterate without rebuilding, copy it somewhere and pass
 `--manifest`:
 
 ```bash
