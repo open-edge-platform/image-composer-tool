@@ -1105,25 +1105,34 @@ func loadOverlayRepositories(osName, dist, arch string, userRepos []config.Packa
 // It is pure (no I/O) so both family paths are unit-testable.
 func buildRepositorySet(providerRepos []config.ProviderRepoConfig, userRepos []config.PackageRepository, family PackageManager, arch string) []Repository {
 	wantType := familyRepoType(family)
-	seen := map[string]bool{}
+	positions := make(map[string]int)
 	var repos []Repository
 
 	add := func(r Repository) {
 		if r.Type != wantType || strings.TrimSpace(r.URL) == "" {
 			return
 		}
-		// Include Name in the key: for deb repositories Name is the suite/codename
-		// (e.g. "noble" vs "noble-updates" vs "noble-security"), and distinct suites
-		// sharing the same baseURL+component are separate metadata sources that must
-		// not be collapsed — dropping them would silently discard the updates/security
-		// repos. For rpm, Name is a stable per-repo identifier, so including it is
-		// harmless (identical repos carry identical names).
-		key := r.Type + "\x00" + r.URL + "\x00" + r.Component + "\x00" + r.Name
-		if seen[key] {
-			return
+		components := strings.Fields(r.Component)
+		if len(components) == 0 {
+			components = []string{"main"}
 		}
-		seen[key] = true
-		repos = append(repos, r)
+		for _, component := range components {
+			normalized := r
+			normalized.Component = component
+			// Include Name in the key: for deb repositories Name is the suite/codename
+			// (e.g. "noble" vs "noble-updates" vs "noble-security"), and distinct suites
+			// sharing the same baseURL+component are separate metadata sources that must
+			// not be collapsed. For rpm, Name is a stable per-repo identifier.
+			key := normalized.Type + "\x00" + normalized.URL + "\x00" + component + "\x00" + normalized.Name
+			if position, found := positions[key]; found {
+				if repos[position].Source == "provider" && normalized.Source == "template" {
+					repos[position] = normalized
+				}
+				continue
+			}
+			positions[key] = len(repos)
+			repos = append(repos, normalized)
+		}
 	}
 
 	for i := range providerRepos {

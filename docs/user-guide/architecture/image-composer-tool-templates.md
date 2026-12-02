@@ -841,11 +841,12 @@ unless the source override names a single different component. It does not try
 another repository when the source is missing.
 
 Explicitly configured template repositories keep their `id`, or default to
-`user-<codename>`. Source provenance does not change guest APT sources and does
-not infer a source endpoint, signing key, or HTTPS availability from a binary
-repository. Built-in provider repository enablement remains a separate follow-on;
-packages originating only from a built-in provider repository retain a coverage
-gap under the source provenance policy.
+`user-<codename>`. Source provenance does not change the normal guest APT source
+lists or signing trust, and does not infer a source endpoint, signing key, or
+HTTPS availability from a binary repository. Built-in provider repository
+enablement remains a separate follow-on; packages originating only from a
+built-in provider repository retain a coverage gap under the source provenance
+policy.
 
 A mapping is resolved only when ICT verifies the signed Release and the
 matching Sources index and records the exact source entry's artifact checksums.
@@ -865,6 +866,84 @@ Source provenance is currently supported only for DEB overlay and create RAW
 builds. Enabling it, or declaring an explicit policy, for RPM targets or other
 create image formats is rejected during template validation. Local repositories
 remain unsupported as provenance sources.
+
+When at least one source repository was successfully verified, ICT adds an
+isolated source-retrieval setup without downloading source indexes or archives:
+
+```text
+/usr/share/sbom/source-provenance/
+├── apt.conf
+├── sources.list.d/
+│   └── <source-repository-id>.sources
+└── keyrings/                         # only for source-specific keys
+
+/var/lib/ict/source-provenance/lists/  # initially empty
+```
+
+The generated DEB822 entries use `Types: deb-src` exclusively and preserve the
+verified URL, suite, component, and repository-specific signing trust. ICT reuses
+a target keyring when the binary and source repository use the same configured
+key; it otherwise stages only public key material already read during source
+verification. The normal `/etc/apt` configuration and indexes are not changed.
+
+To retrieve a source package, initialize only the dedicated source indexes:
+
+```bash
+CONF=/usr/share/sbom/source-provenance/apt.conf
+sudo env APT_CONFIG="$CONF" apt-get update
+APT_CONFIG="$CONF" apt-cache --only-source showsrc mesa
+```
+
+Use the exact source package name and version from
+`/usr/share/sbom/ict.provenance.json`. Multiple versions may be listed, so do not
+assume the latest one. Download that exact source version into the current
+working directory with:
+
+```bash
+APT_CONFIG="$CONF" apt-get source --download-only \
+  mesa=26.0.8-1ppa1~resolute1
+```
+
+APT authenticates the download against repository metadata available at retrieval
+time. To verify it against composition-time evidence, compare the downloaded
+files with the SHA-256 values in the provenance manifest. For a known installed
+binary package, obtain its current source identity from `dpkg-query`:
+
+```bash
+SOURCE=$(dpkg-query -W -f='${source:Package}=${source:Version}' libgbm-dev)
+APT_CONFIG="$CONF" apt-get source --only-source --download-only "$SOURCE"
+```
+
+Omit `--download-only` to unpack the source; this requires the normal Debian
+source-development tooling in the development environment. ICT does not add
+`dpkg-dev`, `jq`, or similar packages to the image. For multiarch packages, use
+the architecture-qualified binary package name when necessary.
+
+If the same source package and version occurs in multiple repositories, or
+repositories with the same URI and suite have incompatible signing trust, select
+the `.sources` file named by the canonical `repositoryId` in the manifest. Refresh
+the applicable indexes after switching configurations:
+
+```bash
+REPO=/usr/share/sbom/source-provenance/sources.list.d/${REPOSITORY_ID}.sources
+sudo env APT_CONFIG="$CONF" apt-get \
+  -o Dir::Etc::sourcelist="$REPO" \
+  -o Dir::Etc::sourceparts=- update
+APT_CONFIG="$CONF" apt-cache \
+  -o Dir::Etc::sourcelist="$REPO" \
+  -o Dir::Etc::sourceparts=- --only-source showsrc mesa
+APT_CONFIG="$CONF" apt-get \
+  -o Dir::Etc::sourcelist="$REPO" \
+  -o Dir::Etc::sourceparts=- source --download-only \
+  mesa=26.0.8-1ppa1~resolute1
+```
+
+Retrieval requires runtime network access, applicable proxy and repository
+authentication settings, CA trust, writable storage, and continued availability
+of the exact source version. ICT never copies build-host proxy or authentication
+configuration into these files. A package upgraded after image composition may
+require newer repository configuration, and retrieved artifacts for that package
+are not covered by the composition-time manifest.
 
 The embedded `/usr/share/sbom/ict.provenance.json` has no image digest. Each
 published disk artifact receives an exact-byte sidecar named

@@ -105,6 +105,9 @@ func Stage(root string, target manifest.ProvenanceTarget, report Report) (*Artif
 	if err != nil {
 		return nil, fmt.Errorf("reading staged provenance manifest: %w", err)
 	}
+	if err := stageAptRetrievalConfiguration(root, report); err != nil {
+		return nil, fmt.Errorf("staging APT source retrieval configuration: %w", err)
+	}
 	destination := filepath.Join(root, filepath.FromSlash(manifest.ImageSBOMPath), EmbeddedFilename)
 	if err := rejectSymlinkParents(root, destination); err != nil {
 		return nil, fmt.Errorf("refusing to embed provenance manifest: %w", err)
