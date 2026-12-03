@@ -315,9 +315,6 @@ scripts/build-in-container.sh \
   loop devices, and nothing is copied. Do not `docker kill` the container: a
   build killed without that cleanup can leave mounts and loop devices behind
   on the host.
-- **Reuse the web UI's image.** If you run the web UI with `docker compose`,
-  Compose built the same container image as `<project>-ict`, by default
-  `image-composer-tool-ict`. Pass `--image image-composer-tool-ict` to use it.
 - **Reclaim disk space** taken by downloaded packages and work trees with
   `docker volume rm ict-cache ict-workspace`.
 
