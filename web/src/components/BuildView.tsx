@@ -10,6 +10,7 @@ import { artifactKindLabel } from '../api/types'
 import { AdvancedChangesCard } from './AdvancedChangesCard'
 import { labelFor, useStore } from '../store'
 import { BuildProgress, PHASE_DONE, PHASE_INITIAL } from './BuildProgress'
+import { useServerInfo } from '../lib/serverInfo'
 
 interface BuildViewProps {
   buildId: string
@@ -55,6 +56,11 @@ export function BuildView({
   isActive,
 }: BuildViewProps) {
   const manifest = useStore((s) => s.manifest)
+  const serverInfo = useServerInfo()
+  // An executor that reports its own phases starts at its first one; the local
+  // path starts at the first log-derived phase.
+  const executorPhases = serverInfo?.executor.phases
+  const initialPhase = executorPhases?.[0]?.id ?? PHASE_INITIAL
   const [logs, setLogs] = useState<string[]>([])
   const [status, setStatus] = useState<Status>(isActive ? 'running' : 'loading')
   const [artifacts, setArtifacts] = useState<Artifact[]>([])
@@ -63,7 +69,7 @@ export function BuildView({
   const [cancelError, setCancelError] = useState<string>('')
   const [details, setDetails] = useState<BuildDetails | null>(null)
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const [phase, setPhase] = useState<string>(PHASE_INITIAL)
+  const [phase, setPhase] = useState<string>(initialPhase)
   const [install, setInstall] = useState<{ done: number; total: number }>({ done: 0, total: 0 })
   const logRef = useRef<HTMLDivElement>(null)
 
@@ -76,7 +82,7 @@ export function BuildView({
     setCancelError('')
     setDetails(null)
     setDetailsOpen(false)
-    setPhase(isActive ? PHASE_INITIAL : PHASE_DONE)
+    setPhase(isActive ? initialPhase : PHASE_DONE)
     setInstall({ done: 0, total: 0 })
 
     // Fetch the configuration summary and the template name for the details
@@ -327,6 +333,7 @@ export function BuildView({
           phase={phase}
           install={install}
           failed={status === 'failed' || status === 'cancelled'}
+          phases={executorPhases}
         />
       )}
 
@@ -557,18 +564,27 @@ export function BuildView({
             </thead>
             <tbody>
               {artifacts.map((a) => (
-                <tr key={a.path} className="border-b border-slate-200">
+                <tr key={a.url ?? a.path ?? a.name} className="border-b border-slate-200">
                   <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-700">{artifactKindLabel(a.type)}</td>
                   <td className="px-3 py-2">
                     {/* The name is the download link. The tile marks it as one at
                         a glance, with no underline running under a long file
                         name; hovering either part fills the tile and underlines
-                        the name. The on-disk path is in the tooltip. */}
+                        the name. The on-disk path is in the tooltip. An artifact
+                        a remote build service published elsewhere opens there. */}
                     <a
                       className="group inline-flex max-w-full items-center gap-3 rounded-md font-medium text-[#0071c5] transition-colors outline-none hover:text-[#00285a] focus-visible:ring-2 focus-visible:ring-[#0071c5] focus-visible:ring-offset-2"
-                      title={a.path ? `Download ${a.name}\nOn disk: ${a.path}` : `Download ${a.name}`}
-                      href={`/api/v1/builds/${buildId}/artifacts/${encodeURIComponent(a.name)}`}
-                      download={a.name}
+                      title={
+                        a.url
+                          ? `Open ${a.name} where the build service published it\n${a.url}`
+                          : a.path
+                            ? `Download ${a.name}\nOn disk: ${a.path}`
+                            : `Download ${a.name}`
+                      }
+                      href={a.url ?? `/api/v1/builds/${buildId}/artifacts/${encodeURIComponent(a.name)}`}
+                      download={a.url ? undefined : a.name}
+                      target={a.url ? '_blank' : undefined}
+                      rel={a.url ? 'noopener noreferrer' : undefined}
                     >
                       <span
                         aria-hidden="true"

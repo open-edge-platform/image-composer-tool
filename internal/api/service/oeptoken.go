@@ -37,10 +37,10 @@ type OEPInstallerInfo struct {
 // oepInstallerInfo reports t's OEP Installer use and whether a build started now
 // would get a token without one entered for it. Under sudo the token
 // environment variables do not reach the build, but the configuration file
-// (passed with --config) does.
+// (passed with --config) does. Neither reaches a build an Executor runs.
 func (s *Service) oepInstallerInfo(t *config.ImageTemplate) OEPInstallerInfo {
 	info := OEPInstallerInfo{Uses: !t.SystemConfig.OEPInstaller.IsEmpty()}
-	if !info.Uses {
+	if !info.Uses || s.cfg.Executor != nil {
 		return info
 	}
 	info.ServerToken = config.Global().OEPInstaller.TokenFile != "" ||
@@ -82,6 +82,21 @@ func removeOEPToken(path string) {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		logger.Logger().Warnf("removing the OEP Installer token file %s: %v", path, err)
 	}
+}
+
+// oepInstallerToken returns the token held for an executor build, "" once the
+// executor's Run has returned.
+func (b *build) oepInstallerToken() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.oepToken
+}
+
+// forgetOEPToken drops the token held for an executor build.
+func (b *build) forgetOEPToken() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.oepToken = ""
 }
 
 // removeStaleOEPTokens deletes the token files of server processes that are no
