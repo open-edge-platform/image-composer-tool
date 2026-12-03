@@ -85,7 +85,7 @@ Always use **Earthly** when available. Fallback to plain Go if Earthly is missin
 | Test (fast) | `earthly +test-quick` | `go test ./...` |
 | Test (coverage) | `earthly +test` | `go test -coverprofile=coverage.out ./...` |
 | Lint | `earthly +lint` | `golangci-lint run` |
-| ICT container image (CLI, web UI, build toolchain) | `earthly +ict-image` | `docker build -f build/ict/Dockerfile --target ict -t ict .` |
+| ICT container image (CLI and build toolchain) | `earthly +ict-image` | `docker build -f build/ict/Dockerfile --target ict -t ict .` |
 
 CI runs Earthly, so verify with `earthly +test` and `earthly +lint` before opening a PR.
 
@@ -102,17 +102,6 @@ Coverage threshold is enforced and auto-ratcheted — see `.coverage-threshold`.
 
 > Full provider conventions + checklist: [.github/instructions/provider.instructions.md](instructions/provider.instructions.md) (auto-applies to `internal/provider/**/*.go`).
 > End-to-end scaffold prompt: [.github/prompts/add-os-provider.prompt.md](prompts/add-os-provider.prompt.md).
-
----
-
-## UI Development (web/)
-
-The web UI (`web/`) is a React 19 + TypeScript + Vite + Tailwind frontend, embedded into
-the `image-composer-tool` Go binary via `//go:embed` and served by the `serve` subcommand.
-Dev loop, type-check, browser verification, and full-embed-rebuild steps live in the
-scoped companion file.
-
-> Full conventions: [.github/instructions/web.instructions.md](instructions/web.instructions.md) (auto-applies to `web/**`).
 
 ---
 
@@ -242,7 +231,6 @@ This single file is loaded into every chat. Keep it lean — path-specific and w
   - [go-tests.instructions.md](instructions/go-tests.instructions.md) — `applyTo: "**/*_test.go"`
   - [provider.instructions.md](instructions/provider.instructions.md) — `applyTo: "internal/provider/**/*.go"`
   - [image-templates.instructions.md](instructions/image-templates.instructions.md) — `applyTo: "image-templates/**/*.yml"`
-  - [web.instructions.md](instructions/web.instructions.md) — `applyTo: "web/**"`
 - **`.github/prompts/*.prompt.md`** — Reusable task prompts. Existing:
   - [add-os-provider.prompt.md](prompts/add-os-provider.prompt.md)
 - **`.github/hooks/*.json`** — Deterministic lifecycle hooks (not just guidance); the scripts require `jq`. Existing:

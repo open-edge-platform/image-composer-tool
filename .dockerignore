@@ -22,6 +22,4 @@ dist
 *.log
 /image-composer-tool
 /live-installer
-web/node_modules
-web/dist
 image-templates/.ict-adv-*.yml
