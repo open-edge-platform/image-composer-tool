@@ -1,6 +1,6 @@
 # ADR: Web UI and API Tech Stack
 
-**Status**: Proposed
+**Status**: Superseded by [Move the Web UI and Its Backend Out of This Repository](./adr-remove-web-ui.md) (was: Proposed). The web UI, its API and `serve` are no longer part of this repository; this record is kept as history.
 **Date**: 2026-06-26
 **Updated**: 2026-06-28
 **Authors**: ICT Team

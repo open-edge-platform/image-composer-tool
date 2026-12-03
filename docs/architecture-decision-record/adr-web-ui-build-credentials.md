@@ -1,6 +1,6 @@
 # ADR: Supplying a Build-Time Credential for a Privileged Account from the Web UI
 
-**Status**: Accepted
+**Status**: Superseded by [Move the Web UI and Its Backend Out of This Repository](./adr-remove-web-ui.md) (was: Accepted). The web UI, its API and `serve` are no longer part of this repository; this record is kept as history.
 **Date**: 2026-10-08
 **Authors**: ICT Team
 **Technical Area**: Web UI / API / Config

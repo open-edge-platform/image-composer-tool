@@ -1,6 +1,6 @@
 # ADR: Advanced Mode Builds via a Generated `extends` Delta
 
-**Status**: Proposed (for team discussion)
+**Status**: Superseded by [Move the Web UI and Its Backend Out of This Repository](./adr-remove-web-ui.md) (was: Proposed (for team discussion)). The web UI, its API and `serve` are no longer part of this repository; this record is kept as history.
 **Date**: 2026-08-20
 **Authors**: ICT Team
 **Technical Area**: Web UI / Template Configuration / Merge System
