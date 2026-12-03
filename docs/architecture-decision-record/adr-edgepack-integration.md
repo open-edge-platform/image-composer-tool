@@ -92,8 +92,10 @@ The NPU, IPU and compute-essentials profiles are **not optional**: an image that
 installs `intel-edge-base-standard` gets all three whether or not it names them,
 so listing them alongside the base is redundant rather than additive. Only the
 FFmpeg, GStreamer and manageability profiles are genuine choices on top of the
-base, which is what the Web UI's Edge Pack tab offers as domains — see
-`internal/api/service/data/edge-pack.yaml`.
+base, which is what the Web UI's Edge Pack tab offered as domains — see
+[`internal/api/service/data/edge-pack.yaml`](https://github.com/open-edge-platform/image-composer-tool/blob/64e982e7381e47088ac12ac0a19e5d29a06b4735/internal/api/service/data/edge-pack.yaml)
+as it was before the web UI moved out of this repository
+([ADR](./adr-remove-web-ui.md)).
 
 One consequence for repository inputs: because the NPU packages live inside the
 base, the Intel graphics snapshot repository they depend on is a prerequisite of
