@@ -47,8 +47,7 @@ func TestClassify(t *testing.T) {
 		{"sbom of an image named for its sbom",
 			"spdx_manifest_deb_robotics-sbom_20260707_165343.json", artifact.TypeSBOM},
 
-		// Working files a chroot leaves in the build directory. These are the
-		// names the web UI used to report as IMAGE.
+		// Working files a chroot leaves in the build directory.
 		{"chroot bashrc", "bash.bashrc", artifact.TypeUnknown},
 		{"chroot debconf", "debconf.conf", artifact.TypeUnknown},
 		{"chroot version stamp", "debian_version", artifact.TypeUnknown},

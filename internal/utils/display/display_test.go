@@ -88,9 +88,8 @@ func TestPrintImageDirectorySummary_WithArtifacts(t *testing.T) {
 }
 
 // TestPrintImageDirectorySummary_SkipsWorkingFiles guards the artifact list this
-// block advertises: a chroot leaves its own files in the build directory, and the
-// web UI parses these bullet lines, so listing them here surfaced bash.bashrc and
-// debian_version as build artifacts in the UI.
+// block advertises: a chroot leaves its own files in the build directory, and
+// listing them would present bash.bashrc and debian_version as build artifacts.
 func TestPrintImageDirectorySummary_SkipsWorkingFiles(t *testing.T) {
 	dir := t.TempDir()
 	outputs := []string{

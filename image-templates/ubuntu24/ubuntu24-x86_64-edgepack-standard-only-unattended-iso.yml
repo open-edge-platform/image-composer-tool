@@ -2,7 +2,7 @@
 metadata:
   description: Ubuntu 24.04 unattended ISO installer with only the Intel EdgePack standard base runtime installed (Panther Lake / Wildcat Lake) — no Media or Manageability add-ons
   use_cases:
-    - Demo template for the Web UI Advanced tab's Edge Pack "already in template" pre-check — shows the Standard base runtime locked in with every domain left unselected
+    - Reference image with only the Standard base runtime, every optional domain (Media, Manageability) left out
     - Hands-free bare metal installation of the mandatory Intel PTL/WCL base enablement with no optional capabilities
   keywords:
     - iso
@@ -146,9 +146,8 @@ systemConfig:
     - systemd-resolved
     - systemd-timesyncd
     # ── EdgePack: mandatory base (core graphics/media + NPU/IPU + platform-enablement DKMS drivers) ──
-    # Deliberately no Media or Manageability add-ons here — this template exists
-    # to demo the Web UI's "already in template" pre-check against a selection
-    # that locks in only the base runtime, leaving every domain unselected.
+    # Deliberately no Media or Manageability add-ons here — this template
+    # installs only the base runtime, leaving every optional domain out.
     - intel-edge-base-standard
     # intel-edge-base-realtime is the alternative base profile but is currently
     # disabled for all OS variants upstream, so it is intentionally omitted here.

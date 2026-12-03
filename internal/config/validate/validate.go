@@ -130,7 +130,7 @@ func ValidateImageTemplateJSON(data []byte) error {
 		return err
 	}
 
-	if _, err := validateDiskPartitionConstraints(data); err != nil {
+	if err := validateDiskPartitionConstraints(data); err != nil {
 		return err
 	}
 
@@ -142,7 +142,7 @@ func ValidateImageTemplateJSON(data []byte) error {
 		return err
 	}
 
-	if _, err := validateDiskMaxSizeConstraints(data); err != nil {
+	if err := validateDiskMaxSizeConstraints(data); err != nil {
 		return err
 	}
 
@@ -164,7 +164,7 @@ func ValidateUserTemplateJSON(data []byte) error {
 		return err
 	}
 
-	if _, err := validateDiskPartitionConstraints(data); err != nil {
+	if err := validateDiskPartitionConstraints(data); err != nil {
 		return err
 	}
 
@@ -176,17 +176,17 @@ func ValidateUserTemplateJSON(data []byte) error {
 		return err
 	}
 
-	if _, err := validateDiskMaxSizeConstraints(data); err != nil {
+	if err := validateDiskMaxSizeConstraints(data); err != nil {
 		return err
 	}
 
 	return nil
 }
 
-func validateDiskPartitionConstraints(data []byte) (string, error) {
+func validateDiskPartitionConstraints(data []byte) error {
 	var doc map[string]interface{}
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return "disk.partitions", fmt.Errorf("invalid JSON for disk partition validation: %w", err)
+		return fmt.Errorf("invalid JSON for disk partition validation: %w", err)
 	}
 
 	disk, _ := doc["disk"].(map[string]interface{})
@@ -204,19 +204,16 @@ func validateDiskPartitionConstraints(data []byte) (string, error) {
 
 		start, err := parsePartitionOffset(startRaw)
 		if err != nil {
-			path := fmt.Sprintf("disk.partitions.%d.start", i)
-			return path, fmt.Errorf("%s is invalid: %w", path, err)
+			return fmt.Errorf("disk.partitions.%d.start is invalid: %w", i, err)
 		}
 		if havePreviousEnd && offsetsOutOfOrder(previousEnd, start) {
-			path := fmt.Sprintf("disk.partitions.%d.start", i)
-			return path, fmt.Errorf("%s overlaps the previous partition: start %q is before end %q",
-				path, startRaw, previousEndRaw)
+			return fmt.Errorf("disk.partitions.%d.start overlaps the previous partition: start %q is before end %q",
+				i, startRaw, previousEndRaw)
 		}
 
 		if endRaw == "0" {
 			if i != len(partitions)-1 {
-				path := fmt.Sprintf("disk.partitions.%d.end", i)
-				return path, fmt.Errorf("%s may be 0 (rest of disk) only for the last partition", path)
+				return fmt.Errorf("disk.partitions.%d.end may be 0 (rest of disk) only for the last partition", i)
 			}
 			havePreviousEnd = false
 			continue
@@ -224,19 +221,17 @@ func validateDiskPartitionConstraints(data []byte) (string, error) {
 
 		end, err := parsePartitionOffset(endRaw)
 		if err != nil {
-			path := fmt.Sprintf("disk.partitions.%d.end", i)
-			return path, fmt.Errorf("%s is invalid: %w", path, err)
+			return fmt.Errorf("disk.partitions.%d.end is invalid: %w", i, err)
 		}
 		if offsetsOutOfOrder(start, end) || offsetsEqual(start, end) {
-			path := fmt.Sprintf("disk.partitions.%d.end", i)
-			return path, fmt.Errorf("%s must be greater than start %q", path, startRaw)
+			return fmt.Errorf("disk.partitions.%d.end must be greater than start %q", i, startRaw)
 		}
 		previousEnd = end
 		previousEndRaw = endRaw
 		havePreviousEnd = true
 	}
 
-	return "", nil
+	return nil
 }
 
 type partitionOffset struct {
@@ -459,9 +454,8 @@ func parseDiskSizeBytes(field, s string) (uint64, error) {
 // template JSON: it is only supported when baseline.mode is "overlay", requires
 // disk.size to also be set, and must parse to a byte value strictly greater than
 // disk.size. This mirrors config.go's validateDiskMaxSize/validateBaseline
-// checks so the REST validation path (ValidateUserTemplateIssues) reports the
-// same verdict a build would reach, instead of deferring to the mounted resize
-// stage. disk.size's format is validated independently of disk.maxSize being
+// checks so validation reaches the same verdict a build would, instead of
+// deferring to the mounted resize stage. disk.size's format is validated independently of disk.maxSize being
 // set, so a malformed disk.size (with no maxSize) is also caught here instead
 // of only failing later in ResolveSizeBytes/ResizeBaseline.
 //
@@ -469,15 +463,10 @@ func parseDiskSizeBytes(field, s string) (uint64, error) {
 // set: a layer with extends may be inheriting baseline.mode: overlay from its
 // parent without redeclaring it, so this raw, single-layer document is not yet
 // authoritative about mode. LoadAndMergeTemplate re-validates the folded result.
-//
-// It returns the offending field's path ("disk.size" or "disk.maxSize")
-// alongside the error, so structured callers (ValidateUserTemplateIssues) can
-// anchor the Issue at the field that is actually wrong instead of always
-// blaming disk.maxSize. The path is "" when err is nil.
-func validateDiskMaxSizeConstraints(data []byte) (string, error) {
+func validateDiskMaxSizeConstraints(data []byte) error {
 	var doc map[string]interface{}
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return "", fmt.Errorf("invalid JSON for disk.maxSize validation: %w", err)
+		return fmt.Errorf("invalid JSON for disk.maxSize validation: %w", err)
 	}
 
 	disk, _ := doc["disk"].(map[string]interface{})
@@ -487,34 +476,34 @@ func validateDiskMaxSizeConstraints(data []byte) (string, error) {
 		var err error
 		sizeBytes, err = parseDiskSizeBytes("disk.size", size)
 		if err != nil {
-			return "disk.size", err
+			return err
 		}
 	}
 
 	maxSize := strings.TrimSpace(stringField(disk, "maxSize"))
 	if maxSize == "" {
-		return "", nil
+		return nil
 	}
 
 	baseline, _ := doc["baseline"].(map[string]interface{})
 	mode := stringField(baseline, "mode")
 	extends := strings.TrimSpace(stringField(doc, "extends"))
 	if mode != "overlay" && extends == "" {
-		return "disk.maxSize", fmt.Errorf("disk.maxSize is only supported when baseline.mode is \"overlay\"")
+		return fmt.Errorf("disk.maxSize is only supported when baseline.mode is \"overlay\"")
 	}
 
 	if size == "" {
-		return "disk.maxSize", fmt.Errorf("disk.maxSize requires disk.size to also be set")
+		return fmt.Errorf("disk.maxSize requires disk.size to also be set")
 	}
 
 	maxSizeBytes, err := parseDiskSizeBytes("disk.maxSize", maxSize)
 	if err != nil {
-		return "disk.maxSize", err
+		return err
 	}
 	if maxSizeBytes <= sizeBytes {
-		return "disk.maxSize", fmt.Errorf("disk.maxSize (%d bytes) must be greater than disk.size (%d bytes)", maxSizeBytes, sizeBytes)
+		return fmt.Errorf("disk.maxSize (%d bytes) must be greater than disk.size (%d bytes)", maxSizeBytes, sizeBytes)
 	}
-	return "", nil
+	return nil
 }
 
 // stringField reads a string field from a possibly-nil JSON object map,
