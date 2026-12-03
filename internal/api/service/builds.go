@@ -99,7 +99,10 @@ type build struct {
 	// build, removed when the build process exits; "" when none was entered.
 	// Never persisted.
 	tokenFile string
-	done      chan struct{} // closed when the build finishes
+	// oepToken is that token held in memory instead, for a build an Executor
+	// runs (ExecutorHandle.OEPInstallerToken); cleared once Run returns.
+	oepToken string
+	done     chan struct{} // closed when the build finishes
 
 	doneOnce sync.Once // guards close(done): both runBuild and the cancel watchdog can finish a build
 
@@ -508,17 +511,22 @@ func (s *Service) StartBuild(req BuildRequest) (*BuildAccepted, error) {
 	name, cmdArgs := s.buildCommand(templatePath, workDir, cacheDir, overlay)
 	// A token entered for this build reaches it as the path of a private file,
 	// so only the path is on the command line that b.Command logs. A template
-	// that downloads nothing from the OEP Installer does not get it.
-	var tokenFile string
+	// that downloads nothing from the OEP Installer does not get it. An executor
+	// runs no command here, so it is handed the token in memory instead.
+	var tokenFile, token string
 	if req.OEPInstallerToken != "" && mergeErr == nil && s.oepInstallerInfo(merged).Uses {
-		tokenFile, err = s.writeOEPToken(req.OEPInstallerToken)
-		if err != nil {
-			s.releaseBuildSlot(id) // no child spawned; free the slot for the next start
-			logger.Logger().Errorf("build %s: %v", id, err)
-			return nil, newError(http.StatusInternalServerError, "WORKDIR",
-				"cannot store the GitHub token for the build")
+		if s.cfg.Executor != nil {
+			token = req.OEPInstallerToken
+		} else {
+			tokenFile, err = s.writeOEPToken(req.OEPInstallerToken)
+			if err != nil {
+				s.releaseBuildSlot(id) // no child spawned; free the slot for the next start
+				logger.Logger().Errorf("build %s: %v", id, err)
+				return nil, newError(http.StatusInternalServerError, "WORKDIR",
+					"cannot store the GitHub token for the build")
+			}
+			cmdArgs = append(cmdArgs, oepinstaller.TokenFileFlag, tokenFile)
 		}
-		cmdArgs = append(cmdArgs, oepinstaller.TokenFileFlag, tokenFile)
 	}
 	b := &build{
 		ID:    id,
@@ -538,6 +546,7 @@ func (s *Service) StartBuild(req BuildRequest) (*BuildAccepted, error) {
 		CreatedAt:    createdAt,
 		retry:        retry,
 		tokenFile:    tokenFile,
+		oepToken:     token,
 		done:         make(chan struct{}),
 	}
 

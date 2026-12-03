@@ -204,6 +204,46 @@ func TestOEPInstallerServerToken(t *testing.T) {
 			}
 		})
 	}
+	t.Run("an executor's builds get none of it", func(t *testing.T) {
+		t.Setenv(oepinstaller.TokenEnv, "token")
+		cfg := orig
+		cfg.OEPInstaller.TokenFile = "/etc/token"
+		config.SetGlobal(&cfg)
+		s := &Service{cfg: Config{Executor: newFakeExecutor()}}
+		if got := s.oepInstallerInfo(uses); !got.Uses || got.ServerToken {
+			t.Errorf("oepInstallerInfo = %+v, want Uses without ServerToken", got)
+		}
+	})
+}
+
+// An executor runs no command here, so the token reaches it through the handle
+// instead of a file, and the build forgets it once Run returns.
+func TestExecutorGetsOEPTokenInMemory(t *testing.T) {
+	s, _ := newOEPTokenTestService(t)
+	ex := newFakeExecutor()
+	close(ex.release)
+	s.cfg.Executor = ex
+	const token = "github_pat_test-token-value"
+	sel := oepSelection
+	b := runToEnd(t, s, BuildRequest{Compose: &sel, OEPInstallerToken: token})
+
+	ex.mu.Lock()
+	got := ex.tokens[b.ID]
+	ex.mu.Unlock()
+	if got != token {
+		t.Errorf("executor got token %q, want %q", got, token)
+	}
+	if b.tokenFile != "" || b.oepInstallerToken() != "" {
+		t.Errorf("token kept after the build: file %q, in memory %q", b.tokenFile, b.oepInstallerToken())
+	}
+	if _, err := os.Stat(filepath.Join(s.cfg.WorkDir, oepTokenDirName)); !os.IsNotExist(err) {
+		t.Errorf("a token file was written for an executor build: %v", err)
+	}
+	for _, name := range []string{"meta.json", "compose.log"} {
+		if strings.Contains(readOrEmpty(t, filepath.Join(b.RootDir, name)), token) {
+			t.Errorf("%s contains the token", name)
+		}
+	}
 }
 
 func TestRemoveStaleOEPTokens(t *testing.T) {

@@ -106,6 +106,11 @@ type ExecutorHandle interface {
 	// PutMeta records backend-specific detail — worker name, job URL — for
 	// GET /builds/{id}/details.
 	PutMeta(key, value string)
+	// OEPInstallerToken is the GitHub token entered for this build, for its
+	// systemConfig.oepInstaller downloads; "" when none was entered or the
+	// template downloads nothing. Send it beside the template, never in it, a
+	// log line or metadata, and do not keep it once Run returns.
+	OEPInstallerToken() string
 }
 
 // executorHandle adapts *build to ExecutorHandle.
@@ -113,12 +118,13 @@ type executorHandle struct {
 	b *build
 }
 
-func (h executorHandle) ID() string            { return h.b.ID }
-func (h executorHandle) TemplatePath() string  { return h.b.TemplatePath }
-func (h executorHandle) WorkDir() string       { return h.b.WorkDir }
-func (h executorHandle) AppendLog(line string) { h.b.appendLog(line) }
-func (h executorHandle) SetPhase(p Phase)      { h.b.setPhase(p) }
-func (h executorHandle) PutMeta(k, v string)   { h.b.putMeta(k, v) }
+func (h executorHandle) ID() string                { return h.b.ID }
+func (h executorHandle) TemplatePath() string      { return h.b.TemplatePath }
+func (h executorHandle) WorkDir() string           { return h.b.WorkDir }
+func (h executorHandle) AppendLog(line string)     { h.b.appendLog(line) }
+func (h executorHandle) SetPhase(p Phase)          { h.b.setPhase(p) }
+func (h executorHandle) PutMeta(k, v string)       { h.b.putMeta(k, v) }
+func (h executorHandle) OEPInstallerToken() string { return h.b.oepInstallerToken() }
 
 func (h executorHandle) TemplateYAML() (string, error) {
 	if h.b.DeltaPath != "" {
@@ -226,6 +232,7 @@ func (s *Service) runViaExecutor(b *build) {
 	b.markRunning()
 
 	status, arts, err := ex.Run(ctx, executorHandle{b: b})
+	b.forgetOEPToken()
 	// The local path removes the generated delta once the child has exited;
 	// the executor path has no child, so this is its equivalent point.
 	b.archiveAndCleanupDelta()

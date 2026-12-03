@@ -67,8 +67,8 @@ What happens at start, and why it matters to you:
 
 | Call | Purpose |
 |---|---|
-| `GET /v1/info` | `{name, protocol: "1", maxConcurrent, phases[]}` — capabilities ICT sizes itself from |
-| `POST /v1/builds` | submit `{id, template, files[], labels}`; idempotent on `id`; `202 {id, status, …}` |
+| `GET /v1/info` | `{name, protocol: "1", maxConcurrent, phases[], secrets[]}` — capabilities ICT sizes itself from |
+| `POST /v1/builds` | submit `{id, template, files[], labels, secrets}`; idempotent on `id`; `202 {id, status, …}` |
 | `GET /v1/builds/{id}` | `{id, status, phase, meta, error, artifacts}` — the build's current state |
 | `GET /v1/builds/{id}/events?from=N` | SSE: `log {n, line}`, `phase {id, label}`, `meta {key, value}`, `done {status, error, artifacts}` |
 | `POST /v1/builds/{id}/cancel` | `202`; the stream then ends with `done {status: cancelled}` |
@@ -89,6 +89,7 @@ classDiagram
         +protocol string  always 1
         +maxConcurrent int
         +phases List~Phase~
+        +secrets List~string~  the secrets it accepts
     }
 
     class Phase {
@@ -101,6 +102,12 @@ classDiagram
         +template string  self-contained YAML
         +files List~File~
         +labels map of string to string
+        +secrets Secrets
+    }
+
+    class Secrets {
+        <<write-only>>
+        +oepInstallerToken string
     }
 
     class File {
@@ -163,6 +170,7 @@ classDiagram
 
     Info --> Phase : phases
     BuildSubmission --> File : files
+    BuildSubmission --> Secrets : secrets
     BuildState --> Status
     BuildState --> Phase : phase
     BuildState --> Artifact : artifacts
@@ -308,6 +316,49 @@ relative to the templates directory — `additionalFiles[].local` and
 `labels` names the template's image and whatever the deployment configured
 (an environment name, say).
 
+## Secrets for one build
+
+Some builds need a secret that must not be in the template, because the
+template is archived, shown in the Web UI and kept for retry. Today there is
+one: the GitHub token a user enters in the Web UI for a template whose
+`systemConfig.oepInstaller` files are in a private repository. A local build
+reads it from a private file (`--oep-installer-token-file`); a remote build
+gets it in the submission's `secrets`, and only from a service that lists it
+in `GET /v1/info`. A service that does not list it might log or keep the
+request body as it is, so ICT does not send it there: the build runs without
+the token and its log says so.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant UI as Web UI
+    participant S as serve (remote executor)
+    participant BS as build service
+    participant W as worker
+
+    Note over S,BS: at start · GET /v1/info → secrets: [oepInstallerToken]
+    U->>UI: Compose · enters a GitHub token
+    UI->>S: POST /api/v1/builds {compose, oepInstallerToken}
+    S->>S: hold the token in memory for this build only · no file, log or record
+    alt the service lists oepInstallerToken
+        S->>BS: POST /v1/builds {id, template, files, labels, secrets: {oepInstallerToken}}
+        BS->>W: start the build with the token beside the template (a masked or secret parameter)
+        W->>W: write it to a private file · build with ICT_OEP_INSTALLER_TOKEN_FILE · delete it
+    else it does not
+        S->>BS: POST /v1/builds {id, template, files, labels}
+        S->>S: log that the service does not accept a GitHub token · the build runs without it
+    end
+    BS-->>S: events … done
+    S->>S: forget the token once Run returns
+```
+
+The Web UI asks for a token whenever the template downloads OEP Installer
+files. Under `--executor remote` it never offers the server's own token
+(`oep_installer.token_file`, `ICT_OEP_INSTALLER_TOKEN`) as a fallback, because
+that token never reaches a remote build. A retried build has no token either:
+the token is not kept, so the user enters it again.
+
 ## Rules a service must follow
 
 - Key everything by ICT's `id`, and make `POST /v1/builds` idempotent on it.
@@ -318,6 +369,8 @@ relative to the templates directory — `additionalFiles[].local` and
   the build as failed to start. Report an honest `maxConcurrent` in `/v1/info`
   and ICT will not ask for more than that.
 - Send a heartbeat line (`:`) on an idle stream so proxies do not close it.
+- List a secret in `/v1/info` only if you hand it to the build beside the
+  template and never log, return or keep it; drop it when the build ends.
 - Within protocol `1`, add fields but never remove or rename them.
 
 ## How ICT's client behaves
@@ -412,3 +465,5 @@ A checklist for a first implementation:
 4. `POST …/cancel` stops the job and the stream ends with `done {cancelled}`.
 5. Keep finished builds, their artifacts' URLs and their logs for as long as
    you want them visible in the Web UI's history.
+6. Optionally, list `oepInstallerToken` in `secrets` and pass it to the build
+   as [Secrets for one build](#secrets-for-one-build) describes.

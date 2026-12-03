@@ -96,6 +96,7 @@ classDiagram
         +AppendLog(line string)
         +SetPhase(p Phase)
         +PutMeta(key string, value string)
+        +OEPInstallerToken() string
     }
 
     class executorHandle {
@@ -108,6 +109,7 @@ classDiagram
         -logs List~string~
         -phase Phase
         -meta map of string to string
+        -oepToken string  in memory, cleared after Run
         -finish(status BuildStatus, arts List~Artifact~, errMsg string)
     }
 
@@ -149,9 +151,10 @@ How to read it:
   and returns how it ended; `Cancel` asks it to stop. `Name` is shown in the
   startup banner and in build details.
 - **`ExecutorHandle`** is the executor's view of one build: read the template,
-  publish log lines, report a phase, record backend detail. It deliberately
-  has **no** way to set the build's terminal status; only `Run`'s return value
-  does, so there is exactly one path to completion.
+  publish log lines, report a phase, record backend detail, and read the GitHub
+  token the user entered for the build's OEP Installer downloads, if any. It
+  deliberately has **no** way to set the build's terminal status; only `Run`'s
+  return value does, so there is exactly one path to completion.
 - **`PhaseReporter`** is optional. If your executor knows the ordered phases its
   builds go through, the Web UI draws its stepper from them instead of from the
   fixed local phases.
@@ -193,7 +196,7 @@ sequenceDiagram
     end
 
     EX-->>SVC: return status, artifacts, err
-    SVC->>SVC: b.archiveAndCleanupDelta()
+    SVC->>SVC: b.forgetOEPToken() · b.archiveAndCleanupDelta()
     SVC->>SVC: b.finish(status, artifacts, errMsg) → meta.json, log file
     SVC->>SVC: releaseBuildSlot(id)
     SSE-->>U: event phase {done} · event complete {status, artifacts}
@@ -290,6 +293,12 @@ value (a `javascript:` URL, say) is dropped.
 - `Run` blocks for the life of the build, honours `ctx`, streams the log, and
   returns exactly once with a terminal status.
 - `Cancel` is idempotent and safe to call for a build that has already finished.
+- `h.OEPInstallerToken()` is a secret. A local build gets it as a private file;
+  your executor gets it in memory, and must hand it to the build beside the
+  template, never in it, a log line or `PutMeta`, and keep no copy after `Run`
+  returns. The service clears its own copy then. The remote executor sends it
+  only to a build service that declares it accepts it (see [Secrets for one
+  build](./remote-build-protocol.md#secrets-for-one-build)).
 - `Run` and `Cancel` may be called concurrently for different builds; the
   service holds no lock while calling either.
 - Use `network.NewSecureHTTPClient()` rather than `http.DefaultClient` for any

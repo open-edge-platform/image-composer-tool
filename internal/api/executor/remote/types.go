@@ -20,7 +20,13 @@ type Info struct {
 	Protocol      string          `json:"protocol"`
 	MaxConcurrent int             `json:"maxConcurrent"`
 	Phases        []service.Phase `json:"phases,omitempty"`
+	// Secrets names the per-build secrets the service accepts in a submission.
+	Secrets []string `json:"secrets,omitempty"`
 }
+
+// secretOEPInstallerToken is the name under which a service accepts the
+// GitHub token entered for an OEP Installer build.
+const secretOEPInstallerToken = "oepInstallerToken"
 
 // submission is the body of POST /v1/builds.
 type submission struct {
@@ -28,6 +34,12 @@ type submission struct {
 	Template string            `json:"template"`
 	Files    []file            `json:"files,omitempty"`
 	Labels   map[string]string `json:"labels,omitempty"`
+	Secrets  *secrets          `json:"secrets,omitempty"`
+}
+
+// secrets are sent once, with the submission, and never come back.
+type secrets struct {
+	OEPInstallerToken string `json:"oepInstallerToken,omitempty"`
 }
 
 type file struct {
