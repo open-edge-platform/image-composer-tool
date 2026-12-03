@@ -330,7 +330,5 @@ scripts/build-in-container.sh \
 
 - [Building an Image in a Docker Container](./usage-guide.md#building-an-image-in-a-docker-container)
   shows the `docker run` the script wraps, to run a build without it.
-- [Web UI Quick Start](./web-ui-quick-start.md) builds OS images from a browser,
-  with the same container image.
 - [Quick Start](./quick-start.md) builds an image with the CLI installed on the
   host, without Docker.

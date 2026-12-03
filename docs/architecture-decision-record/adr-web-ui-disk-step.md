@@ -1,6 +1,6 @@
 # ADR: Advanced Mode Disk Step — Two Editing Modes over One Partition Model
 
-**Status**: Superseded by [Move the Web UI and Its Backend Out of This Repository](./adr-remove-web-ui.md) (was: Proposed (for team discussion)). The web UI, its API and `serve` are no longer part of this repository; this record is kept as history.
+**Status**: Superseded by [Move the Web UI and Its Backend Out of This Repository](./adr-remove-web-ui.md) (was: Proposed (for team discussion)). The web UI, its API and `serve` are no longer part of this repository; this record is kept as history. Links in it to `web/`, `api/` or `internal/api/` point at files that were removed; they are in [the last commit that has them](https://github.com/open-edge-platform/image-composer-tool/tree/64e982e7381e47088ac12ac0a19e5d29a06b4735).
 **Date**: 2026-08-31
 **Authors**: ICT Team
 **Technical Area**: Web UI / Template Configuration
