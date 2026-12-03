@@ -189,6 +189,7 @@ flowchart LR
 | The template and auxiliary files in flight | Tampering | TLS on the proxy and on the service URL in production; the service is a thin bridge that never interprets the template |
 | Published artifacts | Substitution | `sha256` reported with each artifact; verify after download |
 | The Web UI page | A `javascript:` or `data:` artifact URL from a compromised service | Only an absolute `http(s)` URL reaches the browser; any other is dropped |
+| The GitHub token entered for an OEP Installer build | Disclosure through the template, a log or a service that logs request bodies | Held in memory for that build only and sent in the submission's write-only `secrets`, only to a service whose `/v1/info` lists it; never in the template, the log or the build record |
 
 See [Running the Web UI behind a login proxy](serve-behind-a-login-proxy.md)
 for the deployment steps and a pre-flight checklist.

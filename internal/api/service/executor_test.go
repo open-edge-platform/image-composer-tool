@@ -25,6 +25,7 @@ type fakeExecutor struct {
 	err       error
 	cancelled []string
 	templates map[string]string
+	tokens    map[string]string
 	recovered map[string]Recovered
 }
 
@@ -33,6 +34,7 @@ func newFakeExecutor() *fakeExecutor {
 		release:   make(chan struct{}),
 		status:    StatusSuccess,
 		templates: map[string]string{},
+		tokens:    map[string]string{},
 		recovered: map[string]Recovered{},
 	}
 }
@@ -50,6 +52,7 @@ func (f *fakeExecutor) Run(ctx context.Context, h ExecutorHandle) (BuildStatus, 
 	}
 	f.mu.Lock()
 	f.templates[h.ID()] = yaml
+	f.tokens[h.ID()] = h.OEPInstallerToken()
 	f.mu.Unlock()
 	h.PutMeta("worker", "worker-07")
 	h.SetPhase(Phase{ID: "dispatching", Label: "Preparing infra"})

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -123,6 +124,15 @@ func (e *Executor) Run(ctx context.Context, h service.ExecutorHandle) (service.B
 		sub.Labels["image"] = name
 	}
 	sub.Files = e.referencedFiles(tmpl)
+	// A service that does not list the token might log or keep the body as is.
+	if tok := h.OEPInstallerToken(); tok != "" {
+		if slices.Contains(e.info.Secrets, secretOEPInstallerToken) {
+			sub.Secrets = &secrets{OEPInstallerToken: tok}
+		} else {
+			h.AppendLog(fmt.Sprintf("• %s does not accept a GitHub token for the OEP Installer; "+
+				"this build runs without the one entered", e.info.Name))
+		}
+	}
 
 	var state buildState
 	if err := e.postJSON(ctx, "/v1/builds", sub, &state); err != nil {

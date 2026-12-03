@@ -6,6 +6,7 @@ package remote
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,7 @@ type handle struct {
 	mu    sync.Mutex
 	id    string
 	yaml  string
+	token string
 	lines []string
 	phase service.Phase
 	meta  map[string]string
@@ -37,6 +39,7 @@ func (h *handle) WorkDir() string               { return "" }
 func (h *handle) AppendLog(line string)         { h.mu.Lock(); h.lines = append(h.lines, line); h.mu.Unlock() }
 func (h *handle) SetPhase(p service.Phase)      { h.mu.Lock(); h.phase = p; h.mu.Unlock() }
 func (h *handle) PutMeta(k, v string)           { h.mu.Lock(); h.meta[k] = v; h.mu.Unlock() }
+func (h *handle) OEPInstallerToken() string     { return h.token }
 func (h *handle) logText() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -301,5 +304,46 @@ func TestReferencedFilesAreShipped(t *testing.T) {
 	}
 	if _, ok := byPath["initrd/pin.yml"]; !ok {
 		t.Errorf("initrd template not shipped: %v", byPath)
+	}
+}
+
+// The token entered for a build goes only to a service whose /v1/info lists
+// it, since another might log or keep the body; it never reaches the log.
+func TestOEPInstallerTokenGoesOnlyToAServiceThatAcceptsIt(t *testing.T) {
+	const token = "github_pat_test-token-value"
+	for _, accepts := range []bool{false, true} {
+		t.Run(fmt.Sprintf("accepts=%v", accepts), func(t *testing.T) {
+			f := newFakeService()
+			defer f.Close()
+			if accepts {
+				f.info.Secrets = []string{secretOEPInstallerToken}
+			}
+			e := newExecutor(t, f, nil)
+			h := newHandle("b-oep", tmpl)
+			h.token = token
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				_, _, _ = e.Run(context.Background(), h)
+			}()
+			waitFor(t, "submission", func() bool { return f.get("b-oep") != nil })
+			f.finish("b-oep", "succeeded", "")
+			<-done
+
+			f.mu.Lock()
+			sub := f.submissions[0]
+			f.mu.Unlock()
+			switch {
+			case accepts && (sub.Secrets == nil || sub.Secrets.OEPInstallerToken != token):
+				t.Errorf("secrets = %+v, want the token", sub.Secrets)
+			case !accepts && sub.Secrets != nil:
+				t.Errorf("secrets = %+v sent to a service that does not accept them", sub.Secrets)
+			case !accepts && !strings.Contains(h.logText(), "does not accept a GitHub token"):
+				t.Errorf("log does not say the token was not sent: %q", h.logText())
+			}
+			if strings.Contains(sub.Template, token) || strings.Contains(h.logText(), token) {
+				t.Error("the token is in the template or the log")
+			}
+		})
 	}
 }

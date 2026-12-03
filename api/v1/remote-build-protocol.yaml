@@ -178,6 +178,15 @@ components:
           description: The ordered phases a build goes through, for the UI's stepper. Empty means ICT uses its local, log-derived phases.
           items:
             $ref: "#/components/schemas/Phase"
+        secrets:
+          type: array
+          description: |
+            The per-build secrets the service accepts in a submission's
+            `secrets`. ICT sends a secret only to a service that lists it here:
+            one that does not might log or keep the request body as it is.
+          items:
+            type: string
+            enum: [oepInstallerToken]
     Phase:
       type: object
       required: [id, label]
@@ -208,6 +217,25 @@ components:
           description: |
             Free-form labels the service may record or use for routing:
             `owner`, `environment`, `image` (the template's image name).
+        secrets:
+          $ref: "#/components/schemas/Secrets"
+    Secrets:
+      type: object
+      writeOnly: true
+      description: |
+        Secrets this one build needs, sent only when `GET /v1/info` lists them.
+        The service hands them to the build beside the template, never in it,
+        and never returns, logs or keeps them: they are not part of the build's
+        state, events or artifacts, and are gone once the build ends.
+      properties:
+        oepInstallerToken:
+          type: string
+          maxLength: 1024
+          description: |
+            A GitHub token with read access to the repository the template's
+            `systemConfig.oepInstaller` files are in. The build reads it from
+            a file named by `--oep-installer-token-file` or
+            `ICT_OEP_INSTALLER_TOKEN_FILE`.
     File:
       type: object
       required: [path, contentBase64]
