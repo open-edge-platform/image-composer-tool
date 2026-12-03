@@ -4,12 +4,8 @@
 // Package artifact classifies build output files by name.
 //
 // ICT names its outputs deterministically — image formats by extension, SBOMs by
-// an "spdx"/"sbom" marker — so the file name is the only signal the CLI summary
-// (internal/utils/display) and the web API (internal/api/service) have in common.
-// Both used to carry their own copy of these rules and had already drifted: the
-// API's log parser recognised "spdx" while its directory scanner did not, so a
-// real spdx_manifest_*.json SBOM was reported by one path and dropped by the other.
-// Keeping the rules here is what stops them drifting again.
+// an "spdx"/"sbom" marker — so the file name alone tells the CLI summary
+// (internal/utils/display) which files in an output directory are build outputs.
 package artifact
 
 import (
@@ -18,8 +14,7 @@ import (
 	"strings"
 )
 
-// Type is the kind of a build output. The values mirror the ArtifactType enum in
-// api/v1/openapi-template-builder.yaml — the web UI displays them verbatim.
+// Type is the kind of a build output.
 type Type string
 
 const (
@@ -35,14 +30,13 @@ const (
 
 // imageFormats are the disk/optical formats ICT can emit: the target.imageType
 // values ("raw", "img", "iso") plus every disk.artifacts type the converter
-// supports (see DiskOverrideArtifactsType in the API contract). "tar" is the
-// wsl2 root filesystem archive.
+// supports. "tar" is the wsl2 root filesystem archive.
 var imageFormats = []string{
 	"raw", "img", "iso", "qcow2", "vhd", "vhdx", "vmdk", "vdi", "tar",
 }
 
 // compressions are the disk.artifacts compression suffixes an image format may
-// carry (DiskOverrideArtifactsCompression), e.g. "minimal-os.raw.gz".
+// carry, e.g. "minimal-os.raw.gz".
 var compressions = []string{"gz", "gzip", "xz", "zst", "zstd"}
 
 // Classify returns the artifact type for an output file name. It accepts a bare

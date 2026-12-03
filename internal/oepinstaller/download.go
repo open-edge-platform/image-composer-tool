@@ -40,9 +40,9 @@ const TokenFileFlag = "--oep-installer-token-file"
 var buildTokenFile string
 
 // SetTokenFile sets the file holding the token for this build. It takes
-// precedence over every other source: the Web UI passes the token a user enters
-// for one build this way, and the build may inherit a token from the server's
-// environment that must not override it.
+// precedence over every other source: `build --oep-installer-token-file` names
+// a token for one build, which a token the build inherits from its environment
+// must not override.
 func SetTokenFile(path string) {
 	buildTokenFile = path
 }
