@@ -271,7 +271,7 @@ describe('BuildView artifacts table layout', () => {
       SBOM_ARTIFACT.size,
     ])
     // The on-disk path is no longer printed in the table.
-    expect(screen.queryByText(IMAGE_ARTIFACT.path)).toBeNull()
+    expect(screen.queryByText(IMAGE_ARTIFACT.path!)).toBeNull()
   })
 
   it('makes each file name its own download link', async () => {
