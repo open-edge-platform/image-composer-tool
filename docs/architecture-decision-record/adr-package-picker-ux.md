@@ -17,6 +17,17 @@ versions in the Advanced tab's Packages step, as implemented in the
 with a more detailed design, and gives the guidance on component behavior,
 state shape, and layout ordering.
 
+> **Implementation note (2026.3).** In the shipped picker, each package offers
+> a **Latest** chip plus one chip per version. **Latest** adds the package
+> unpinned (stored as `name`, resolved at build time, with the row showing
+> *Latest — currently resolves to* a version); a version chip pins it
+> (`name_version`). A package the matched template already installs is marked
+> **Already in template**, with the version it pins or currently resolves to,
+> and a chip picked for it overrides the template's entry. The **Selected**
+> rail has two sections: **You are adding** for the packages added or changed
+> in the Advanced tab, and **Already in template** for the template's own
+> packages.
+
 ---
 
 ## Context

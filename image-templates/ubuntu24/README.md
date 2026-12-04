@@ -7,9 +7,9 @@
 | [`ubuntu24-x86_64-minimal-initrd.yml`](./ubuntu24-x86_64-minimal-initrd.yml) | x86_64 | img | minimal | — |
 | [`ubuntu24-x86_64-minimal-iso.yml`](./ubuntu24-x86_64-minimal-iso.yml) | x86_64 | iso | minimal | yes |
 | [`ubuntu24-x86_64-minimal-unattended-iso.yml`](./ubuntu24-x86_64-minimal-unattended-iso.yml) | x86_64 | iso | unattended installer | yes |
-| [`ubuntu24-x86_64-edgepack-unattended-iso.yml`](./ubuntu24-x86_64-edgepack-unattended-iso.yml) | x86_64 | iso | unattended installer for Intel EdgePack (PTL/WCL) with users, SSH keys, cloud-init, provisioning | — |
-| [`ubuntu24-x86_64-edgepack-server-unattended-iso.yml`](./ubuntu24-x86_64-edgepack-server-unattended-iso.yml) | x86_64 | iso | unattended installer for a minimal Intel EdgePack (PTL/WCL) server | — |
-| [`ubuntu24-x86_64-edgepack-standard-only-unattended-iso.yml`](./ubuntu24-x86_64-edgepack-standard-only-unattended-iso.yml) | x86_64 | iso | demo: Intel EdgePack (PTL/WCL) Standard base runtime only, no domain add-ons | — |
+| [`ubuntu24-x86_64-edgepack-unattended-iso.yml`](./ubuntu24-x86_64-edgepack-unattended-iso.yml) <br>*EdgePack* | x86_64 | iso | unattended installer for an Intel EdgePack (PTL/WCL) desktop with users, SSH keys, cloud-init, provisioning | — |
+| [`ubuntu24-x86_64-edgepack-server-unattended-iso.yml`](./ubuntu24-x86_64-edgepack-server-unattended-iso.yml) <br>*EdgePack* | x86_64 | iso | unattended installer for a minimal Intel EdgePack (PTL/WCL) server | — |
+| [`ubuntu24-x86_64-edgepack-standard-only-unattended-iso.yml`](./ubuntu24-x86_64-edgepack-standard-only-unattended-iso.yml) <br>*EdgePack* | x86_64 | iso | demo: Intel EdgePack (PTL/WCL) Standard base runtime only, no domain add-ons | — |
 | [`ubuntu24-aarch64-edge-raw.yml`](./ubuntu24-aarch64-edge-raw.yml) | aarch64 | raw | edge | — |
 | [`ubuntu24-aarch64-minimal-raw.yml`](./ubuntu24-aarch64-minimal-raw.yml) | aarch64 | raw | minimal | yes |
 | [`ubuntu24-aarch64-minimal-uki.yml`](./ubuntu24-aarch64-minimal-uki.yml) | aarch64 | raw | unified kernel image | — |
@@ -22,8 +22,8 @@
 | [`ubuntu24-x86_64-dkms-demo.yml`](./ubuntu24-x86_64-dkms-demo.yml) | x86_64 | raw | DKMS driver demo | — |
 | [`ubuntu24-x86_64-dlstreamer.yml`](./ubuntu24-x86_64-dlstreamer.yml) | x86_64 | raw | AI media / DL Streamer | yes |
 | [`ubuntu24-x86_64-edge-raw.yml`](./ubuntu24-x86_64-edge-raw.yml) | x86_64 | raw | edge | yes |
-| [`ubuntu24-x86_64-edgepack-raw.yml`](./ubuntu24-x86_64-edgepack-raw.yml) | x86_64 | raw | Intel EdgePack (PTL/WCL) platform enablement | — |
-| [`ubuntu24-x86_64-edgepack-server-raw.yml`](./ubuntu24-x86_64-edgepack-server-raw.yml) | x86_64 | raw | minimal Intel EdgePack (PTL/WCL) server | — |
+| [`ubuntu24-x86_64-edgepack-raw.yml`](./ubuntu24-x86_64-edgepack-raw.yml) <br>*EdgePack* | x86_64 | raw | Intel EdgePack (PTL/WCL) platform enablement, desktop | — |
+| [`ubuntu24-x86_64-edgepack-server-raw.yml`](./ubuntu24-x86_64-edgepack-server-raw.yml) <br>*EdgePack* | x86_64 | raw | minimal Intel EdgePack (PTL/WCL) server | — |
 | [`ubuntu24-x86_64-extends-example-raw.yml`](./ubuntu24-x86_64-extends-example-raw.yml) <br>*extends `ubuntu24-x86_64-minimal-raw.yml`* | x86_64 | raw | extends demo | — |
 | [`ubuntu24-x86_64-fde-raw.yml`](./ubuntu24-x86_64-fde-raw.yml) | x86_64 | raw | full-disk encryption | — |
 | [`ubuntu24-x86_64-generic-handheld-os-desktop-raw.yml`](./ubuntu24-x86_64-generic-handheld-os-desktop-raw.yml) <br>*extends `ubuntu24-x86_64-minimal-ptl-pv-desktop-base-raw.yml`* | x86_64 | raw | handheld desktop | — |
@@ -62,10 +62,15 @@ Run `image-composer-tool resolve <template> --full` to see the merged result.
 
 `generic-handheld-os-template.yml` and `generic-companion-os-server-template.yml`
 are vendored from [`edge-node-infrastructure-blueprint`](https://github.com/open-edge-platform/edge-node-infrastructure-blueprint/tree/release-2026.2.0/infrastructure/host-os/ict)
-at tag `release-2026.2.0`. They are upstream verbatim except for the `users:`
-block: upstream ships `<USERNAME>`/`<PASSWORD>` placeholders, which are filled
-here with `user` and an empty password (set at deploy time) so the templates pass
-schema validation and stay buildable.
+at tag `release-2026.2.0`. They differ from upstream in two places:
+
+- The `users:` block. Upstream ships `<USERNAME>`/`<PASSWORD>` placeholders,
+  which are filled here with `user` and an empty password (set at deploy time)
+  so the templates pass schema validation and stay buildable.
+- The Firefox repository. Upstream takes Firefox from the Mozilla Team PPA,
+  whose `InRelease` is signed with an rsa1024 key; here it comes from Mozilla's
+  own repository (`https://packages.mozilla.org/apt`), limited to the `firefox`
+  package with `allowPackages`.
 
 Both target Panther Lake and pull the 6.18 Intel kernel from a pinned snapshot of
 the Intel edge overlay. The Web UI, which lives in its own repository, offers
@@ -74,6 +79,10 @@ them under **Fed Aero**.
 ## CI coverage
 
 6 of 33 templates here are built on every pull request (via `scripts/build_*.sh`). The others are schema-validated only, so build them locally before opening a PR.
+
+The `build-edgepack.yml` workflow also builds `ubuntu24-x86_64-edgepack-raw.yml`
+and `ubuntu24-x86_64-edgepack-server-raw.yml` when a pull request changes an
+EdgePack template or the Ubuntu build code.
 
 ---
 

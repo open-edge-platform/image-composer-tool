@@ -8,7 +8,7 @@ installed, see the [CLI Quick Start (Docker)](./cli-docker-quick-start.md).
 
 ## Build and Run
 
-1. Clone and build (requires Go 1.24+)
+1. Clone and build (requires Go 1.26+)
 
 ```bash
 git clone https://github.com/open-edge-platform/image-composer-tool.git
