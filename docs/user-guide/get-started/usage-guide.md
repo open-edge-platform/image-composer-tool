@@ -6,8 +6,8 @@ command reference, see the
 
 ## Table of Contents
 
-  - [Binary Location](#binary-location)
   - [Debian Package CI](#debian-package-ci)
+  - [Binary Location](#binary-location)
   - [Commands Overview](#commands-overview)
   - [Building an Image](#building-an-image)
     - [Build Output](#build-output)
@@ -132,7 +132,7 @@ sudo -E ./image-composer-tool build image-templates/azl3/azl3-x86_64-edge-raw.ym
 sudo -E ./build/image-composer-tool build image-templates/azl3/azl3-x86_64-edge-raw.yml
 
 # Debian package — binary is on PATH
-sudo image-composer-tool build /usr/share/image-composer-tool/examples/azl3-x86_64-edge-raw.yml
+sudo image-composer-tool build /usr/share/image-composer-tool/examples/azl3/azl3-x86_64-edge-raw.yml
 
 # Override config settings with flags
 sudo -E ./image-composer-tool build --workers 16 --cache-dir /tmp/cache image-templates/azl3/azl3-x86_64-edge-raw.yml
@@ -178,7 +178,8 @@ configuration file.
 An ISO build also leaves the SPDX SBOM of the installed system
 (`spdx_manifest_*.json`), a composition manifest
 (`<image-name>-<version>.composition.json`), and the merged template
-(`template-dump.yaml`) in this directory. See the
+(`template-dump.yaml`) in this directory, with the per-package SBOM metadata
+the ISO's installer uses in `sbom-metadata.yaml` beside it. See the
 [Unattended ISO Installer Tutorial](./unattended-iso-provisioning.md).
 
 ## Building an Image in a Docker Container
@@ -337,7 +338,15 @@ Check a template for errors before starting a build:
 
 ```bash
 ./image-composer-tool validate image-templates/azl3/azl3-x86_64-edge-raw.yml
+
+# Validate the template as build merges it: its extends chain and, in create
+# mode, the OS defaults
+./image-composer-tool validate --merged image-templates/azl3/azl3-x86_64-edge-raw.yml
 ```
+
+`--merged` also fails when a user in `systemConfig.users` ends up with no
+usable credential: any user, other than one with a `startupScript`, that has
+neither a password nor an SSH authorized key.
 
 ## Resolving a Template
 

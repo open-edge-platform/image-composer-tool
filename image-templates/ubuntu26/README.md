@@ -1,18 +1,38 @@
 # Ubuntu 26.04 templates
 
-`target.dist: ubuntu26` — 5 templates.
+`target.dist: ubuntu26` — 6 templates.
 
 | Template | Arch | Type | Purpose | CI |
 | --- | --- | --- | --- | --- |
-| [`ubuntu26-x86_64-edgepack-raw.yml`](./ubuntu26-x86_64-edgepack-raw.yml) | x86_64 | raw | Intel EdgePack (PTL/WCL) platform enablement | — |
-| [`ubuntu26-x86_64-edgepack-server-raw.yml`](./ubuntu26-x86_64-edgepack-server-raw.yml) | x86_64 | raw | minimal Intel EdgePack (PTL/WCL) server | — |
+| [`ubuntu26-x86_64-edgepack-raw.yml`](./ubuntu26-x86_64-edgepack-raw.yml) <br>*EdgePack* | x86_64 | raw | Intel EdgePack (PTL/WCL) platform enablement, desktop | — |
+| [`ubuntu26-x86_64-edgepack-server-raw.yml`](./ubuntu26-x86_64-edgepack-server-raw.yml) <br>*EdgePack* | x86_64 | raw | minimal Intel EdgePack (PTL/WCL) server | — |
 | [`ubuntu26-x86_64-minimal-raw.yml`](./ubuntu26-x86_64-minimal-raw.yml) | x86_64 | raw | minimal | — |
-| [`ubuntu26-x86_64-edgepack-unattended-iso.yml`](./ubuntu26-x86_64-edgepack-unattended-iso.yml) | x86_64 | iso | unattended installer for Intel EdgePack (PTL/WCL) with users, SSH keys, cloud-init, provisioning | — |
-| [`ubuntu26-x86_64-edgepack-server-unattended-iso.yml`](./ubuntu26-x86_64-edgepack-server-unattended-iso.yml) | x86_64 | iso | unattended installer for a minimal Intel EdgePack (PTL/WCL) server | — |
+| [`ubuntu26-x86_64-nvl-bkc-overlay-raw.yml`](./ubuntu26-x86_64-nvl-bkc-overlay-raw.yml) <br>*overlay mode* | x86_64 | raw | starter for the Nova Lake (NVL) BKC overlay | — |
+| [`ubuntu26-x86_64-edgepack-unattended-iso.yml`](./ubuntu26-x86_64-edgepack-unattended-iso.yml) <br>*EdgePack* | x86_64 | iso | unattended installer for an Intel EdgePack (PTL/WCL) desktop with users, SSH keys, cloud-init, provisioning | — |
+| [`ubuntu26-x86_64-edgepack-server-unattended-iso.yml`](./ubuntu26-x86_64-edgepack-server-unattended-iso.yml) <br>*EdgePack* | x86_64 | iso | unattended installer for a minimal Intel EdgePack (PTL/WCL) server | — |
+
+## Nova Lake BKC starter
+
+`ubuntu26-x86_64-nvl-bkc-overlay-raw.yml` is an overlay-mode template: it layers
+packages onto an installed Ubuntu 26.04 RAW image instead of building one from
+scratch. It is only a placeholder: it adds a single package (`vim`) and uses
+no internal repositories, so the web UI's **Platform Enablement - BKC** /
+**BKC** entry for NVL (Nova Lake) has a template to build. The real NVL
+BKC template is kept in the internal template repository, because it needs
+internal package repositories, and replaces this file under the same name
+where it is deployed.
+
+Before building, point `baseline.source.path` (a placeholder,
+`/path/to/ubuntu-26.04-base.raw`) at an installed Ubuntu 26.04 RAW image on your
+build host.
 
 ## CI coverage
 
-0 of 5 templates here are built on every pull request (via `scripts/build_*.sh`). The others are schema-validated only, so build them locally before opening a PR.
+0 of 6 templates here are built on every pull request (via `scripts/build_*.sh`). The others are schema-validated only, so build them locally before opening a PR.
+
+The `build-edgepack.yml` workflow also builds `ubuntu26-x86_64-edgepack-raw.yml`
+and `ubuntu26-x86_64-edgepack-server-raw.yml` when a pull request changes an
+EdgePack template or the Ubuntu build code.
 
 ## Internal templates
 
