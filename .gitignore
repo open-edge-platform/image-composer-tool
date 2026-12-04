@@ -23,11 +23,9 @@ workspace/
 /live-installer
 /image-composer-tool.log
 
-# Advanced-mode extends deltas: generated server-side into image-templates/ at
-# compose/build time (extends can only reference a parent at or below the
-# child's own directory) and removed once resolved/built. Should never be
-# committed if one is ever left behind by a crashed server.
+# Left in checkouts by the web UI that earlier releases had: the Advanced-mode
+# deltas it wrote into image-templates/, which can hold account credentials,
+# and the GitHub token file its docker-compose.yml read. Still ignored so that
+# a leftover copy is never committed.
 image-templates/.ict-adv-*.yml
-
-# GitHub token for docker-compose.yml's oep_installer_token secret
 /oep-installer-token

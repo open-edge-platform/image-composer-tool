@@ -1279,10 +1279,6 @@ func (u UserConfig) CredentialRequired() bool {
 // password: subject to the credential rule, but carrying neither a password
 // nor an SSH authorized key.
 //
-// Exported so a caller that wants to *offer* a credential (the Web UI, via the
-// compose response) decides with the same rule that ValidateUserCredentials
-// rejects by, and the two can never disagree about which accounts need one.
-//
 // Only the inline SSHAuthorizedKeys count. By the time this runs,
 // lowerSSHKeyFiles has read every sshAuthorizedKeysFiles entry into that slice,
 // skipping blanks and comments — so a key file containing only comments
@@ -1303,11 +1299,4 @@ func ValidateUserCredentials(users []UserConfig) error {
 		}
 	}
 	return nil
-}
-
-// ValidateSSHAuthorizedKey checks a single authorized_keys line supplied by a
-// caller outside this package (the Web UI posts one directly, rather than
-// pointing at a file the way --ssh-authorized-key does).
-func ValidateSSHAuthorizedKey(line string) error {
-	return validateSSHKeyLine(line)
 }
