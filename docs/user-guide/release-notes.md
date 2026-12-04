@@ -14,14 +14,14 @@
    [Web UI Quick Start](./get-started/web-ui-quick-start.md).
 
    - **Server**: `serve` takes `--host`, `--port`, `--templates-dir`,
-     `--work-dir` and `--ict-binary`; `--manifest`, `--package-repos` and
+     `--work-dir`, and `--ict-binary`; `--manifest`, `--package-repos`, and
      `--edge-pack` replace the shipped Basic-tab template list, repository
-     catalog and Edge Pack catalog. With `--sudo`, builds run through `sudo`;
+     catalog, and Edge Pack catalog. With `--sudo`, builds run through `sudo`;
      `serve --print-sudoers` prints the rules they need and
      `scripts/install-sudoers.sh` installs them.
    - **Proxy**: `serve` passes its own `HTTP_PROXY`, `HTTPS_PROXY`,
-     `FTP_PROXY` and `NO_PROXY` to each build as `--http-proxy`,
-     `--https-proxy`, `--ftp-proxy` and `--no-proxy`, so an image built behind
+     `FTP_PROXY`, and `NO_PROXY` to each build as `--http-proxy`,
+     `--https-proxy`, `--ftp-proxy`, and `--no-proxy`, so an image built behind
      a proxy gets a matching `systemConfig.proxy` and first-boot provisioning
      can reach the network. These override a template's own proxy and are not
      passed for overlay templates. Proxy credentials are redacted in the logs.
@@ -30,12 +30,13 @@
      `scripts/build-and-serve-webui.sh` removes `NO_PROXY` entries that would
      send public Intel repository traffic around the proxy, logging each one
      it drops, and reads other always-direct hosts from `EXTRA_NO_PROXY`.
-   - **Basic tab**: pick a Use Case, SKU, Platform and Operating System, all
+   - **Basic tab**: pick a Use Case, SKU, Platform, and Operating System, all
      required, to build a curated template (a Kernel choice appears only when
      the template list offers kernel variants). Use cases include
      **Platform Enablement** (the EdgePack SKUs in item 6 and the Nova Lake
      **Upstream BKC** SKU in item 7) and **Fed Aero**, which offers the two
-     generic host-OS blueprints on Ubuntu 24.04 for Panther Lake. Choices
+     generic host-OS blueprints on Ubuntu 24.04 for Intel® Core™ Ultra Series 3
+     (formerly codenamed as Panther Lake). Choices
      without a template yet are shown as *(coming soon)*.
    - **Users and credentials**: **Compose Image** opens a **Users and
      credentials** dialog on both tabs.
@@ -44,7 +45,7 @@
        letting the build fail minutes in.
      - **+ Add user** adds an account with the options a template can set:
        password and/or SSH key, sudo, groups, shell, home directory, startup
-       script and password maximum age. An added account needs a password or
+       script, and password maximum age. An added account needs a password or
        SSH key unless it is confined to a startup script, and a name the
        template already declares is refused, so a login supplied for an
        existing account never changes its privileges.
@@ -54,7 +55,7 @@
      - When **Compose Image** is unavailable, the dialog names what is
        missing.
    - **Advanced tab**: start from the Basic selection and change the image
-     name, packages and disk layout in four steps (Target, Packages, Disk,
+     name, packages, and disk layout in four steps (Target, Packages, Disk,
      Review). The changes are written to a generated `extends` template, so
      the curated template is never changed. The step indicator turns Target
      green once its fields are filled, Packages and Disk once something is
@@ -105,7 +106,7 @@
        signed by a key in that repository's keyring.
      - The optional repository catalog is per target. `intel-oneapi` and
        `mozilla-apt` are offered for every target, and Debian 13 and Ubuntu
-       26.04 Server have Docker CE, Gazebo and ROS 2 Lyrical repositories.
+       26.04 Server have Docker CE, Gazebo, and ROS 2 Lyrical repositories.
    - **Packages step, Edge Packs tab**: browse Intel Edge Pack packages by
      capability rather than by repository.
      - Choose a **Base Runtime**, then domains (**Media**, **Manageability**)
@@ -121,43 +122,44 @@
        prerequisite repositories are not offered for it, is shown locked with
        the reason.
      - Both tabs share one selection. Any Edge Pack package turns on
-       `systemConfig.dkms.enabled` in the generated template, so its DKMS
-       modules are built for the image's kernel (see item 6).
+       `systemConfig.dkms.enabled` in the generated template, so its Dynamic
+       Kernel Module Support (DKMS) modules are built for the image's kernel
+       (see item 6).
      - Ubuntu 24.04 and 26.04 each use their own EdgePack repository. Edge
        Packs are not offered for overlay templates.
      - When the Edge Pack repository is slow, the tab waits at most 3 s and
        lists the packages without versions until its index arrives.
-   - **Disk step**: edit the disk name and size, and add, remove, reorder and
+   - **Disk step**: edit the disk name and size, and add, remove, reorder, and
      resize GPT partitions, either by size (offsets are calculated for you)
      or by offset, including offsets from the end of the disk
      (`end: "-20GiB"`). The output artifacts can be `raw`, `qcow2`, `vhd`,
-     `vhdx`, `vmdk` or `vdi`, with optional `gz`, `xz` or `zstd` compression,
+     `vhdx`, `vmdk`, or `vdi`, with optional `gz`, `xz`, or `zstd` compression,
      for RAW images, and exactly one `tar` + `gz` artifact for WSL2. Values
      are checked against what the builder accepts: overlapping partitions are
      errors and gaps are warnings, and the 1 MiB the builder keeps before
      end-relative partitions is counted. MBR is shown but not yet
      selectable. The **Partitions** and **Output Artifacts** sections are
      collapsed by default, with a one-line summary. For an overlay template,
-     the baseline's partition layout is kept, and only the size, maximum size
+     the baseline's partition layout is kept, and only the size, maximum size,
      and output artifacts can be changed. See
      [ADR: Advanced mode Disk step](../architecture-decision-record/adr-web-ui-disk-step.md).
    - **Review step**: an **Advanced customization** card lists what the build
      changes: the image name, packages added, repositories enabled, the disk
-     layout, users added and users given a login (names only). **Export
+     layout, users added, and users given a login (names only). **Export
      YAML** downloads the generated template.
    - **Compose Image tab**:
      - Follow a build's status and log. The log pane shows the latest 5,000
        lines; copying or downloading the log gives the whole log.
      - Only one build runs at a time. While one is running, the UI says
        **additional concurrent builds are currently restricted**.
-     - **Artifacts** lists the images and the SBOM, in that order, under
-       **Artifact**, **Name** and **Size**. Click a name to download the file;
+     - **Artifacts** lists the images and the software bill of materials
+       (SBOM), in that order, under **Artifact**, **Name**, and **Size**. Click a name to download the file;
        hover over it to see its path on disk.
      - **Compose details** shows the Basic selection, the Advanced
        customization card, and the template the build ran against, for
        download. The download is always the full, merged template.
      - **Retry compose** resubmits exactly what the build used, including
-       logins, added users, packages and disk changes, even after a server
+       logins, added users, packages, and disk changes, even after a server
        restart. A GitHub token for the OEP Installer is not reused.
      - **History** is paged, 10 builds per page, newest first. Each row is
        titled with the SKU and shows the use case, platform, OS and image
@@ -170,7 +172,7 @@
      cancels a running build and waits up to 20 s for it to clean up, so it
      does not leave mounts and loop devices behind on the host.
 
-2. **Run ICT with only Docker installed**
+2. **Run Image Composer Tool (ICT) with only Docker installed**
 
    - A new ICT container image, defined by `build/ict/Dockerfile`, holds
      everything needed to build OS images: the `image-composer-tool` binary
@@ -180,7 +182,7 @@
      `ict` unless you set `ICT_IMAGE_NAME`), and check that it has every
      program ICT may run with `earthly +ict-image-preflight`.
    - Web UI: `docker compose up --build` from a checkout builds the image and
-     serves the UI at <http://127.0.0.1:8080>. Go, Node.js, build programs and
+     serves the UI at <http://127.0.0.1:8080>. Go, Node.js, build programs, and
      sudoers rules are not needed on the host. Build history and OS images
      are kept in Docker named volumes, so they survive `docker compose down`.
      See the [Web UI Quick Start](./get-started/web-ui-quick-start.md).
@@ -199,8 +201,8 @@
 3. **Install ICT from a GitHub release**
 
    - Each `ict-*` release tag publishes the ICT Debian package
-     (`ict_<version>_amd64.deb`), its SPDX SBOM, `install-ict.sh` and
-     `SHA256SUMS` on GitHub Releases, after install, remove and purge tests on
+     (`ict_<version>_amd64.deb`), its SPDX SBOM, `install-ict.sh`, and
+     `SHA256SUMS` on GitHub Releases, after install, remove, and purge tests on
      Ubuntu 24.04 and 26.04 and Debian 12 and 13. A release-candidate tag such
      as `ict-2026.3-rc1` is published as a prerelease, with the package
      version `2026.3~rc1`.
@@ -222,8 +224,8 @@
 
    - `systemConfig.users[].sshAuthorizedKeys` and `sshAuthorizedKeysFiles`
      install SSH public keys with the correct ownership and modes.
-   - `systemConfig.proxy` writes `HTTP_PROXY`, `HTTPS_PROXY`, `FTP_PROXY` and
-     `NO_PROXY` to `/etc/environment`, apt and the systemd default
+   - `systemConfig.proxy` writes `HTTP_PROXY`, `HTTPS_PROXY`, `FTP_PROXY`, and
+     `NO_PROXY` to `/etc/environment`, apt, and the systemd default
      environment.
    - `systemConfig.provisioning.scripts[]` runs your scripts from generated
      systemd units at first boot or every boot, in a configured order. A
@@ -258,11 +260,11 @@
    - ISO builds keep the SPDX SBOM of the installed system and a
      `<image>-<version>.composition.json` file next to the ISO.
    - The `build` flags `--disk-strategy`, `--hostname`, `--http-proxy`,
-     `--https-proxy`, `--ftp-proxy`, `--no-proxy` and
+     `--https-proxy`, `--ftp-proxy`, `--no-proxy`, and
      `--ssh-authorized-key USER=FILE` override the matching template fields.
-     The disk, hostname and proxy overrides are rejected for overlay
+     The disk, hostname, and proxy overrides are rejected for overlay
      templates.
-   - `systemConfig.provisioning`, `cloudInit`, `aptPolicy` and `oepInstaller`
+   - `systemConfig.provisioning`, `cloudInit`, `aptPolicy`, and `oepInstaller`
      are create-mode only: an overlay template that sets any of them fails
      up front, naming each such section.
 
@@ -305,17 +307,18 @@
 6. **Intel EdgePack templates and DKMS module builds**
 
    - Raw image templates for Intel's EdgePack platform-enablement packages
-     (Panther Lake and Wildcat Lake), on Ubuntu 24.04 and 26.04:
+     for Intel® Core™ Ultra Series 3 (Panther Lake) and Intel® Core™ Series 3 (formerly
+     codenamed as Wildcat Lake), on Ubuntu 24.04 and 26.04:
      `ubuntu24-x86_64-edgepack-raw.yml` and
      `ubuntu26-x86_64-edgepack-raw.yml` (desktop), and the headless
      `ubuntu24-x86_64-edgepack-server-raw.yml` and
      `ubuntu26-x86_64-edgepack-server-raw.yml`, which add
      `ubuntu-server-minimal` instead of the desktop packages. They install
      `intel-edge-base-standard`, `intel-edge-media-ffmpeg`,
-     `intel-edge-media-gst` and `intel-edge-manageability` from the signed
+     `intel-edge-media-gst`, and `intel-edge-manageability` from the signed
      EdgePack repository (`noble` or `resolute` suite), plus the packages the
-     platform minimal template needs, such as build, debug, network and
-     storage tools. NPU, IPU and edge-compute-essentials
+     platform minimal template needs, such as build, debug, network, and
+     storage tools. NPU, IPU, and edge-compute-essentials
      enablement comes with `intel-edge-base-standard`. The kernel is pinned
      to `linux-image-7.0.0-34-generic` rather than the rolling HWE
      metapackage. The 26.04 templates use a 12 GiB disk, the 24.04 ones
@@ -325,11 +328,11 @@
      `ubuntu24-x86_64-edgepack-server-unattended-iso.yml`,
      `ubuntu24-x86_64-edgepack-standard-only-unattended-iso.yml` (only
      `intel-edge-base-standard`, without the Media or Manageability
-     packages), `ubuntu26-x86_64-edgepack-unattended-iso.yml` and
+     packages), `ubuntu26-x86_64-edgepack-unattended-iso.yml`, and
      `ubuntu26-x86_64-edgepack-server-unattended-iso.yml`. They pin the kernel
      to `7.0.0-38`, which `edge-gfx-dkms` 7.0 builds against, and install
      `acpica-tools` and `iptables`. Their `admin` user is in the `sudo`,
-     `video`, `render` and `audio` groups, and their `systemConfig.network.backend`
+     `video`, `render`, and `audio` groups, and their `systemConfig.network.backend`
      is `netplan`. The desktop templates install a terminal emulator
      (`gnome-terminal` on 24.04, `ptyxis` on 26.04), and the 26.04 ones do
      not list `dbus-x11`, which kept GDM from starting a desktop. The server
@@ -346,11 +349,12 @@
    - In the Web UI Basic tab, the **Platform Enablement** use case offers
      **EdgePack Minimal Desktop** and **EdgePack Minimal Server** on Ubuntu
      24.04 and 26.04, and **EdgePack Standard Base Only (Demo)** on Ubuntu
-     24.04, all for Panther Lake and Wildcat Lake. They build the unattended
+     24.04, all for Panther Lake and Wildcat Lake. They
+     build the unattended
      ISOs, and the credentials dialog asks for the `admin` user's login.
    - The new `systemConfig.dkms` section builds and verifies the DKMS
      modules that installed packages register, such as EdgePack's
-     `edge-gfx-dkms`, `edge-edac-dkms`, `edge-issei-dkms` and
+     `edge-gfx-dkms`, `edge-edac-dkms`, `edge-issei-dkms`, and
      `edge-mei-dkms`, against the image's target kernel instead of the build
      host's. A module that displaces an in-tree driver is handled. When
      package installation or a module build fails, the available `make.log`
@@ -369,7 +373,7 @@
      click-position bug. It also ships a sample first-boot systemd oneshot
      unit (`first-boot-sample.service`): a script that runs once, on the
      device's first boot only, gated by a marker file, with its message
-     mirrored to the journal, a log file, `dmesg` and the serial console.
+     mirrored to the journal, a log file, `dmesg`, and the serial console.
 
 8. **Overlay builds**
 
@@ -419,11 +423,11 @@
   key. Four shipped templates define such a user:
   `ubuntu24-x86_64-minimal-unattended-iso.yml`,
   `generic-handheld-os-template.yml`,
-  `generic-companion-os-server-template.yml` and
+  `generic-companion-os-server-template.yml`, and
   `ubuntu24-x86_64-generic-handheld-os-desktop-raw.yml`, as do the EdgePack
   unattended-ISO templates. For any of them, set `password`, or build with
   `--ssh-authorized-key USER=FILE`.
-- `systemConfig.users[].shell`, `home` and `passwordMaxAge` are now applied;
+- `systemConfig.users[].shell`, `home`, and `passwordMaxAge` are now applied;
   previously every account got `/bin/bash` and the default home. `home`
   applies only to accounts the build creates: an account already in the
   image, such as `root`, keeps its home. A `password` that is a crypt(3) hash
@@ -443,7 +447,7 @@
   installation disk is wiped. Positive offsets are measured from the start of
   the disk; negative ones, such as `-20GiB`, from the end of the selected
   disk. Only the final partition may use `end: "0"`; overlapping, reversed,
-  zero-start and end-relative offsets beyond the selected disk are rejected.
+  zero-start, and end-relative offsets beyond the selected disk are rejected.
   Overlaps between positive and negative offsets are checked once the disk
   is selected and its size is known, but before it is wiped. Policy-based
   disk selection counts the largest absolute and end-relative offsets plus a
@@ -451,7 +455,7 @@
   installer use the same checks; an explicit disk path bypasses the
   selection policy but not the layout check.
 - A template's `metadata` block (`description`, `use_cases`, `keywords`) is
-  kept in its resolved output, so it reaches `resolve --full`, the Web UI and
+  kept in its resolved output, so it reaches `resolve --full`, the Web UI, and
   `template-dump.yaml`. It is still not inherited: a child without
   `metadata` resolves to none, and a child with its own replaces the
   parent's whole block. Resolved templates list their top-level keys in the
@@ -478,7 +482,7 @@
   file.
 - Immutable Ubuntu and Debian images include apt pins that stop package
   upgrades.
-- Build commands get the host's `http_proxy`, `https_proxy`, `ftp_proxy` and
+- Build commands get the host's `http_proxy`, `https_proxy`, `ftp_proxy`, and
   `no_proxy` in both lowercase and uppercase when the host sets only one
   spelling, so tools such as `wget` in `systemConfig.configurations`, which
   read only the lowercase form, use the proxy. The build log names the proxy
@@ -500,7 +504,7 @@
   EFI loader path (`BOOTAA64.EFI` on aarch64).
 - The ICT container image (item 2) replaces the builder image
   (`build/builder/Dockerfile`), which could not complete a build. The
-  `+builder-image`, `+builder-image-push` and `+builder-image-preflight`
+  `+builder-image`, `+builder-image-push`, and `+builder-image-preflight`
   Earthly targets are removed.
 
 *Overlay*
@@ -517,7 +521,7 @@
 *Templates*
 
 - The shipped unattended ISO templates (the Ubuntu 24.04 and 26.04 EdgePack,
-  EdgePack Server and EdgePack standard-only templates, and
+  EdgePack Server, and EdgePack standard-only templates, and
   `ubuntu24-x86_64-minimal-unattended-iso.yml`) now set
   `disk.selectionPolicy.requireEmpty: false`, so a machine that already has
   an OS can be reinstalled without wiping its disk first. The installer still
@@ -527,7 +531,7 @@
 - Firefox now comes from Mozilla's repository (`packages.mozilla.org`,
   suite `mozilla`) instead of the Mozilla Team PPA in
   `generic-handheld-os-template.yml`,
-  `generic-companion-os-server-template.yml` and
+  `generic-companion-os-server-template.yml`, and
   `ubuntu24-x86_64-generic-handheld-os-desktop-raw.yml`. The PPA's
   `InRelease` is signed with an rsa1024 key, which Ubuntu 26.04's apt
   rejects and which Ubuntu 24.04's apt already marks as below its next
@@ -593,10 +597,10 @@
   requests keep the 30 s limit. A server that accepts a package request and
   never answers now takes up to 15 minutes (3 attempts) to fail; one that
   cannot be reached still fails on the 30 s connection timeout.
-- A package download that a mirror answered with 429, 502, 503 or 504 failed
+- A package download that a mirror answered with 429, 502, 503, or 504 failed
   the build after about 10 s of retries. While the latest failure is one of
   those statuses, a download now gets up to 6 attempts, waiting 15 s,
-  30 s, 1 minute, 2 minutes and 2 minutes between attempts plus one second
+  30 s, 1 minute, 2 minutes, and 2 minutes between attempts plus one second
   per download worker (about 6 minutes in all). A `Retry-After`
   header is honored up to 2 minutes; a server that asks for longer fails the
   download at once. Every other failure keeps the previous 3 attempts.
@@ -644,7 +648,7 @@
 - The live installer aborted on installer environments with a merged
   `/usr`, such as the Ubuntu 26.04 initramfs, with `command chroot full path
   recorded in [/usr/sbin/chroot] not exist`. ICT now also finds `chroot` and
-  other system tools under `/usr/bin`, `/sbin` and `/bin`.
+  other system tools under `/usr/bin`, `/sbin`, and `/bin`.
 - The unattended installer's "Another unattended installer instance is
   already running" message misled anyone watching a console other than the
   one running the install, such as QEMU with `-nographic`. Every console
@@ -661,7 +665,7 @@
   through the existing `Breaks` repair loop (at most four extra resolves).
   Preflight blocks retained dependencies that would be newly unsatisfied,
   including by unavailable or unchanged candidates and blocking pins.
-  Explicit pins are not relaxed, and no blanket upgrades, removals or
+  Explicit pins are not relaxed, and no blanket upgrades, removals, or
   downgrades are authorized. Upgraded versioned `Provides` and `Multi-Arch`
   metadata are preserved, and `Architecture: all` is treated as the native
   architecture, so an `all` replacement cannot hide newly broken
