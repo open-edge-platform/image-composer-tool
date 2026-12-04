@@ -206,8 +206,9 @@ const advanced: GuideTopic = {
           </li>
           <li>
             Or browse: the <Ui>Edge Packs</Ui> tab lists ready-made Intel software bundles, and the{' '}
-            <Ui>Repositories</Ui> tab shows the packages of the repository you pick from{' '}
-            <Ui>Choose repository</Ui>. Repositories the template already uses are listed first.
+            <Ui>Repositories</Ui> tab shows the packages of the repository you pick from the{' '}
+            <Ui>Repository</Ui> list. It lists the <Ui>Always on</Ui> repositories first, then the{' '}
+            <Ui>Optional</Ui> ones, with a tick beside each optional repository in use.
           </li>
           <li>
             Tick a package, or pick a version, to add it. A repository you add a package from is

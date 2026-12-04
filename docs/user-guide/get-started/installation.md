@@ -13,7 +13,6 @@ prerequisites.
   - [Install via Debian Package](#install-via-debian-package)
     - [Build the Debian Package](#build-the-debian-package)
     - [Install the Package](#install-the-package)
-    - [Install from a GitHub Release with One Script](#install-from-a-github-release-with-one-script)
     - [Verify Installation](#verify-installation)
     - [Package Contents](#package-contents)
     - [Package Dependencies](#package-dependencies)

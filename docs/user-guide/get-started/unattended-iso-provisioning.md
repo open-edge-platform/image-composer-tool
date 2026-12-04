@@ -9,8 +9,9 @@ makes the installed disk the first boot device, and reboots.
 The worked examples are the Intel EdgePack unattended ISO templates. Each one
 installs the package set of the matching EdgePack raw template plus
 `acpica-tools`, in a desktop and a headless server variant for Ubuntu 24.04 and
-Ubuntu 26.04. They pin kernel 7.0.0-38, which `edge-gfx-dkms` 7.0 builds
-against; the raw templates still pin 7.0.0-34.
+Ubuntu 26.04. Like the raw templates, they pin kernel 7.0.0-42, and their
+installer environment is built from `image-templates/initrd/` templates with
+the same kernel.
 
 | Variant | Ubuntu 24.04 | Ubuntu 26.04 |
 |---------|--------------|--------------|
@@ -215,6 +216,10 @@ notice tells an administrator to run
 problem. The output pins a kernel, which the template must install. Fields,
 GitHub tokens for private repositories, and recovery are described in
 [`systemConfig.oepInstaller`](../architecture/image-composer-tool-templates.md#systemconfigoepinstaller).
+The Fed Aero OEP Installer blueprint templates, such as
+`ubuntu24-x86_64-fedaero-handheld-blueprint-docker-unattended-iso.yml`, extend
+these EdgePack templates this way with a public package list, so they need no
+GitHub token.
 
 ### Boot entry
 

@@ -58,9 +58,7 @@ earthly +build
 ```
 
 See the [Installation Guide](./docs/user-guide/get-started/installation.md) for Debian
-package installation, prerequisite setup, and other options. To install a
-released package together with the host tools a build uses, download
-`install-ict.sh` from the GitHub release and run `bash install-ict.sh --tag <tag>`.
+package installation, prerequisite setup, and other options.
 
 ### 2. Install Prerequisites
 

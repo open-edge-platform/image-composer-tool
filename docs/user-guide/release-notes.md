@@ -33,8 +33,9 @@
    - **Basic tab**: pick a Use Case, SKU, Platform, and Operating System, all
      required, to build a curated template (a Kernel choice appears only when
      the template list offers kernel variants). Use cases include
-     **Platform Enablement** (the EdgePack SKUs in item 6 and the Nova Lake
-     **Upstream BKC** SKU in item 7) and **Fed Aero**, which offers the two
+     **Platform Enablement Upstream BKC** (the EdgePack SKUs in item 6),
+     **Platform Enablement - BKC** (the Nova Lake **BKC** SKU in item 7), and
+     **Fed Aero**, which offers the two
      generic host-OS blueprints on Ubuntu 24.04 for Intel® Core™ Ultra Series 3
      (formerly codenamed as Panther Lake). Choices
      without a template yet are shown as *(coming soon)*.
@@ -67,39 +68,36 @@
        each repository answers, and the list says when some repositories
        could not be reached. Package indexes are cached, and every
        repository's index starts downloading when the step opens.
-     - Browse one repository at a time, picked from the **Choose repository**
-       dropdown, which groups repositories under *Currently in template* and
-       *Available (not in template)*. Every repository the template installs
-       from through its `extends` chain is listed and in use, including ones
-       the catalog does not carry, such as a vendor snapshot, labelled by host
-       and path. An optional repository comes into use when you add a package
-       from it and is released when its last package is removed; ✓ marks and
-       an *N of M repositories in use* count show which are in use.
-     - Each package is listed once, with every version it is available at as
-       a chip, newest first by the target's version rules. Choosing a chip
-       pins that version; choosing the pinned chip again unpins it. A selected
-       or template package is tagged **Pinned** or **Unpinned**, followed in
-       bold by the version a build would install: for **Unpinned**, the one
-       the build picks, from the highest-priority repository first and then
-       the newest, with *via* naming the repository when it is not the one
-       being browsed. A template package whose version you change is tagged
-       **Modified**.
+     - Browse one repository at a time, picked from the **Repository**
+       dropdown, which groups repositories under *Always on* and *Optional*.
+       The base repository, and any repository the matched template draws an
+       Edge Pack package from, are always on. An optional repository comes
+       into use when you add a package from it and is released when its last
+       package is removed; ✓ marks and an *N of M repositories in use* count
+       show which are in use. Only repositories in use are read at build time.
+     - Each package is listed once, with a **Latest** chip and a chip for
+       every version it is available at, newest first by the target's version
+       rules. **Latest** adds the package unpinned, and the row shows the
+       version it currently resolves to across the repositories in use; a
+       version chip pins that version. A package the matched template already
+       installs is marked **Already in template**, with its version, and a chip
+       picked for it overrides the template's entry.
      - **Show only selected (N selected)** lists what is picked from the
-       browsed repository, including the template's own packages that it
-       publishes, with all their versions. **Select all on this page** adds
-       every package shown.
-     - **Update to latest version** pins every package added from the browsed
-       repository, and the template's own packages that it publishes, to the
-       newest version it offers. A template pin whose version that repository
-       does not publish, such as a vendor build, is left as it is, and a note
-       names the repository it comes from. Nothing changes if the repository
-       cannot be read. If pinning the template's packages would take the
-       selection past the 256 packages a build accepts, only the template's
-       packages are skipped: the packages you added are still updated, and a
-       note says so.
-     - The **Selected** panel lists the packages added or changed in this
-       tab under **You are adding**, grouped by the repository each resolves
-       from.
+       browsed repository, plus what the matched template installs from it.
+       **Select all on this page** adds every package shown, and **Show
+       frequently used** narrows a repository with a curated list to its
+       common packages.
+     - **Update to latest version** pins every package you are adding, from
+       any repository and whether on **Latest** or an older version, to the
+       newest version the repositories in use offer, so the template records
+       that exact version. Packages already in the template are not changed.
+       Nothing changes if a repository cannot be read, and the step says
+       which one to retry for.
+     - The **Selected** panel has two sections: **You are adding**, for the
+       packages added or changed in this tab, and **Already in template**,
+       for the matched template's own packages, each grouped by the
+       repository it resolves from. **Resolve** fetches the version an
+       unpinned template package currently resolves to.
      - Each catalog repository carries the signing key the shipped templates
        use for it, so an Advanced build verifies it as a hand-written template
        would. Package search accepts a repository's `Release` only when it is
@@ -201,18 +199,10 @@
 3. **Install ICT from a GitHub release**
 
    - Each `ict-*` release tag publishes the ICT Debian package
-     (`ict_<version>_amd64.deb`), its SPDX SBOM, `install-ict.sh`, and
-     `SHA256SUMS` on GitHub Releases, after install, remove, and purge tests on
-     Ubuntu 24.04 and 26.04 and Debian 12 and 13. A release-candidate tag such
-     as `ict-2026.3-rc1` is published as a prerelease, with the package
-     version `2026.3~rc1`.
-   - `scripts/install-ict.sh` installs the package and the host tools a build
-     uses on Ubuntu and Debian. `--tag TAG` downloads the package and
-     `SHA256SUMS` from that tag's release and verifies the checksum before
-     installing; `--deb FILE` installs a package you already have. `--tag`
-     also accepts a package named `image-composer-tool_<version>_amd64.deb`,
-     and `ICT_GITHUB_REPOSITORY=OWNER/REPO` downloads from another
-     repository's release, such as a fork.
+     (`ict_<version>_amd64.deb`), its SPDX SBOM, and `SHA256SUMS` on GitHub
+     Releases, after install, remove, and purge tests on Ubuntu 24.04 and
+     Debian 12. A release-candidate tag such as `ict-2026.3-rc1` is published
+     as a prerelease, with the package version `2026.3~rc1`.
    - `scripts/build-deb.sh --version V` builds the same package locally.
 
 4. **Unattended ISO provisioning**
@@ -314,24 +304,30 @@
      `ubuntu24-x86_64-edgepack-server-raw.yml` and
      `ubuntu26-x86_64-edgepack-server-raw.yml`, which add
      `ubuntu-server-minimal` instead of the desktop packages. They install
-     `intel-edge-base-standard`, `intel-edge-media-ffmpeg`,
-     `intel-edge-media-gst`, and `intel-edge-manageability` from the signed
-     EdgePack repository (`noble` or `resolute` suite), plus the packages the
-     platform minimal template needs, such as build, debug, network, and
-     storage tools. NPU, IPU, and edge-compute-essentials
-     enablement comes with `intel-edge-base-standard`. The kernel is pinned
-     to `linux-image-7.0.0-34-generic` rather than the rolling HWE
-     metapackage. The 26.04 templates use a 12 GiB disk, the 24.04 ones
-     6 GiB.
+     the Intel EdgePack 2026.3 packages `intel-edge-base-standard`,
+     `intel-edge-media-ffmpeg`, `intel-edge-media-gst`,
+     `intel-edge-manageability`, `intel-edge-tsn`, and `intel-edge-ipu` from
+     the public EdgePack repository (`https://apt.repos.intel.com/edgepack`,
+     `noble` or `resolute` suite, `stable` component, pinned at priority 1001
+     and signed with the Intel Software Development Products key), with a
+     snapshot of the Intel graphics PPA, plus the packages the platform
+     minimal template needs, such as build, debug, network, and storage tools,
+     `libc6-dev`, `thermald`, and `upower`. The kernel is pinned to
+     `linux-image-7.0.0-42-generic` rather than the rolling hardware
+     enablement (HWE) metapackage. The 26.04 templates use a 12 GiB disk, the
+     24.04 ones 6 GiB.
    - Unattended-ISO templates for the same package sets:
      `ubuntu24-x86_64-edgepack-unattended-iso.yml`,
      `ubuntu24-x86_64-edgepack-server-unattended-iso.yml`,
      `ubuntu24-x86_64-edgepack-standard-only-unattended-iso.yml` (only
      `intel-edge-base-standard`, without the Media or Manageability
      packages), `ubuntu26-x86_64-edgepack-unattended-iso.yml`, and
-     `ubuntu26-x86_64-edgepack-server-unattended-iso.yml`. They pin the kernel
-     to `7.0.0-38`, which `edge-gfx-dkms` 7.0 builds against, and install
-     `acpica-tools` and `iptables`. Their `admin` user is in the `sudo`,
+     `ubuntu26-x86_64-edgepack-server-unattended-iso.yml`. The desktop and
+     server ISO templates pin the kernel to `7.0.0-42`, build their installer
+     environment from new `image-templates/initrd/` templates with the same
+     kernel, and use NetworkManager as the netplan renderer; the
+     standard-only template keeps `7.0.0-38`. They install `acpica-tools`
+     and `iptables`. Their `admin` user is in the `sudo`,
      `video`, `render`, and `audio` groups, and their `systemConfig.network.backend`
      is `netplan`. The desktop templates install a terminal emulator
      (`gnome-terminal` on 24.04, `ptyxis` on 26.04), and the 26.04 ones do
@@ -346,7 +342,7 @@
      repository (`packages.mozilla.org`), pinned at priority 1001 for the
      `firefox` package only; Ubuntu's own `firefox` package installs nothing
      in an image build.
-   - In the Web UI Basic tab, the **Platform Enablement** use case offers
+   - In the Web UI Basic tab, the **Platform Enablement Upstream BKC** use case offers
      **EdgePack Minimal Desktop** and **EdgePack Minimal Server** on Ubuntu
      24.04 and 26.04, and **EdgePack Standard Base Only (Demo)** on Ubuntu
      24.04, all for Panther Lake and Wildcat Lake. They
@@ -366,8 +362,21 @@
      `image-templates/ubuntu26/ubuntu26-x86_64-nvl-bkc-overlay-raw.yml` is an
      overlay template that layers onto an installed Ubuntu 26.04 RAW image and
      adds a single package; the full BKC template replaces it under the same
-     name where it is deployed. It backs the Web UI's **Upstream BKC** SKU
-     under **Platform Enablement**, on **NVL (Nova Lake)** with Ubuntu 26.04.
+     name where it is deployed. It backs the Web UI's **BKC** SKU under the
+     **Platform Enablement - BKC** use case, on **NVL (Nova Lake)** with
+     Ubuntu 26.04.
+   - Fed Aero OEP Installer blueprint templates compose the OEP Installer's
+     Handheld, Uncrewed Aerial Vehicle, and Mission Sensing Service
+     blueprints, each with Docker and with K3s, into the EdgePack unattended
+     ISO images on Ubuntu 24.04 and 26.04
+     (`*-fedaero-*-blueprint-{docker,k3s}-unattended-iso.yml`, 12 templates).
+     Each extends the matching EdgePack ISO template (desktop for Handheld,
+     server for the others) and takes its package list from the OEP
+     Installer's public `edge-ai-libraries` repository, pinned to a commit and
+     checked with `sbomSha256`, so no GitHub token is needed. A first-boot
+     script trusts Intel's root certificates when the build's proxy is under
+     `intel.com`. They are built from the command line; the Web UI does not
+     offer them.
    - `debian13-x86_64-bb-dracut-raw.yml` now boots a GNOME-on-Xorg desktop
      with a GDM login, with a dconf setting that works around a Mutter
      click-position bug. It also ships a sample first-boot systemd oneshot
@@ -393,14 +402,8 @@
      site-specific settings in a local or internal template. Build downloads
      still use the host's proxy environment.
 
-9. **New build options and template fields**
+9. **New template field**
 
-   - `build --replace-additional-file FINAL=FILE` replaces the host file of
-     the `systemConfig.additionalFiles` entry installed at `FINAL` for one
-     build, so an input that changes per build, such as a vendor tarball,
-     can be supplied on the command line without editing the template. It
-     does not add files: it fails if no entry has that `final` path or if
-     `FILE` is not an existing regular file. It can be repeated.
    - `systemConfig.bootloader.timeoutSec` sets how long GRUB shows its menu
      before booting the default entry (`GRUB_TIMEOUT`), so a template no
      longer needs an `/etc/default/grub.d` drop-in for it. It applies to
@@ -436,13 +439,6 @@
   keys; if it also has sudo access (`sudo: true` or a `sudo` or `wheel`
   group), it gets passwordless sudo, since a locked password cannot answer
   the sudo prompt. `systemConfig.hostname` must be an RFC 1123 host name.
-- When a template that `extends` another, or a user template merged with the
-  OS defaults, lists a package the other already lists, only one entry now
-  survives the merge. An entry that pins a version (`curl_8.5.0-2`) replaces
-  the inherited entry for that package, pinned or not; a bare entry (`curl`)
-  leaves the inherited one in place. Before, both entries survived, and the
-  build installed one of them or failed at the package-install step. No
-  shipped template is affected.
 - Disk partition offsets are validated before a build starts or an
   installation disk is wiped. Positive offsets are measured from the start of
   the disk; negative ones, such as `-20GiB`, from the end of the selected

@@ -1204,16 +1204,6 @@ systemConfig:
 > sudoers file, and the provisioning unit files and stamp directory.
 > `/etc/environment` is exempt because the proxy settings are merged into it.
 
-To use a different host file for one build, for example a vendor tarball that
-changes per build, pass `build --replace-additional-file FINAL=FILE`: it
-replaces the `local` file of the entry whose `final` is `FINAL`. It does not add
-entries, so the build fails when no entry has that `final` path or `FILE` is not
-an existing regular file. A replacement that ICT would later overwrite with a
-file it generates (an apt sources, preferences, or key file from
-`packageRepositories`) fails the build, and a replacement for the cloud-init
-`user-data` seed must start with a cloud-init header. See the
-[CLI reference](./image-composer-tool-cli-specification.md).
-
 > **Overlay mode:** `additionalFiles` are honored in overlay builds, and each
 > entry's copy timing is controlled by its `stage` marker:
 >
@@ -1553,7 +1543,11 @@ inspects TLS traffic, the build host must trust the proxy's root certificate
 `update-ca-certificates`), or the download fails with a certificate error.
 
 A child template's `oepInstaller` section replaces an inherited one as a
-whole. The section is rejected in overlay mode.
+whole. The section is rejected in overlay mode. The Fed Aero OEP Installer
+blueprint templates (`image-templates/ubuntu24/` and `ubuntu26/`
+`*-fedaero-*-blueprint-*-unattended-iso.yml`) are complete examples: each
+`extends` an EdgePack unattended ISO template and imports a public package
+list pinned to a commit.
 
 ```yaml
 systemConfig:
@@ -1571,7 +1565,7 @@ systemConfig:
 ```
 
 The output file pins the kernel of the host it was generated on (for example
-`linux-headers-7.0.0-38-generic`), so the template must install that exact
+`linux-headers-7.0.0-42-generic`), so the template must install that exact
 kernel.
 
 **Following a branch.** While the OEP Installer is in development, a template

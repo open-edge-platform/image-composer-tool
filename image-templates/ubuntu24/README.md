@@ -1,6 +1,6 @@
 # Ubuntu 24.04 templates
 
-`target.dist: ubuntu24` — 34 templates.
+`target.dist: ubuntu24` — 40 templates.
 
 | Template | Arch | Type | Purpose | CI |
 |---|---|---|---|---|
@@ -10,6 +10,12 @@
 | [`ubuntu24-x86_64-edgepack-unattended-iso.yml`](./ubuntu24-x86_64-edgepack-unattended-iso.yml) <br>*EdgePack* | x86_64 | iso | unattended installer for an Intel EdgePack (PTL/WCL) desktop with users, SSH keys, cloud-init, provisioning | — |
 | [`ubuntu24-x86_64-edgepack-server-unattended-iso.yml`](./ubuntu24-x86_64-edgepack-server-unattended-iso.yml) <br>*EdgePack* | x86_64 | iso | unattended installer for a minimal Intel EdgePack (PTL/WCL) server | — |
 | [`ubuntu24-x86_64-edgepack-standard-only-unattended-iso.yml`](./ubuntu24-x86_64-edgepack-standard-only-unattended-iso.yml) <br>*EdgePack* | x86_64 | iso | demo: Intel EdgePack (PTL/WCL) Standard base runtime only, no domain add-ons | — |
+| [`ubuntu24-x86_64-fedaero-handheld-blueprint-docker-unattended-iso.yml`](./ubuntu24-x86_64-fedaero-handheld-blueprint-docker-unattended-iso.yml) <br>*Fed Aero OEP Installer blueprint* | x86_64 | iso | Handheld blueprint with Docker | — |
+| [`ubuntu24-x86_64-fedaero-handheld-blueprint-k3s-unattended-iso.yml`](./ubuntu24-x86_64-fedaero-handheld-blueprint-k3s-unattended-iso.yml) <br>*Fed Aero OEP Installer blueprint* | x86_64 | iso | Handheld blueprint with K3s | — |
+| [`ubuntu24-x86_64-fedaero-uncrewed-aerial-vehicle-blueprint-docker-unattended-iso.yml`](./ubuntu24-x86_64-fedaero-uncrewed-aerial-vehicle-blueprint-docker-unattended-iso.yml) <br>*Fed Aero OEP Installer blueprint* | x86_64 | iso | Uncrewed Aerial Vehicle blueprint with Docker | — |
+| [`ubuntu24-x86_64-fedaero-uncrewed-aerial-vehicle-blueprint-k3s-unattended-iso.yml`](./ubuntu24-x86_64-fedaero-uncrewed-aerial-vehicle-blueprint-k3s-unattended-iso.yml) <br>*Fed Aero OEP Installer blueprint* | x86_64 | iso | Uncrewed Aerial Vehicle blueprint with K3s | — |
+| [`ubuntu24-x86_64-fedaero-mission-sensing-service-blueprint-docker-unattended-iso.yml`](./ubuntu24-x86_64-fedaero-mission-sensing-service-blueprint-docker-unattended-iso.yml) <br>*Fed Aero OEP Installer blueprint* | x86_64 | iso | Mission Sensing Service blueprint with Docker | — |
+| [`ubuntu24-x86_64-fedaero-mission-sensing-service-blueprint-k3s-unattended-iso.yml`](./ubuntu24-x86_64-fedaero-mission-sensing-service-blueprint-k3s-unattended-iso.yml) <br>*Fed Aero OEP Installer blueprint* | x86_64 | iso | Mission Sensing Service blueprint with K3s | — |
 | [`ubuntu24-aarch64-edge-raw.yml`](./ubuntu24-aarch64-edge-raw.yml) | aarch64 | raw | edge | — |
 | [`ubuntu24-aarch64-minimal-raw.yml`](./ubuntu24-aarch64-minimal-raw.yml) | aarch64 | raw | minimal | yes |
 | [`ubuntu24-aarch64-minimal-uki.yml`](./ubuntu24-aarch64-minimal-uki.yml) | aarch64 | raw | unified kernel image | — |
@@ -84,23 +90,30 @@ Both are reachable from the web UI's Basic tab under Fed Aero — see the
 ## EdgePack templates
 
 The five `ubuntu24-x86_64-edgepack*` templates enable Intel Panther Lake (PTL)
-and Wildcat Lake (WCL) platforms with the Intel EdgePack packages. Each one adds
-the signed EdgePack repository (`https://apt.repos.intel.com/edgepack`) through
-`packageRepositories`, installs the EdgePack metapackages from it, and builds
-the EdgePack DKMS modules for the pinned kernel through `systemConfig.dkms`.
-The same templates serve both platforms.
+and Wildcat Lake (WCL) platforms with the Intel EdgePack 2026.3 packages. Each
+one adds the public, signed EdgePack repository
+(`https://apt.repos.intel.com/edgepack`, `stable` component, pinned at priority
+1001) and a snapshot of the Intel graphics PPA through `packageRepositories`,
+installs the EdgePack metapackages, and builds the EdgePack DKMS modules for the
+pinned kernel through `systemConfig.dkms`. The same templates serve both
+platforms.
 
 | Template | Image | Base | EdgePack packages | Kernel pin |
 |---|---|---|---|---|
-| `ubuntu24-x86_64-edgepack-raw.yml` | raw | desktop (`ubuntu-desktop-minimal`) | Standard base, Media, Manageability | `7.0.0-34-generic` |
-| `ubuntu24-x86_64-edgepack-server-raw.yml` | raw | headless server (`ubuntu-server-minimal`) | Standard base, Media, Manageability | `7.0.0-34-generic` |
-| `ubuntu24-x86_64-edgepack-unattended-iso.yml` | unattended ISO | desktop | Standard base, Media, Manageability | `7.0.0-38-generic` |
-| `ubuntu24-x86_64-edgepack-server-unattended-iso.yml` | unattended ISO | headless server | Standard base, Media, Manageability | `7.0.0-38-generic` |
+| `ubuntu24-x86_64-edgepack-raw.yml` | raw | desktop (`ubuntu-desktop-minimal`) | Standard base, Media, Manageability, TSN, IPU | `7.0.0-42-generic` |
+| `ubuntu24-x86_64-edgepack-server-raw.yml` | raw | headless server (`ubuntu-server-minimal`) | Standard base, Media, Manageability, TSN, IPU | `7.0.0-42-generic` |
+| `ubuntu24-x86_64-edgepack-unattended-iso.yml` | unattended ISO | desktop | Standard base, Media, Manageability, TSN, IPU | `7.0.0-42-generic` |
+| `ubuntu24-x86_64-edgepack-server-unattended-iso.yml` | unattended ISO | headless server | Standard base, Media, Manageability, TSN, IPU | `7.0.0-42-generic` |
 | `ubuntu24-x86_64-edgepack-standard-only-unattended-iso.yml` | unattended ISO | desktop | Standard base only (demo) | `7.0.0-38-generic` |
 
 The desktop templates install Firefox as a `.deb` from Mozilla's repository
 (`https://packages.mozilla.org/apt`), because Ubuntu's own `firefox` package
 only installs the snap.
+
+The desktop and server unattended ISO templates use NetworkManager as the
+netplan renderer, and build their installer from
+`../initrd/ubuntu24-x86_64-unattended-kernel-42.yml`, so the installer runs the
+same kernel as the installed system.
 
 The unattended ISO templates install the system hands-free and provision it with
 cloud-init and a first-boot script (see the
@@ -114,12 +127,29 @@ is a sample first-boot script; replace it with the provisioning your deployment
 needs.
 
 The unattended ISO templates are reachable from the web UI's Basic tab under
-Platform Enablement as the **EdgePack Minimal Desktop**, **EdgePack Minimal
+**Platform Enablement Upstream BKC** as the **EdgePack Minimal Desktop**, **EdgePack Minimal
 Server** and **EdgePack Standard Base Only (Demo)** SKUs.
+
+## Fed Aero OEP Installer blueprints
+
+The six `ubuntu24-x86_64-fedaero-*-blueprint-*-unattended-iso.yml` templates
+compose an OEP Installer blueprint into an EdgePack unattended ISO: Handheld,
+Uncrewed Aerial Vehicle, and Mission Sensing Service, each with Docker or with
+K3s. The Handheld templates extend `ubuntu24-x86_64-edgepack-unattended-iso.yml`
+(desktop); the others extend `ubuntu24-x86_64-edgepack-server-unattended-iso.yml`.
+Each one sets `systemConfig.oepInstaller` to a package list published in the
+public [`edge-ai-libraries`](https://github.com/open-edge-platform/edge-ai-libraries)
+repository, pinned to a commit and checked with `sbomSha256`, so no GitHub
+token is needed. ICT installs the list's packages at build time, and
+`openedge-cli install` finishes the blueprint as `admin` on first boot. A
+first-boot script, `additionalfiles/base-platform/05-intel-root-ca.sh`, trusts
+Intel's root certificates when the build's proxy is under `intel.com`. They
+inherit the `admin` login requirement described above. Build them from the
+command line; they have no entry in the web UI's Basic tab.
 
 ## CI coverage
 
-6 of 34 templates here are built on every pull request (via `scripts/build_*.sh`). The others are schema-validated only, so build them locally before opening a PR.
+6 of 40 templates here are built on every pull request (via `scripts/build_*.sh`). The others are schema-validated only, so build them locally before opening a PR.
 
 The `build-edgepack.yml` workflow also builds `ubuntu24-x86_64-edgepack-raw.yml`
 and `ubuntu24-x86_64-edgepack-server-raw.yml` when a pull request changes an
