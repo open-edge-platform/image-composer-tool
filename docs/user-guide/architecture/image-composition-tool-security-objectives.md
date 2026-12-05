@@ -34,32 +34,22 @@ The ICT tool allows you to customize the partition layout,
 including optionally encrypting root partitions, customizing partition sizes,
 and adding partitions for security.
 
-## 5. Web UI Package Search Verification
+## 5. Running ICT in a Container
 
-The web UI's package picker (`GET /packages/search`) verifies a repository's
-`Release` metadata against a local GPG keyring when the repository catalog
-supplies one that exists on disk. Every other repository family is searched
-unverified because it has no genuine local trust anchor available today —
-its signing key is fetched from a remote URL, is an rpm repository signed with
-a same-origin key rather than a separately trusted keyring, or has no key
-configured at all.
-
-## 6. Running ICT in a Container
-
-`docker compose up` runs the web UI in a container that is privileged and has
+The ICT container image runs builds in a container that is privileged and has
 the host's `/dev` mounted, because building an OS image creates loop devices,
 mounts filesystems, and chroots into them. The container is therefore
-root-equivalent on the host, and the web UI has no authentication of its own.
-The compose file publishes the port on `127.0.0.1` only, so only users of the
-host itself can reach it. The container image does not store the proxy
-settings of the host that built it; the proxy comes from the environment each
-time the container starts.
+root-equivalent on the host: run it only where whoever starts it may already
+act as root. The container image does not store the proxy settings of the host
+that built it; the proxy comes from the environment each time the container
+starts.
 
-`scripts/build-in-container.sh` runs command-line builds in the same
-privileged container. It mounts the template's directory read-only and copies
-only the build's outputs back to the host, owned by the invoking user.
+`scripts/build-in-container.sh` runs command-line builds in it. It mounts the
+template's directory read-only and copies only the build's outputs back to the
+host, owned by the invoking user. CI jobs and build farms run the image's
+`scripts/container-build.sh` the same way.
 
-## 7. Deployed-System Provisioning
+## 6. Deployed-System Provisioning
 
 The provisioning settings applied during installation
 (`systemConfig.users[].sshAuthorizedKeys`, `proxy`, `provisioning`,
@@ -112,25 +102,16 @@ image or corrupt generated configuration:
   build time from `ICT_OEP_INSTALLER_TOKEN`, or from a file that
   `build --oep-installer-token-file`, `ICT_OEP_INSTALLER_TOKEN_FILE` or the
   global configuration's `oep_installer.token_file` names. The file form keeps the token off command
-  lines (the Web UI's `serve --sudo` passes only a path) and out of
+  lines and out of
   `docker inspect`; ICT warns when other users can read the file. The token is
   sent only to GitHub hosts, is never logged, and is not written to the image
   or to the template carried on the ISO.
-* A token entered in the Web UI for one build travels in the build request,
-  beside the selection rather than in it, so it is not stored with the build
-  for **Retry**. The server keeps it in memory, writes it to a mode `0600` file
-  under the work directory's `.oep-installer-tokens/<server PID>/` for that
-  build's `--oep-installer-token-file`, and deletes the file when the build
-  process exits. At start, a server deletes the files of servers that are no
-  longer running (left by one that stopped mid-build), but not those of another
-  server still running on the same work directory. The token is not in the build's command line, log, history record, or
-  archived template, and the browser sends it once and does not keep it.
 * The template carried on the ISO references provisioning inputs through
   their on-ISO copies; build-host paths of scripts, cloud-init files, and SSH
   key files are not included.
 * No command was added to the shell allowlist for these features.
 
-## 8. Overlay Package Downgrade Policy
+## 7. Overlay Package Downgrade Policy
 
 Overlay package downgrades are denied by default. A template may explicitly set
 `overlayPolicy.allowDowngrade: true` only with
