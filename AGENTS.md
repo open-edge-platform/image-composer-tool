@@ -44,20 +44,9 @@ Prefer **Earthly** (used by CI). Fall back to plain Go if Earthly is unavailable
 | Test (fast) | `earthly +test-quick` | `go test ./...` |
 | Test (coverage) | `earthly +test` | `go test -coverprofile=coverage.out ./...` |
 | Lint | `earthly +lint` | `golangci-lint run` |
-| ICT container image (CLI, web UI, build toolchain) | `earthly +ict-image` | `docker build -f build/ict/Dockerfile --target ict -t ict .` |
+| ICT container image (CLI and build toolchain) | `earthly +ict-image` | `docker build -f build/ict/Dockerfile --target ict -t ict .` |
 
 Coverage threshold lives in `.coverage-threshold` and auto-ratchets.
-
----
-
-## UI development (web/)
-
-React 19 + TypeScript + Vite + Tailwind frontend in `web/`, embedded into the Go binary via `//go:embed` and served by the `serve` subcommand.
-
-- **Dev loop:** `go run ./cmd/image-composer-tool serve --sudo` (backend) + `cd web && npm run dev` (frontend, hot-reload at `localhost:5173`, proxies `/api/v1` to `:8080`).
-- **Type check:** `cd web && npx tsc --noEmit`.
-- **Verify in a browser** before declaring a UI change done — passing type checks/tests doesn't confirm the feature works. Check the golden path and obvious edge cases.
-- **Full rebuild to test the real binary:** `(cd web && npm ci && npm run build)` → `rm -rf internal/webui/dist && cp -r web/dist internal/webui/dist` → `go build -o ./build/image-composer-tool ./cmd/image-composer-tool/` (see `web/README.md`). Hard-refresh (Ctrl/Cmd+Shift+R) after restarting `serve` to bypass the cached bundle.
 
 ---
 
@@ -78,7 +67,6 @@ For path-scoped detail, see `.github/instructions/`:
 - [`go-tests.instructions.md`](.github/instructions/go-tests.instructions.md) — Go test conventions
 - [`provider.instructions.md`](.github/instructions/provider.instructions.md) — OS provider conventions
 - [`image-templates.instructions.md`](.github/instructions/image-templates.instructions.md) — YAML image template conventions
-- [`web.instructions.md`](.github/instructions/web.instructions.md) — web UI (`web/`) conventions
 
 Deterministic lifecycle hooks (enforcement, not just guidance) live in `.github/hooks/` (the scripts require `jq`):
 
