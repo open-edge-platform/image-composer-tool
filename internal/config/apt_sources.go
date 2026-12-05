@@ -815,10 +815,9 @@ func validateGPGKeyData(keyData []byte) error {
 	}
 
 	// Routed through the shell package's executor (allowlisted commands,
-	// cancellation, process-group handling) rather than a raw exec.Command,
-	// same as HashPasswordForHost's use of ExecCmdSilentWithInput for stdin-fed
-	// commands whose output (an error can echo back the input) must not be
-	// logged unconditionally.
+	// cancellation, process-group handling) rather than a raw exec.Command, and
+	// through ExecCmdSilentWithInput because the output of a stdin-fed command
+	// (an error can echo back the input) must not be logged unconditionally.
 	out, err := shell.ExecCmdSilentWithInput(string(keyData), "gpg --with-colons --show-keys", false, shell.HostPath, nil)
 	if err != nil {
 		return fmt.Errorf("not a valid OpenPGP key: %w", err)

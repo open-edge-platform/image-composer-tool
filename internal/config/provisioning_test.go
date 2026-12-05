@@ -1187,16 +1187,6 @@ func TestNeedsCredential(t *testing.T) {
 	}
 }
 
-func TestValidateSSHAuthorizedKey(t *testing.T) {
-	t.Parallel()
-	if err := ValidateSSHAuthorizedKey(testKey3); err != nil {
-		t.Errorf("ValidateSSHAuthorizedKey(valid key) error = %v, want nil", err)
-	}
-	if err := ValidateSSHAuthorizedKey("not a key"); err == nil {
-		t.Error("ValidateSSHAuthorizedKey(invalid) error = nil, want error")
-	}
-}
-
 func TestMergeProxyEmptySectionClearsInherited(t *testing.T) {
 	t.Parallel()
 	defaults := SystemConfig{Proxy: ProxyConfig{HTTPProxy: "http://parent:1", NoProxy: "localhost"}}

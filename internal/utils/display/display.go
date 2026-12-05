@@ -32,8 +32,7 @@ func PrintImageDirectorySummary(
 
 	// Collect the build outputs (images and SBOMs), skipping the working files a
 	// chroot leaves behind — bash.bashrc, debconf.conf, debian_version and the
-	// like are not artifacts, and listing them here also fed them to the web UI,
-	// which parses this block.
+	// like are not artifacts.
 	var imageFiles []string
 	for _, file := range files {
 		name := file.Name()
