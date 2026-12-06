@@ -6,6 +6,21 @@
 
 ---
 
+## Code review
+
+When performing a code review, first use the GitHub MCP server to read the
+existing review threads on this pull request, including the author's replies.
+Do not repeat a finding the author has fixed or declined with a reason,
+unless the code at that location has changed since the reply.
+
+Do not flag these; they are deliberate or already verified:
+
+- `go.mod` targets Go 1.26: each loop iteration has its own variable, so `t.Parallel()` subtests need no `tt := tt`, and `fmt.Errorf` accepts several `%w` verbs.
+- The tool runs only on Linux (chroot, mounts, loop devices); Windows/macOS portability is out of scope. `os.Geteuid` still compiles everywhere.
+- `ssh` accepts options placed after the destination host (`ssh host -t cmd` allocates a TTY).
+
+---
+
 ## TL;DR for agents (read this first)
 
 1. **Plan, then act.** For any task with >1 step, create a `manage_todo_list` plan, mark items in-progress/completed as you go.
