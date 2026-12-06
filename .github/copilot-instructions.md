@@ -13,6 +13,12 @@ existing review threads on this pull request, including the author's replies.
 Do not repeat a finding the author has fixed or declined with a reason,
 unless the code at that location has changed since the reply.
 
+Be thorough on every review: examine the whole pull request and report every
+issue you can find in that pass, so that later reviews have little left to
+raise and the review closes in as few rounds as possible. On a re-review,
+concentrate on the changes since your last review; raise a new point on
+unchanged code only if it is a real defect.
+
 Do not flag these; they are deliberate or already verified:
 
 - `go.mod` targets Go 1.26: each loop iteration has its own variable, so `t.Parallel()` subtests need no `tt := tt`, and `fmt.Errorf` accepts several `%w` verbs.
