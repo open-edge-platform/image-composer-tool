@@ -19,6 +19,14 @@ raise and the review closes in as few rounds as possible. On a re-review,
 concentrate on the changes since your last review; raise a new point on
 unchanged code only if it is a real defect.
 
+When a pull request changes behaviour, check that the documentation it
+touches (docs/, release notes, CLI spec, template docs) still matches the
+code, and report any mismatch; see the documentation table in AGENTS.md.
+
+For each finding, state the input or sequence of events that triggers it.
+If it depends on how an external tool behaves (OpenSSH, GNU coreutils,
+sudo), say which behaviour you are assuming so the author can check it.
+
 Do not flag these; they are deliberate or already verified:
 
 - `go.mod` targets Go 1.26: each loop iteration has its own variable, so `t.Parallel()` subtests need no `tt := tt`, and `fmt.Errorf` accepts several `%w` verbs.
