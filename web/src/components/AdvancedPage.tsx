@@ -88,15 +88,15 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
   // credential fields would vanish from the open dialog the moment typing in it
   // triggered a recompose, and the build would read as needing no login.
   const [lastRequirements, setLastRequirements] = useState<CredentialRequirement[]>([])
-  // Accounts the user asked to add on top of the template's own, held for the
-  // same reason credentials are: each entry carries a password.
-  const [newUsers, setNewUsers] = useState<NewUserInput[]>([])
   // A GitHub token for this build's OEP Installer downloads, held like the
   // passwords and never added to a compose request.
   const [oepInstallerToken, setOEPInstallerToken] = useState('')
   // The last successful compose's OEP Installer use, held for the same reason
   // lastRequirements is.
   const [lastOEPInstaller, setLastOEPInstaller] = useState<OEPInstallerInfo | undefined>(undefined)
+  // Accounts the user asked to add on top of the template's own, held for the
+  // same reason credentials are: each entry carries a password.
+  const [newUsers, setNewUsers] = useState<NewUserInput[]>([])
   // The matched template's own package list from the last successful compose,
   // null until one lands for this selection. Held for the same reason
   // lastRequirements is: the effect clears `composed` before each refetch, and
@@ -194,6 +194,8 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
     setCredentials([])
     setNewUsers([])
     setLastRequirements([])
+    setOEPInstallerToken('')
+    setLastOEPInstaller(undefined)
     setLastBasePackages(null)
     setLastTemplateRepos([])
     setLastTemplateOnlyRepos([])
@@ -285,6 +287,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
           setComposed(r)
           setLoading(false)
           if (r.credentials) setLastRequirements(r.credentials)
+          setLastOEPInstaller(r.oepInstaller)
           setLastBasePackages(r.basePackages ?? [])
           setLastTemplateRepos(r.templateRepos ?? [])
           setLastTemplateOnlyRepos(r.templateOnlyRepos ?? [])
@@ -690,6 +693,16 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
   )
 }
 
+// Mock-only "Upcoming preview" choices: purely presentational, never sent to the
+// backend or stored in the template.
+const BKC_TYPES = [
+  { id: 'upstream', label: 'Upstream BKC – Mainline Kernel' },
+  { id: 'lts', label: 'Ubuntu LTS BKC – HWE Kernel' },
+]
+const PREVIEW_KERNELS: Record<string, { id: string; label: string }[]> = {
+  upstream: ['7.0.14', '7.1.13', '7.2.11', '7.3-rc7'].map((v) => ({ id: v, label: v })),
+  lts: ['HWE-7.0', 'HWE-7.1', 'HWE-7.2'].map((v) => ({ id: v, label: v })),
+}
 // Marks a field the Target step will not let the wizard move past while empty.
 const REQUIRED = <span className="text-red-600"> *</span>
 
@@ -708,9 +721,22 @@ function TargetStep({
   imageName: string
   setImageName: (v: string) => void
 }) {
+  const [preview, setPreview] = useState(false)
+  const [bkcType, setBkcType] = useState('')
+  const [previewKernel, setPreviewKernel] = useState('')
   return (
     <div>
-      <h2 className="mb-1 text-lg font-bold text-[#00285a]">Choose Image Configuration</h2>
+      <div className="flex items-start justify-between gap-4">
+        <h2 className="mb-1 text-lg font-bold text-[#00285a]">Choose Image Configuration</h2>
+        <label className="flex shrink-0 cursor-pointer items-center gap-2 text-sm text-slate-600">
+          <input
+            type="checkbox"
+            checked={preview}
+            onChange={(e) => setPreview(e.target.checked)}
+          />
+          Upcoming preview
+        </label>
+      </div>
       <p className="mb-5 text-sm text-slate-500">
         Select a Use Case to load the default configuration. SKU, Platform, and
         Operating System selections may be modified as needed. Fields marked{' '}
@@ -763,6 +789,29 @@ function TargetStep({
           disabled={!selection.os}
           onChange={(v) => setSel('kernel', v)}
         />
+      )}
+
+      {preview && (
+        <>
+          <Select
+            label="Platform SW BKC Type"
+            placeholder="-- Select BKC Type --"
+            value={bkcType}
+            options={BKC_TYPES}
+            onChange={(v) => {
+              setBkcType(v)
+              setPreviewKernel(PREVIEW_KERNELS[v]?.[0]?.id ?? '')
+            }}
+          />
+          <Select
+            label="Kernel Version"
+            placeholder="-- Select Kernel Version --"
+            value={previewKernel}
+            options={PREVIEW_KERNELS[bkcType] ?? []}
+            disabled={!bkcType}
+            onChange={setPreviewKernel}
+          />
+        </>
       )}
 
       <p className="-mt-2 mb-4 text-xs text-slate-400">

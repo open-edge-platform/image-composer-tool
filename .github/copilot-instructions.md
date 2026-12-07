@@ -107,10 +107,9 @@ Coverage threshold is enforced and auto-ratcheted — see `.coverage-threshold`.
 
 ## UI Development (web/)
 
-The web UI (`web/`) is a React 19 + TypeScript + Vite + Tailwind frontend, embedded into
-the `image-composer-tool` Go binary via `//go:embed` and served by the `serve` subcommand.
-Dev loop, type-check, browser verification, and full-embed-rebuild steps live in the
-scoped companion file.
+The web UI (`web/`) is a React 19 + TypeScript + Vite + Tailwind frontend for `ict-server`
+(`cmd/ict-server`), which runs every build on a Jenkins farm (`farm/`). Dev loop, type-check
+and browser verification steps live in the scoped companion file.
 
 > Full conventions: [.github/instructions/web.instructions.md](instructions/web.instructions.md) (auto-applies to `web/**`).
 

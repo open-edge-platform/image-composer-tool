@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 // SPDX-License-Identifier: Apache-2.0
 
@@ -7,11 +8,14 @@
 // OS / image type and omitted the SKU entirely, so the two Fed Aero blueprints —
 // which differ by nothing else — rendered the same string and could not be told
 // apart in the sidebar.
-import { render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { HistorySidebar } from './HistorySidebar'
 import { useStore } from '../store'
 import type { ComposeSummary, HistoryItem, Manifest } from '../api/types'
+
+// Vitest globals are off here, so RTL's automatic per-test cleanup never registers.
+afterEach(cleanup)
 
 // The shipped Basic-tab manifest's labels, trimmed to what a row reads from
 // (internal/api/service/data/manifest.yaml). `combinations` is unused here — the
@@ -152,5 +156,35 @@ describe('history row labels', () => {
     show([item('a', { summary: summary('edge-node-infrastructure-blueprint-bkc') })])
 
     expect(rows()[0]).toContain('edge-node-infrastructure-blueprint-bkc')
+  })
+
+  // ITEP-98675: the manifest keeps a label-only entry for a renamed SKU (no
+  // combination names it), so a build from before the rename reads by name.
+  it('labels a retired SKU the manifest keeps a label-only entry for', () => {
+    useStore.setState({
+      manifest: {
+        ...manifest,
+        skus: [
+          ...manifest.skus,
+          {
+            id: 'sbom-mission-decision-support-blueprint-k3s',
+            displayName: 'Mission Decision Support Blueprint (K3s)',
+          },
+        ],
+      },
+    })
+    show([item('a', { summary: summary('sbom-mission-decision-support-blueprint-k3s') })])
+
+    expect(rows()[0]).toContain('Mission Decision Support Blueprint (K3s)')
+    expect(rows()[0]).not.toContain('sbom-mission-decision-support-blueprint-k3s')
+  })
+
+  it('names the worker that ran a farm build beside its age', () => {
+    show([item('a', { worker: 'worker-06' }), item('b')])
+
+    const timeLine = (b: HTMLElement) => b.querySelectorAll('div')[2].textContent ?? ''
+    const [farm, local] = screen.getAllByRole('button')
+    expect(timeLine(farm)).toContain('· worker-06')
+    expect(timeLine(local)).not.toContain('·')
   })
 })

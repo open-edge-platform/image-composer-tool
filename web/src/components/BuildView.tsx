@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
+import { openEventStream, type EventStream } from '../api/sse'
 import type {
   Artifact,
   BuildDetails,
   BuildStatus,
   ResidualIssue,
 } from '../api/types'
-import { artifactKindLabel } from '../api/types'
+import { BuildProgress } from './BuildProgress'
+import { displayName, isRemote, pickDeliverables } from '../lib/artifacts'
 import { AdvancedChangesCard } from './AdvancedChangesCard'
 import { labelFor, useStore } from '../store'
-import { BuildProgress, PHASE_DONE, PHASE_INITIAL } from './BuildProgress'
 
 interface BuildViewProps {
   buildId: string
@@ -21,7 +22,8 @@ interface BuildViewProps {
   retryError: string | null
   onStatusChange: (s: BuildStatus) => void
   // The active build streams live logs. A history build (isActive=false) shows a
-  // downloadable log file + artifacts instead of a live log text area.
+  // downloadable log file + artifacts instead of a live log text area. Read when
+  // the view opens; a later change only ever promotes the view to streaming.
   isActive: boolean
 }
 
@@ -46,6 +48,16 @@ type Status =
 export const LOG_FLUSH_MS = 100 // coalesce arrivals into ~10 state updates a second
 export const LOG_RENDER_LIMIT = 5000 // most recent lines kept in the DOM
 
+// Pause before reconnecting when a dropped stream's status check got no answer
+// from the server: short at first, then backing off so a long outage is not
+// polled every second.
+const RETRY_MIN_MS = 2000
+const RETRY_MAX_MS = 30_000
+
+// The server sends a keep-alive every 15 s while a build is quiet, so a stream
+// silent for three of those is a dead connection, not a quiet build.
+const STREAM_IDLE_MS = 45_000
+
 export function BuildView({
   buildId,
   onRetry,
@@ -63,29 +75,200 @@ export function BuildView({
   const [cancelError, setCancelError] = useState<string>('')
   const [details, setDetails] = useState<BuildDetails | null>(null)
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const [phase, setPhase] = useState<string>(PHASE_INITIAL)
+  const [phase, setPhase] = useState<string>('dispatching')
   const [install, setInstall] = useState<{ done: number; total: number }>({ done: 0, total: 0 })
   const logRef = useRef<HTMLDivElement>(null)
+  // Incoming lines land here and are flushed into state on a timer. A farm build
+  // emits thousands of lines and replays the whole backlog in one burst on
+  // connect; one setState per line meant an array copy and a full re-render of
+  // every line already on screen, which saturates the main thread and leaves the
+  // log visibly frozen while cheaper events still get through.
+  const pendingLogs = useRef<string[]>([])
+  const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Move buffered lines into state in one update. Called by the coalescing timer,
+  // and directly when a build concludes so a tail inside the flush window is not
+  // lost.
+  const flushLogs = () => {
+    if (flushTimer.current !== null) {
+      clearTimeout(flushTimer.current)
+      flushTimer.current = null
+    }
+    if (pendingLogs.current.length === 0) return
+    const batch = pendingLogs.current
+    pendingLogs.current = []
+    setLogs((prev) => prev.concat(batch))
+  }
+  // Lines are cleaned once here, at ingest, rather than on every render. A line
+  // that is nothing but escape codes is dropped.
+  const queueLog = (line: string) => {
+    const clean = cleanLine(line)
+    if (clean === '') return
+    pendingLogs.current.push(clean)
+    if (flushTimer.current === null) flushTimer.current = setTimeout(flushLogs, LOG_FLUSH_MS)
+  }
+
+  // Whether this view streams. Decided when the build is opened and only ever
+  // promoted to live, never demoted: the parent recomputes isActive from the
+  // polled history, so it flips to false the moment the build finishes. Acting
+  // on that tore down a stream that was about to deliver `complete` with the
+  // artifacts, wiped the log, and re-read a file the server may not have
+  // finished writing — the log "disappeared" at the end of every build. The
+  // stream itself reports completion, so a live view can finish in place. The
+  // view is keyed by build id, so a different build gets a fresh decision.
+  const [live, setLive] = useState(isActive)
+  useEffect(() => {
+    if (isActive) setLive(true)
+  }, [isActive])
 
   useEffect(() => {
     setLogs([])
-    setStatus(isActive ? 'running' : 'loading')
+    pendingLogs.current = []
+    setStatus(live ? 'running' : 'loading')
     setArtifacts([])
     setErrorMsg('')
     setResidual(null)
     setCancelError('')
     setDetails(null)
     setDetailsOpen(false)
-    setPhase(isActive ? PHASE_INITIAL : PHASE_DONE)
+    setPhase(live ? 'preparing' : 'done')
     setInstall({ done: 0, total: 0 })
 
-    // Fetch the configuration summary and the template name for the details
-    // panel. Best-effort: a failure here shouldn't disrupt the log stream.
+    // Fetch the command + resolved template paths for the troubleshoot panel.
+    // Best-effort: a failure here shouldn't disrupt the log stream.
     api.buildDetails(buildId).then(setDetails).catch(() => {})
 
-    // A history build (not active) doesn't stream logs — pull its final status,
+    let stream: EventStream | null = null
+    let closed = false // set on unmount so a reconnect isn't scheduled after teardown
+
+    const finishSuccess = () => {
+      flushLogs()
+      setStatus('success')
+      setPhase('done')
+      onStatusChange('success')
+      // Refresh details/artifacts so the log-file link + artifact list appear.
+      api.buildDetails(buildId).then(setDetails).catch(() => {})
+      api.buildArtifacts(buildId).then(setArtifacts).catch(() => {})
+    }
+    const finishFailed = (msg?: string, arts?: Artifact[], res?: ResidualIssue) => {
+      flushLogs()
+      setStatus('failed')
+      if (msg) setErrorMsg(msg)
+      if (arts && arts.length > 0) setArtifacts(arts)
+      if (res) setResidual(res)
+      onStatusChange('failed')
+    }
+    // Report 'cancelled' rather than 'idle': the parent needs the real terminal
+    // state to refresh the history row and to show the cancelled nav indicator.
+    // Composing is re-enabled because 'cancelled' is not an active status.
+    const finishCancelled = (arts?: Artifact[], res?: ResidualIssue) => {
+      flushLogs()
+      setStatus('cancelled')
+      if (arts && arts.length > 0) setArtifacts(arts)
+      if (res) setResidual(res)
+      onStatusChange('cancelled')
+    }
+
+    // How long to wait before asking again when the server could not be asked.
+    // Doubles up to RETRY_MAX_MS and resets once the stream delivers again.
+    let retryDelay = RETRY_MIN_MS
+    const retryLater = () => {
+      if (closed) return
+      setTimeout(connect, retryDelay)
+      retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS)
+    }
+
+    const connect = () => {
+      if (closed) return
+
+      // A reconnect replays the full buffered log, so reset to avoid duplicates.
+      setLogs([])
+      pendingLogs.current = []
+
+      // Terminal error sent by the server: the build genuinely failed or was
+      // cancelled. It carries any partial artifacts and a residual-teardown
+      // warning too.
+      const serverError = (raw: string) => {
+        stream?.close()
+        try {
+          const data = JSON.parse(raw)
+          if (data.status === 'cancelled') {
+            finishCancelled(data.artifacts, data.residual)
+          } else {
+            finishFailed(data.message, data.artifacts, data.residual)
+          }
+        } catch {
+          finishFailed()
+        }
+      }
+
+      stream = openEventStream(api.logsUrl(buildId), {
+        onEvent: (event, raw) => {
+          retryDelay = RETRY_MIN_MS
+          switch (event) {
+            case 'log':
+              queueLog(JSON.parse(raw).message)
+              break
+            case 'phase': {
+              const data = JSON.parse(raw)
+              if (data.phase) setPhase(data.phase)
+              setInstall({ done: data.installDone ?? 0, total: data.installTotal ?? 0 })
+              break
+            }
+            case 'complete': {
+              const data = JSON.parse(raw)
+              stream?.close()
+              if (data.status === 'cancelled') {
+                finishCancelled(data.artifacts, data.residual)
+              } else {
+                setArtifacts(data.artifacts ?? [])
+                finishSuccess()
+              }
+              break
+            }
+            case 'error':
+              serverError(raw)
+              break
+          }
+        },
+        // Transport failure, not a build failure: the connection dropped (proxy
+        // or idle timeout on a long build). Reconcile against the server's
+        // authoritative status rather than leaving the indicator stuck.
+        onError: () => reconcile(),
+        // The stream closed without a terminal event: a proxy or a restarting
+        // backend can end it cleanly mid-build. Reconcile the same way, or the
+        // view stays on "Composing…" after the build has finished.
+        onEnd: () => reconcile(),
+      }, { idleTimeoutMs: STREAM_IDLE_MS })
+
+      function reconcile() {
+        stream?.close()
+        api
+          .buildDetails(buildId)
+          .then((d) => {
+            if (d.status === 'success') finishSuccess()
+            else if (d.status === 'failed') finishFailed(d.errMsg, d.artifacts, d.residual)
+            else if (d.status === 'cancelled') finishCancelled(d.artifacts, d.residual)
+            else if (!closed) setTimeout(connect, 1000) // still running → reconnect
+          })
+          .catch((e) => {
+            // Only the server's answer ends a live build. A check that never got
+            // one says nothing about the build: the network still coming back
+            // after sleep, a sign-in renewal that could not complete, a backend
+            // restarting. So ask again later. A 404 is an answer: the server
+            // does not know this build.
+            if (e instanceof ApiError && e.status === 404) {
+              finishFailed()
+              return
+            }
+            retryLater()
+          })
+      }
+    }
+
+    // A history build (not live) doesn't stream logs — pull its final status,
     // artifacts, and persisted log text from the disk-backed endpoints instead.
-    if (!isActive) {
+    if (!live) {
       Promise.all([
         api.buildDetails(buildId),
         api.buildArtifacts(buildId),
@@ -101,148 +284,40 @@ export function BuildView({
           // Prefer the discovered artifact list; fall back to any partial outputs
           // recorded on the details (present after a fail/cancel).
           setArtifacts(arts.length > 0 ? arts : (d.artifacts ?? []))
-          // Cleaned here rather than at render, same as the streaming path.
-          if (logText) setLogs(logText.split('\n').map(cleanLine).filter((l) => l !== ''))
+          if (logText) {
+            setLogs(logText.split('\n').map(cleanLine).filter((l) => l !== ''))
+          } else if (!closed) {
+            // No file yet. The server writes it a moment after it marks the build
+            // finished, and the history poll can observe that gap; the log stream
+            // still holds the lines and, for a finished build, replays them and
+            // ends at once. A build reconstructed after a restart has neither,
+            // and correctly shows no log.
+            connect()
+          }
         })
         .catch(() => setStatus('failed'))
-      return
+    } else {
+      connect()
     }
-
-    let es: EventSource | null = null
-    let closed = false // set on unmount so a reconnect isn't scheduled after teardown
-
-    // Buffer arrivals and hand them to React a burst at a time. Lines are
-    // cleaned on the way in, so the render path never re-runs cleanLine over
-    // output that is already on screen.
-    let pending: string[] = []
-    let flushTimer: ReturnType<typeof setTimeout> | null = null
-    const flushLogs = () => {
-      if (flushTimer !== null) {
-        clearTimeout(flushTimer)
-        flushTimer = null
-      }
-      if (pending.length === 0) return
-      const batch = pending
-      pending = []
-      setLogs((prev) => [...prev, ...batch])
-    }
-
-    // Re-read the build's details on every terminal outcome: this refresh is
-    // what makes the log-file link appear once the build concludes.
-    const refreshDetails = () => {
-      api.buildDetails(buildId).then(setDetails).catch(() => {})
-    }
-
-    const finishSuccess = () => {
-      setStatus('success')
-      setPhase(PHASE_DONE)
-      onStatusChange('success')
-      // Refresh details/artifacts so the log-file link + artifact list appear.
-      refreshDetails()
-      api.buildArtifacts(buildId).then(setArtifacts).catch(() => {})
-    }
-    const finishFailed = (msg?: string, arts?: Artifact[], res?: ResidualIssue) => {
-      setStatus('failed')
-      if (msg) setErrorMsg(msg)
-      if (arts && arts.length > 0) setArtifacts(arts)
-      if (res) setResidual(res)
-      onStatusChange('failed')
-      refreshDetails()
-    }
-    // Report 'cancelled' rather than 'idle': the parent needs the real terminal
-    // state to refresh the history row and to show the cancelled nav indicator.
-    // Composing is re-enabled because 'cancelled' is not an active status.
-    const finishCancelled = (arts?: Artifact[], res?: ResidualIssue) => {
-      setStatus('cancelled')
-      if (arts && arts.length > 0) setArtifacts(arts)
-      if (res) setResidual(res)
-      onStatusChange('cancelled')
-      refreshDetails()
-    }
-
-    const connect = () => {
-      if (closed) return
-      es = new EventSource(api.logsUrl(buildId))
-
-      // A reconnect replays the full buffered log, so reset to avoid duplicates.
-      setLogs([])
-      pending = []
-
-      es.addEventListener('log', (e) => {
-        const { message } = JSON.parse((e as MessageEvent).data)
-        const clean = cleanLine(message)
-        if (clean === '') return // was pure ANSI/empty; never rendered anyway
-        pending.push(clean)
-        if (flushTimer === null) flushTimer = setTimeout(flushLogs, LOG_FLUSH_MS)
-      })
-      es.addEventListener('phase', (e) => {
-        const data = JSON.parse((e as MessageEvent).data)
-        // PHASE_DONE is owned by the terminal complete/error handlers; honouring
-        // it from the stream would light the whole stepper green while the badge
-        // still says "Composing...".
-        if (data.phase && data.phase !== PHASE_DONE) setPhase(data.phase)
-        setInstall({ done: data.installDone ?? 0, total: data.installTotal ?? 0 })
-      })
-      es.addEventListener('complete', (e) => {
-        const data = JSON.parse((e as MessageEvent).data)
-        es?.close()
-        flushLogs() // the tail still buffered when the build concluded
-        if (data.status === 'cancelled') {
-          finishCancelled(data.artifacts, data.residual)
-        } else {
-          setArtifacts(data.artifacts ?? [])
-          finishSuccess()
-        }
-      })
-      es.addEventListener('error', (e) => {
-        const raw = (e as MessageEvent).data
-        es?.close()
-        flushLogs() // the tail still buffered when the stream broke/failed
-        if (raw) {
-          // Server-sent terminal error: the build genuinely failed/cancelled. It
-          // carries any partial artifacts and a residual-teardown warning too.
-          try {
-            const data = JSON.parse(raw)
-            if (data.status === 'cancelled') {
-              finishCancelled(data.artifacts, data.residual)
-            } else {
-              finishFailed(data.message, data.artifacts, data.residual)
-            }
-          } catch {
-            finishFailed()
-          }
-          return
-        }
-        // No data → the connection dropped (e.g. proxy/idle timeout on a long
-        // build), NOT necessarily a failure. Reconcile against the server's
-        // authoritative status instead of leaving the indicator stuck.
-        api
-          .buildDetails(buildId)
-          .then((d) => {
-            if (d.status === 'success') finishSuccess()
-            else if (d.status === 'failed') finishFailed(d.errMsg, d.artifacts, d.residual)
-            else if (d.status === 'cancelled') finishCancelled(d.artifacts, d.residual)
-            else if (!closed) setTimeout(connect, 1000) // still running → reconnect
-          })
-          .catch(() => finishFailed())
-      })
-    }
-
-    connect()
 
     return () => {
       closed = true
-      es?.close()
-      if (flushTimer !== null) clearTimeout(flushTimer)
+      stream?.close()
     }
-  }, [buildId, isActive])
+  }, [buildId, live])
 
   // Auto-scroll to the newest log line.
   useEffect(() => {
     logRef.current?.scrollTo(0, logRef.current.scrollHeight)
   }, [logs])
 
-  const copyLogs = () => navigator.clipboard.writeText(logs.join('\n'))
+  // Don't leave a pending flush to fire after the view is gone.
+  useEffect(
+    () => () => {
+      if (flushTimer.current !== null) clearTimeout(flushTimer.current)
+    },
+    [],
+  )
 
   // Only the tail of a long log is kept in the DOM. Keys stay absolute to the
   // full log rather than relative to the window, so appending a burst adds and
@@ -250,6 +325,13 @@ export function BuildView({
   // Copy and the log-file download still carry the whole thing.
   const hiddenLogCount = Math.max(0, logs.length - LOG_RENDER_LIMIT)
   const visibleLogs = hiddenLogCount > 0 ? logs.slice(hiddenLogCount) : logs
+
+  const copyLogs = () => navigator.clipboard.writeText(logs.join('\n'))
+
+  // What to list under Artifacts: the image and its bill of materials. The
+  // recorded list can be much wider (see lib/artifacts), and the same reduction
+  // applies whether the list arrived over the stream or from a reopened build.
+  const deliverables = pickDeliverables(artifacts, details?.summary?.imageType)
 
   // Request cancellation. Optimistically flip to the cancelling transient so the
   // button disables immediately; the terminal state (cancelled/failed) normally
@@ -284,7 +366,7 @@ export function BuildView({
         {/* Cancel — available while the active build is in flight, including the
             pre-spawn window (the server queues the signal). Disabled during the
             cancelling transient (request in flight / awaiting teardown). */}
-        {isActive && (status === 'not-started' || status === 'running' || status === 'cancelling') && (
+        {live && (status === 'not-started' || status === 'running' || status === 'cancelling') && (
           <button
             className="ml-auto rounded border border-red-400 px-3 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
             disabled={status === 'cancelling'}
@@ -322,11 +404,12 @@ export function BuildView({
       {/* Phase stepper — shown for the active (streaming) build. History builds
           have no live phase data, so it's omitted there. The active stage is
           marked red on both failure and cancellation. */}
-      {isActive && (
+      {live && (
         <BuildProgress
           phase={phase}
           install={install}
           failed={status === 'failed' || status === 'cancelled'}
+          startedAt={details?.createdAt ? Date.parse(details.createdAt) : undefined}
         />
       )}
 
@@ -384,12 +467,9 @@ export function BuildView({
         </div>
       )}
 
-      {/* Collapsible panel describing what was composed: the cascade selection,
-          the resolved image configuration, and the template the build ran
-          against (downloadable). Collapsed by default so it doesn't compete with
-          the log for space. The template is not a build output, so it lives
-          here rather than in the artifacts table below. Every build has one, so
-          the panel is offered even for a YAML-submitted build with no summary. */}
+      {/* Collapsible troubleshoot panel: the resolved template (downloadable)
+          and the per-build work/cache directories. Collapsed by default so it
+          doesn't compete with the log for space. */}
       {details && (
         <div className="mb-2 rounded-md border border-slate-200 bg-slate-50">
           <button
@@ -453,28 +533,23 @@ export function BuildView({
                 </div>
               )}
 
-              {/* Template — served by its own endpoint because it lives outside
-                  the work dir, the only tree the by-name artifact download
-                  resolves a path in. */}
-              {details.template && (
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-slate-600">Template</span>
-                  <span className="font-mono text-slate-700">{details.template}</span>
-                  <a
-                    className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-700"
-                    href={api.templateUrl(buildId)}
-                    download={details.template}
-                    title="Download template"
-                  >
-                    <DownloadIcon className="h-4 w-4" />
-                  </a>
-                </div>
-              )}
-
+              {/* Template */}
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-slate-600">Template</span>
+                <span className="font-mono text-slate-700">{details.template}</span>
+                <button
+                  className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-700"
+                  onClick={() => void api.downloadTemplate(buildId, details.template).catch(() => {})}
+                  title="Download template"
+                >
+                  <DownloadIcon className="h-4 w-4" />
+                </button>
+              </div>
               {/* Advanced-tab changes: the delta this build layered onto the
                   matched template. Collapsed by default; absent when the build
                   overrode nothing. */}
               {details.summary?.advanced && <AdvancedChangesCard changes={details.summary.advanced} defaultOpen />}
+
             </div>
           )}
         </div>
@@ -495,17 +570,16 @@ export function BuildView({
           </button>
           {/* The persisted log file is only written when a build finishes, so
               only offer the download once the server reports it exists on disk
-              (details.hasLogFile). Otherwise the link would 404 for an active
+              (details.hasLogFile). Otherwise the request would 404 for an active
               compose or a history build with no saved log. */}
           {details?.hasLogFile && (
-            <a
+            <button
               className="rounded-md border border-slate-300 bg-white p-1.5 text-slate-600 shadow-sm hover:bg-slate-100 hover:text-slate-900"
-              href={api.logFileUrl(buildId)}
-              download={`compose-${buildId}.log`}
+              onClick={() => void api.downloadLogFile(buildId).catch(() => {})}
               title="Download logs as a file"
             >
               <DownloadIcon className="h-4 w-4" />
-            </a>
+            </button>
           )}
         </div>
         <div
@@ -515,7 +589,7 @@ export function BuildView({
           {status === 'loading' && <div className="text-slate-400">Loading log…</div>}
           {status !== 'loading' && logs.length === 0 && (
             <div className="text-slate-400">
-              {isActive ? 'Waiting for compose output…' : 'No log available for this compose.'}
+              {live ? 'Waiting for compose output…' : 'No log available for this compose.'}
             </div>
           )}
           {hiddenLogCount > 0 && (
@@ -533,57 +607,63 @@ export function BuildView({
         </div>
       </div>
 
-      {artifacts.length > 0 && (
+      {deliverables.length > 0 && (
         <div className="mt-4">
           <h3 className="mb-2 text-sm font-semibold text-[#00285a]">
             {status === 'failed' || status === 'cancelled' ? 'Partial artifacts' : 'Artifacts'}
           </h3>
           {(status === 'failed' || status === 'cancelled') && (
             <p className="mb-2 text-xs text-slate-500">
-              These outputs were left on disk when the compose stopped early — they
-              are incomplete. Click a name to download it, or hover over it to see
-              where it is on disk.
+              These outputs were left behind when the compose stopped early — they
+              are incomplete. Click a name to download it.
             </p>
           )}
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="bg-[#e6f2fa] text-left">
                 <th className="px-3 py-2">Artifact</th>
-                {/* Indented by the width of each link's download tile plus the
-                    gap after it, so the heading sits over the file names. */}
+                {/* Indented by the link's tile and gap (w-7 + gap-3 = 2.5rem) so
+                    the heading lines up with the file names, not the tiles. */}
                 <th className="py-2 pr-3 pl-13">Name</th>
                 <th className="px-3 py-2">Size</th>
               </tr>
             </thead>
             <tbody>
-              {artifacts.map((a) => (
-                <tr key={a.path} className="border-b border-slate-200">
-                  <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-700">{artifactKindLabel(a.type)}</td>
-                  <td className="px-3 py-2">
-                    {/* The name is the download link. The tile marks it as one at
-                        a glance, with no underline running under a long file
-                        name; hovering either part fills the tile and underlines
-                        the name. The on-disk path is in the tooltip. */}
-                    <a
-                      className="group inline-flex max-w-full items-center gap-3 rounded-md font-medium text-[#0071c5] transition-colors outline-none hover:text-[#00285a] focus-visible:ring-2 focus-visible:ring-[#0071c5] focus-visible:ring-offset-2"
-                      title={a.path ? `Download ${a.name}\nOn disk: ${a.path}` : `Download ${a.name}`}
-                      href={`/api/v1/builds/${buildId}/artifacts/${encodeURIComponent(a.name)}`}
-                      download={a.name}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#e6f2fa] text-[#0071c5] transition-colors group-hover:bg-[#0071c5] group-hover:text-white group-active:bg-[#005a9e]"
+              {deliverables.map(({ label, artifact: a }) => {
+                const name = displayName(a.name)
+                // A farm build's outputs live in Artifactory, which serves them
+                // itself, so its link opens there in a new tab. Only a local
+                // build's outputs are on this server's disk; the server looks
+                // them up by the full recorded name, folder included.
+                const link = isRemote(a)
+                  ? { href: a.path, target: '_blank', rel: 'noopener noreferrer', title: `Download ${name} from Artifactory` }
+                  : { href: `/api/v1/builds/${buildId}/artifacts/${encodeURIComponent(a.name)}`, download: name, title: `Download ${name}` }
+                return (
+                  <tr key={a.path} className="border-b border-slate-200">
+                    <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-700">{label}</td>
+                    <td className="px-3 py-2">
+                      {/* The tile marks the name as a download at a glance, with no
+                          underline running under a long file name. Hovering
+                          either part fills the tile and underlines the name. */}
+                      <a
+                        {...link}
+                        className="group inline-flex max-w-full items-center gap-3 rounded-md font-medium text-[#0071c5] transition-colors outline-none hover:text-[#00285a] focus-visible:ring-2 focus-visible:ring-[#0071c5] focus-visible:ring-offset-2"
                       >
-                        <DownloadIcon className="h-4 w-4" />
-                      </span>
-                      <span className="min-w-0 decoration-[#00285a]/40 underline-offset-[3px] [overflow-wrap:anywhere] group-hover:underline">
-                        {a.name}
-                      </span>
-                    </a>
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap text-slate-600">{a.size || '—'}</td>
-                </tr>
-              ))}
+                        <span
+                          aria-hidden="true"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#e6f2fa] text-[#0071c5] transition-colors group-hover:bg-[#0071c5] group-hover:text-white group-active:bg-[#005a9e]"
+                        >
+                          <DownloadIcon className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0 decoration-[#00285a]/40 underline-offset-[3px] [overflow-wrap:anywhere] group-hover:underline">
+                          {name}
+                        </span>
+                      </a>
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap text-slate-600">{a.size || '—'}</td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -614,7 +694,7 @@ function StatusBadge({ status }: { status: Status }) {
   return <span className={`rounded px-2 py-0.5 text-xs font-medium ${cls[status]}`}>{label[status]}</span>
 }
 
-function CopyIcon({ className }: { className?: string }) {
+export function CopyIcon({ className }: { className?: string }) {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" className={className ?? 'h-4 w-4'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
       <rect x="9" y="9" width="13" height="13" rx="2" />
@@ -639,7 +719,7 @@ function DownloadIcon({ className }: { className?: string }) {
 // nothing.
 function failureStage(phase: string): string {
   const labels: Record<string, string> = {
-    preparing: 'the Preparing stage',
+    preparing: 'the Preparing Infra stage',
     packages: 'the package resolution/download stage',
     installing: 'the package install stage',
     generating: 'image generation',

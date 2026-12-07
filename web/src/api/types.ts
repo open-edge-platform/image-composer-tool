@@ -32,6 +32,15 @@ export interface Combination {
   template: string
 }
 
+// Build metadata of the running server (GET /version). The web UI is embedded in
+// the same binary, so this is the UI's version too. An unstamped development
+// build reports "unknown" for commit and buildDate.
+export interface VersionInfo {
+  version: string
+  commit: string
+  buildDate: string
+}
+
 export interface Manifest {
   combinations: Combination[]
   verticals: Option[]
@@ -370,12 +379,12 @@ export interface BuildAccepted {
   logsUrl: string
 }
 
-// One build output. type is whatever the server reported (the ArtifactType enum
-// in api/v1/openapi-template-builder.yaml) and is displayed verbatim — the UI
-// must never infer it from the file name, or an SBOM reads as an image. 'unknown'
-// is the server's own label for an output it could not classify; a server newer
-// than this bundle can also send a type not in this union, which is why
-// artifactTypeLabel below falls back to showing the raw string.
+// One build output. type is what the server recorded (the ArtifactType enum in
+// api/v1/openapi-template-builder.yaml). 'unknown' is the server's label for an
+// output it could not classify, and a server newer than this bundle can send a
+// type not in this union, which artifactTypeLabel below shows as-is. The
+// artifacts table picks the image and the SBOM by file name instead, for the
+// reasons in lib/artifacts.ts.
 export interface Artifact {
   name: string
   type: 'image' | 'sbom' | 'unknown' | (string & {})
@@ -444,9 +453,6 @@ export interface BuildDetails {
   command: string
   template: string
   templateUrl: string
-  // On-disk path of the template this build ran against — the archived resolved
-  // copy for an Advanced-mode build, the curated template otherwise.
-  templatePath?: string
   workDir: string
   cacheDir: string
   summary?: ComposeSummary
@@ -456,6 +462,23 @@ export interface BuildDetails {
   artifacts?: Artifact[]
   // Teardown-residue warning, when cleanup left something behind.
   residual?: ResidualIssue
+  // Where the build actually ran. Absent when it ran against this machine's own
+  // ICT binary rather than a configured backend.
+  executor?: ExecutorInfo
+  // When the build started, so elapsed time survives a page reload.
+  createdAt?: string
+}
+
+// Which backend ran a build, and how to reach it: `name` is the backend id,
+// and the rest link the farm worker, job and run.
+export interface ExecutorInfo {
+  name: string
+  worker?: string
+  jobUrl?: string
+  buildUrl?: string
+  buildNumber?: string
+  queueUrl?: string
+  artifactoryUrl?: string
 }
 
 // One row in the compose history list.
@@ -465,6 +488,9 @@ export interface HistoryItem {
   template: string
   createdAt: string
   summary?: ComposeSummary
+  // Jenkins worker that ran the build, so a row can be labelled without
+  // fetching its details. Absent for non-farm builds.
+  worker?: string
 }
 
 // Response to POST /builds/{id}/cancel. residual is present when the cancel was

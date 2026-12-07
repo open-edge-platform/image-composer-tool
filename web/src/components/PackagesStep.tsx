@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore, confirmRepoRelease } from '../store'
 import { api } from '../api/client'
+import { openEventStream, type EventStream } from '../api/sse'
 import type { EdgePack, PackageRepo, PackageSearchResult, PackageVersion } from '../api/types'
 import { EdgePackBrowser } from './EdgePackBrowser'
 import { PackageRepoBrowser } from './PackageRepoBrowser'
@@ -502,7 +503,7 @@ function PackageSearch({
     }
     setLoading(true)
     setResults([])
-    let es: EventSource | null = null
+    let stream: EventStream | null = null
     let cancelled = false
     const debounce = setTimeout(() => {
       // Recorded here, not on every keystroke: the debounce only fires once
@@ -518,28 +519,12 @@ function PackageSearch({
       // only searches a repository just the matched template declares when
       // asked for it by id.
       const repoIds = repos.map((r) => r.id)
-      es = new EventSource(api.searchStreamUrl({ q, os, repos: repoIds, limit: SEARCH_LIMIT }))
 
-      es.addEventListener('hits', (e) => {
-        const data = JSON.parse((e as MessageEvent).data) as {
-          repo: string
-          packages: PackageSearchResult[]
-        }
-        byRepo.set(data.repo, data.packages)
-        setResults(mergeHits(byRepo, priorityOf))
-      })
-      es.addEventListener('done', (e) => {
-        const data = JSON.parse((e as MessageEvent).data) as SearchOutcome
-        es?.close()
-        setOutcome(data)
-        setLoading(false)
-      })
-      // `error` is EventSource's own transport-failure event — the server
-      // deliberately never sends one by that name, so reaching here always
-      // means the stream itself broke (or the backend has no such route and
-      // the SPA fallback answered with HTML).
-      es.addEventListener('error', () => {
-        es?.close()
+      // Transport failure. The server never sends an event named `error` on this
+      // stream, so reaching here always means the stream itself broke (or the
+      // backend has no such route and the SPA fallback answered with HTML).
+      const streamBroke = () => {
+        stream?.close()
         if (byRepo.size > 0) {
           // Keep what already arrived rather than replacing it with an error:
           // a stream that dies partway still found real packages.
@@ -564,6 +549,21 @@ function PackageSearch({
           .finally(() => {
             if (!cancelled) setLoading(false)
           })
+      }
+
+      stream = openEventStream(api.searchStreamUrl({ q, os, repos: repoIds, limit: SEARCH_LIMIT }), {
+        onEvent: (event, raw) => {
+          if (event === 'hits') {
+            const data = JSON.parse(raw) as { repo: string; packages: PackageSearchResult[] }
+            byRepo.set(data.repo, data.packages)
+            setResults(mergeHits(byRepo, priorityOf))
+          } else if (event === 'done') {
+            stream?.close()
+            setOutcome(JSON.parse(raw) as SearchOutcome)
+            setLoading(false)
+          }
+        },
+        onError: streamBroke,
       })
     }, 300)
     return () => {
@@ -572,7 +572,7 @@ function PackageSearch({
       // Closing the stream is what actually cancels a superseded keystroke;
       // without it the server keeps fanning out across every repository for a
       // query the user has already replaced.
-      es?.close()
+      stream?.close()
     }
   }, [query, os, repos])
 

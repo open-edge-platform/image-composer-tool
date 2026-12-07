@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { useStore, orphanedRepos, confirmRepoRelease } from './store'
+import { useStore, orphanedRepos, confirmRepoRelease, cascadingOptions } from './store'
 import { parseDiskFromYaml } from './lib/disk'
 import { minimalPtlPvRaw, roboticsJazzyIso } from './lib/fixtures'
 
@@ -262,5 +262,36 @@ describe('confirmRepoRelease', () => {
     expect(result).toBe(true)
     expect(confirmMock).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
+  })
+})
+
+// ITEP-98675: a renamed SKU keeps a label-only manifest entry so old History
+// records read by name. The dropdown lists only SKUs some combination names, so
+// that entry must never be offered.
+describe('retired SKU labels', () => {
+  it('are not offered as a SKU choice', () => {
+    const opts = cascadingOptions(
+      {
+        combinations: [
+          {
+            vertical: 'fed-aero',
+            sku: 'sbom-mission-sensing-service-blueprint-k3s',
+            platform: 'ptl',
+            os: 'ubuntu24',
+            imageType: 'iso',
+            template: 'ubuntu24/ubuntu24-x86_64-fedaero-mission-sensing-service-blueprint-k3s-unattended-iso.yml',
+          },
+        ],
+        verticals: [{ id: 'fed-aero', displayName: 'Fed Aero' }],
+        skus: [
+          { id: 'sbom-mission-sensing-service-blueprint-k3s', displayName: 'Mission Sensing Service Blueprint (K3s)' },
+          { id: 'sbom-mission-decision-support-blueprint-k3s', displayName: 'Mission Decision Support Blueprint (K3s)' },
+        ],
+        platforms: [{ id: 'ptl', displayName: 'PTL (Panther Lake)' }],
+        targets: [{ id: 'ubuntu24', displayName: 'Ubuntu 24.04', os: 'ubuntu', arch: 'x86_64' }],
+      },
+      { vertical: 'fed-aero' } as Parameters<typeof cascadingOptions>[1],
+    )
+    expect(opts.skus.map((o) => o.id)).toEqual(['sbom-mission-sensing-service-blueprint-k3s'])
   })
 })
