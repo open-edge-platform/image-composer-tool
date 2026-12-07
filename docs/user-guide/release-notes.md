@@ -6,6 +6,18 @@
 
 **New**:
 
+- **Changed**: the web UI is now a service of its own, `ict-server`
+  (`cmd/ict-server`), that runs every build on a Jenkins build farm (`farm/`)
+  in the ICT container image, rather than as root in the server process. It
+  adds sign-in (Entra ID, off by default) and a per-user build history in
+  PostgreSQL. `docker compose up` runs the UI, `ict-server`, the database and
+  a Jenkins farm on one Linux machine; see the
+  [Web UI Quick Start](./get-started/web-ui-quick-start.md).
+- **Removed**: `image-composer-tool serve` (with `--sudo` and
+  `--print-sudoers`), `scripts/build-and-serve-webui.sh` and
+  `scripts/install-sudoers.sh`. Build from the command line with
+  `image-composer-tool build`, in the ICT container with
+  `scripts/build-in-container.sh`, or from the web UI.
 - **Changed**: the unattended ISO templates under `image-templates/` (Ubuntu 24.04 and 26.04 EdgePack, EdgePack Server, EdgePack standard-only and minimal) now set `disk.selectionPolicy.requireEmpty: false`. The installer also considers disks that already have partitions, so a machine that already has an OS can be reinstalled without wiping the disk first. It still picks the largest non-removable disk, and **everything on the selected disk is erased without confirmation**. Set `requireEmpty: true` in your template to install only onto blank disks. The `image.version` of each of these templates is bumped.
 - **Added**: Ubuntu 26.04 is now a supported build host, alongside Ubuntu 24.04. The `Ubuntu 26.04 Host` workflow runs on every pull request and merge, plus weekly, on a 26.04 runner: it runs the host-sensitive unit tests and builds the minimal raw image of Ubuntu 26.04, Ubuntu 24.04, Debian 13 and eLxr 12. It was previously experimental and did not run on pull requests. `scripts/install-ict.sh` and the Debian package install test already cover 26.04.
 - **Added**: `scripts/install-ict.sh` installs the ICT Debian package and the host tools a build uses on Ubuntu and Debian. `--tag TAG` downloads the package and `SHA256SUMS` from the GitHub release of the tag and verifies the checksum before installing; `--deb FILE` installs a package you already have. `--tag` also accepts a package named `image-composer-tool_<version>_amd64.deb`, and `ICT_GITHUB_REPOSITORY=OWNER/REPO` downloads from another repository's release.
