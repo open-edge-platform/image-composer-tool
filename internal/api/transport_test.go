@@ -4,11 +4,18 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/open-edge-platform/image-composer-tool/internal/api/service"
 )
 
 // --- middleware / helpers ---
@@ -88,7 +95,7 @@ func TestRecoverPanic(t *testing.T) {
 // --- server construction + routing ---
 
 func TestNewAppliesDefaults(t *testing.T) {
-	s, err := New(Config{TemplatesDir: t.TempDir(), WorkDir: t.TempDir()})
+	s, err := New(Config{TemplatesDir: t.TempDir(), WorkDir: t.TempDir(), Auth: devAuth(t)})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -148,6 +155,40 @@ func TestHandleBuildLogsCompletedBuild(t *testing.T) {
 	}
 }
 
+// A build can go quiet for minutes; the stream must keep sending something so a
+// proxy does not drop it and the browser can tell a quiet build from a dead
+// connection.
+func TestHandleBuildLogsKeepsQuietStreamAlive(t *testing.T) {
+	saved := sseKeepAlive
+	sseKeepAlive = 50 * time.Millisecond
+	t.Cleanup(func() { sseKeepAlive = saved })
+
+	sync := t.TempDir()
+	readyPath := filepath.Join(sync, "running")
+	releasePath := filepath.Join(sync, "release")
+	t.Cleanup(func() { _ = os.WriteFile(releasePath, nil, 0o600) })
+
+	s, _ := newTestServerWithICT(t, fmt.Sprintf(blockingFakeICT, readyPath, releasePath))
+	acc, err := s.svc.StartBuild(service.BuildRequest{
+		Compose: &service.Selection{
+			Vertical: "robotics", SKU: "amr", Platform: "wcl", OS: "ubuntu24", ImageType: "iso",
+		},
+		Owner: testDevUser,
+	})
+	if err != nil {
+		t.Fatalf("StartBuild: %v", err)
+	}
+	waitForFile(t, readyPath, 10*time.Second)
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/builds/"+acc.BuildID+"/logs", nil).WithContext(ctx)
+	out := s.do(req).Body.String()
+	if !strings.Contains(out, ": keep-alive\n\n") {
+		t.Fatalf("quiet stream sent no keep-alive: %q", out)
+	}
+}
+
 // --- template / logfile / artifact downloads ---
 
 func TestHandleBuildTemplate(t *testing.T) {
@@ -188,6 +229,39 @@ func TestHandleBuildLogFile(t *testing.T) {
 	rr2 := s.do(httptest.NewRequest(http.MethodGet, "/api/v1/builds/nope/logfile", nil))
 	if rr2.Code != http.StatusNotFound {
 		t.Errorf("missing build status = %d, want 404", rr2.Code)
+	}
+}
+
+// A finished build's log, which the UI shows when a build is reopened, hides
+// the farm's plumbing just as the live stream does.
+func TestHandleBuildLogFileIsFiltered(t *testing.T) {
+	s, _ := newTestServer(t)
+	id := s.seedBuild(t)
+	b, _ := s.svc.Build(id)
+	logFile, ok := b.LogFilePath()
+	if !ok {
+		t.Fatal("seeded build has no log file")
+	}
+	console, err := os.ReadFile(filepath.Join("testdata", fixtures[0]))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	if err := os.WriteFile(logFile, console, 0o600); err != nil {
+		t.Fatalf("write log: %v", err)
+	}
+
+	rr := s.do(httptest.NewRequest(http.MethodGet, "/api/v1/builds/"+id+"/logfile", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	body := rr.Body.String()
+	if !strings.HasPrefix(body, displayInfra+"\n") {
+		t.Errorf("log starts %.60q, want %q", body, displayInfra)
+	}
+	for _, f := range forbidden {
+		if strings.Contains(body, f) {
+			t.Errorf("log still contains %q", f)
+		}
 	}
 }
 

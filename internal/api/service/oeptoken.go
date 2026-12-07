@@ -35,12 +35,15 @@ type OEPInstallerInfo struct {
 }
 
 // oepInstallerInfo reports t's OEP Installer use and whether a build started now
-// would get a token without one entered for it. Under sudo the token
-// environment variables do not reach the build, but the configuration file
-// (passed with --config) does.
+// would get a token without one entered for it. Only a build ICT runs on this
+// host can: it reads the configuration file (passed with --config), and the
+// token environment variables too unless it runs under sudo, which drops them.
+// A build an Executor runs elsewhere, such as on a farm worker, gets only the
+// token entered for it (ExecutorHandle.OEPInstallerToken), so the server's own
+// token file and environment never reach it.
 func (s *Service) oepInstallerInfo(t *config.ImageTemplate) OEPInstallerInfo {
 	info := OEPInstallerInfo{Uses: !t.SystemConfig.OEPInstaller.IsEmpty()}
-	if !info.Uses {
+	if !info.Uses || s.cfg.Executor != nil {
 		return info
 	}
 	info.ServerToken = config.Global().OEPInstaller.TokenFile != "" ||
@@ -82,6 +85,12 @@ func removeOEPToken(path string) {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		logger.Logger().Warnf("removing the OEP Installer token file %s: %v", path, err)
 	}
+}
+
+// clearOEPToken forgets the token an executor build held in memory, once its
+// Run has returned and the worker has what it needs.
+func (b *build) clearOEPToken() {
+	b.oepToken = ""
 }
 
 // removeStaleOEPTokens deletes the token files of server processes that are no

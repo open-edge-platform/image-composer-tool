@@ -586,28 +586,56 @@ func fromArtifactList(l *service.ArtifactList) httpapi.ArtifactList {
 	}
 }
 
+// fromBuildDetails sanitises ErrMsg as the SSE error event does: a Compose page
+// opened after the build ended reads the failure from here, not from the stream.
 func fromBuildDetails(d *service.BuildDetails) httpapi.BuildDetails {
 	return httpapi.BuildDetails{
-		BuildId:      d.BuildID,
-		Status:       httpapi.BuildStatus(d.Status),
-		Command:      d.Command,
-		Template:     d.Template,
-		TemplateUrl:  d.TemplateURL,
-		TemplatePath: optStr(d.TemplatePath),
-		WorkDir:      d.WorkDir,
-		CacheDir:     d.CacheDir,
-		Summary:      fromSummary(d.Summary),
-		HasLogFile:   d.HasLogFile,
-		ErrMsg:       optStr(d.ErrMsg),
-		Artifacts:    optArtifacts(d.Artifacts),
-		Residual:     fromResidual(d.Residual),
+		BuildId:     d.BuildID,
+		Status:      httpapi.BuildStatus(d.Status),
+		Command:     d.Command,
+		Template:    d.Template,
+		TemplateUrl: d.TemplateURL,
+		WorkDir:     d.WorkDir,
+		CacheDir:    d.CacheDir,
+		Summary:     fromSummary(d.Summary),
+		HasLogFile:  d.HasLogFile,
+		ErrMsg:      optStr(sanitiseErr(d.ErrMsg)),
+		Artifacts:   optArtifacts(d.Artifacts),
+		Residual:    fromResidual(d.Residual),
+		Executor:    fromExecutor(d.Executor),
+		CreatedAt:   &d.CreatedAt,
 	}
 }
 
-func fromHistory(items []service.HistoryItem, serverTime time.Time) httpapi.BuildList {
+// fromExecutor renders the backend's free-form metadata as the typed
+// ExecutorInfo the UI consumes. Absent name means no backend was configured, so
+// the build ran locally and there is nothing to report.
+func fromExecutor(meta map[string]string) *httpapi.ExecutorInfo {
+	if meta == nil || meta["executor"] == "" {
+		return nil
+	}
+	get := func(k string) *string {
+		if v := meta[k]; v != "" {
+			return &v
+		}
+		return nil
+	}
+	return &httpapi.ExecutorInfo{
+		Name:           meta["executor"],
+		Worker:         get("worker"),
+		JobUrl:         get("jobUrl"),
+		BuildUrl:       get("buildUrl"),
+		BuildNumber:    get("buildNumber"),
+		QueueUrl:       get("queueUrl"),
+		ArtifactoryUrl: get("artifactoryUrl"),
+	}
+}
+
+func fromHistory(items []service.HistoryItem, serverTime time.Time, maxConcurrent int) httpapi.BuildList {
 	out := httpapi.BuildList{
-		Builds:     make([]httpapi.HistoryItem, len(items)),
-		ServerTime: serverTime.UTC().Truncate(time.Millisecond),
+		Builds:        make([]httpapi.HistoryItem, len(items)),
+		ServerTime:    serverTime.UTC().Truncate(time.Millisecond),
+		MaxConcurrent: &maxConcurrent,
 	}
 	for i, it := range items {
 		out.Builds[i] = httpapi.HistoryItem{
@@ -616,6 +644,7 @@ func fromHistory(items []service.HistoryItem, serverTime time.Time) httpapi.Buil
 			Template:  it.Template,
 			CreatedAt: it.CreatedAt,
 			Summary:   fromSummary(it.Summary),
+			Worker:    optStr(it.Worker),
 		}
 	}
 	return out

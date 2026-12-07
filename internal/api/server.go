@@ -19,7 +19,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/open-edge-platform/image-composer-tool/internal/api/auth"
 	"github.com/open-edge-platform/image-composer-tool/internal/api/service"
+	"github.com/open-edge-platform/image-composer-tool/internal/api/store"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/logger"
 )
 
@@ -64,18 +66,40 @@ type Config struct {
 	// EdgePackPath is an optional Edge Pack catalog file; empty uses the
 	// embedded copy.
 	EdgePackPath string
+	// Executor, when set, runs builds somewhere other than this machine's ICT
+	// binary — the Jenkins farm or a privileged builder container. Nil keeps the
+	// local behaviour.
+	Executor service.Executor
+	// MaxConcurrent bounds builds in flight. Zero means one, which is correct for
+	// anything sharing this machine's mounts and loop devices.
+	MaxConcurrent int
+	// Auth identifies callers. Required: with SSO disabled it hands out a fixed
+	// development identity, which is a deliberate choice rather than the absence
+	// of one.
+	Auth *auth.Authenticator
+	// Store persists build history per user. Nil keeps history in memory and on
+	// disk only, and unattributed builds stay out of everyone's list.
+	Store store.Store
 }
 
 // Server holds the HTTP server's dependencies: its listen address and the
 // service that implements the API's behavior.
 type Server struct {
-	addr string
-	svc  *service.Service
+	addr  string
+	svc   *service.Service
+	auth  *auth.Authenticator
+	store store.Store
 }
 
 // New constructs a Server, building the underlying service (which loads and
 // validates the manifest and applies config defaults).
 func New(cfg Config) (*Server, error) {
+	if cfg.Auth == nil {
+		// Refused rather than defaulted: every ownership check reads the identity
+		// this attaches, and a nil authenticator would silently file every build
+		// under the same empty owner.
+		return nil, errors.New("api: an authenticator is required")
+	}
 	svc, err := service.New(service.Config{
 		TemplatesDir: cfg.TemplatesDir,
 		ICTBinary:    cfg.ICTBinary,
@@ -86,11 +110,14 @@ func New(cfg Config) (*Server, error) {
 
 		PackageReposPath: cfg.PackageReposPath,
 		EdgePackPath:     cfg.EdgePackPath,
+		Executor:         cfg.Executor,
+		MaxConcurrent:    cfg.MaxConcurrent,
+		Store:            cfg.Store,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &Server{addr: cfg.Addr, svc: svc}, nil
+	return &Server{addr: cfg.Addr, svc: svc, auth: cfg.Auth, store: cfg.Store}, nil
 }
 
 // Start registers routes and serves HTTP until ctx is cancelled or the
@@ -106,7 +133,9 @@ func New(cfg Config) (*Server, error) {
 // instead of being torn down with it.
 func (s *Server) Start(ctx context.Context) error {
 	log := logger.Logger()
-	handler := withMiddleware(s.routes())
+	// Auth covers the API only, and sits inside withMiddleware so CORS preflights
+	// and panic recovery still apply to rejected requests.
+	handler := withMiddleware(authenticateAPI(s.auth, s.routes()))
 
 	srv := &http.Server{
 		Addr:              s.addr,

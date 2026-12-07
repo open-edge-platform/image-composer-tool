@@ -83,11 +83,11 @@ func (s *Service) ValidateTemplate(templateYAML string) (*ValidationResult, erro
 // human-readable reason (the two are mutually exclusive) — the reason becomes a
 // validation issue rather than an error, so bad YAML is reported, not thrown.
 func yamlToJSONForValidation(templateYAML string) ([]byte, string) {
-	var raw interface{}
+	var raw map[string]interface{}
 	if err := yaml.Unmarshal([]byte(templateYAML), &raw); err != nil {
 		return nil, "invalid YAML: " + err.Error()
 	}
-	if raw == nil {
+	if len(raw) == 0 {
 		return nil, "template is empty"
 	}
 	if err := security.ValidateStructStrings(&raw, security.DefaultLimits()); err != nil {

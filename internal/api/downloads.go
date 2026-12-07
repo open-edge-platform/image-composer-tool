@@ -4,11 +4,13 @@
 package api
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 
+	"github.com/open-edge-platform/image-composer-tool/internal/api/service"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/logger"
 )
 
@@ -17,10 +19,13 @@ import (
 // application/yaml, text/plain, and application/octet-stream downloads poorly —
 // so they are hand-written handlers registered on the mux in routes().
 
-// handleBuildTemplate serves the exact template file that was built, as a
-// download, so the operator can inspect or reuse the resolved YAML.
+// handleBuildTemplate serves the build's resolved template — the YAML compose
+// returned for its selection — as a download.
 func (s *Server) handleBuildTemplate(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !s.requireOwner(w, r, id) {
+		return
+	}
 	b, ok := s.svc.Build(id)
 	if !ok {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "build not found")
@@ -47,6 +52,9 @@ func (s *Server) handleBuildTemplate(w http.ResponseWriter, r *http.Request) {
 // once a build has finished (the log file is written at completion).
 func (s *Server) handleBuildLogFile(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !s.requireOwner(w, r, id) {
+		return
+	}
 	b, ok := s.svc.Build(id)
 	if !ok {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "build not found")
@@ -57,9 +65,28 @@ func (s *Server) handleBuildLogFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "no log file for this build")
 		return
 	}
+	f, err := os.Open(logFile)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "no log file for this build")
+		return
+	}
+	defer func() { _ = f.Close() }()
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", "compose-"+id+".log"))
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	http.ServeFile(w, r, logFile)
+	// The same lines the live stream showed: the farm's plumbing stays hidden.
+	filter := &logDisplayFilter{}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for sc.Scan() {
+		for _, line := range filter.apply(sc.Text()) {
+			_, _ = io.WriteString(w, line+"\n")
+		}
+	}
+	if res := b.Result(); res.Status != "" {
+		for _, line := range filter.finish(res.Status != service.StatusSuccess) {
+			_, _ = io.WriteString(w, line+"\n")
+		}
+	}
 }
 
 // handleBuildArtifactDownload serves a single build artifact by name as a
@@ -68,6 +95,9 @@ func (s *Server) handleBuildLogFile(w http.ResponseWriter, r *http.Request) {
 // the service. Large files stream chunk-by-chunk rather than buffering.
 func (s *Server) handleBuildArtifactDownload(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !s.requireOwner(w, r, id) {
+		return
+	}
 	name := r.PathValue("name")
 	rc, filename, err := s.svc.OpenArtifact(r.Context(), id, name)
 	if err != nil {

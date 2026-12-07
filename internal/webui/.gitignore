@@ -3,4 +3,6 @@
 # //go:embed always has a target.
 dist/assets/
 dist/favicon.svg
+# Copied from web/public/ by the vite build, exactly like favicon.svg above, and
+# referenced by App.tsx. Was missing here, so every build left it as untracked noise.
 dist/intel-logo.svg

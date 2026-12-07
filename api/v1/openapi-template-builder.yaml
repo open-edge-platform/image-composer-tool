@@ -40,6 +40,8 @@ tags:
     description: Package repositories and package search for the Advanced tab
   - name: Builds
     description: Trigger and monitor image builds
+  - name: Server
+    description: Information about the running server itself
 
 paths:
   # ─────────────────────────────────────────────────────────────────────
@@ -63,6 +65,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Manifest"
+
+  # ─────────────────────────────────────────────────────────────────────
+  # Server
+  # ─────────────────────────────────────────────────────────────────────
+
+  /version:
+    get:
+      tags: [Server]
+      operationId: getVersion
+      summary: Get the version of the running server
+      description: |
+        Returns the build metadata stamped into the server binary — the same
+        values `image-composer-tool version` prints — so a user of a hosted
+        instance can tell exactly which release they are using. The web UI is
+        embedded in the same binary, so this is also the UI's version.
+      responses:
+        "200":
+          description: Server build metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VersionInfo"
 
   # ─────────────────────────────────────────────────────────────────────
   # Packages (Advanced tab)
@@ -808,6 +832,26 @@ components:
             combination whose template is not yet ready: the UI lists it but
             grays it out and refuses to compose/build it.
           example: ubuntu24-x86_64-robotics-jazzy-iso.yml
+
+    VersionInfo:
+      type: object
+      description: |
+        Build metadata of the running server. A field the build did not stamp
+        carries its development default ("unknown" for commit and buildDate).
+      required: [version, commit, buildDate]
+      properties:
+        version:
+          type: string
+          description: Release version, e.g. "2026.3.0".
+          example: "2026.3.0"
+        commit:
+          type: string
+          description: Short commit SHA the server was built from.
+          example: "a1b2c3d"
+        buildDate:
+          type: string
+          description: UTC date the server was built, YYYY-MM-DD.
+          example: "2026-11-02"
 
     Manifest:
       type: object
@@ -1783,9 +1827,12 @@ components:
         serverToken:
           type: boolean
           description: |
-            True when a build would get a token without one entered for it,
-            from the server's `oep_installer.token_file` or, without `--sudo`,
-            its environment.
+            True when a build would get a token without one entered for it.
+            Only a build that runs on the server's own host can: from the
+            server's `oep_installer.token_file`, or from its environment when
+            builds do not run under sudo. A build dispatched to a farm worker
+            gets only the token entered for it, so this is false whenever the
+            server builds on a farm.
 
     ValidationResponse:
       type: object
@@ -1852,11 +1899,12 @@ components:
           description: |
             A GitHub token for this build only, used to download the template's
             `systemConfig.oepInstaller` files from a private repository. The
-            server passes it to the build as a private file it deletes when the
-            build process exits, and ignores it for a template without
-            `oepInstaller`. It is never stored or logged, so retrying the build
-            does not reuse it. Kept out of `compose` because the compose
-            selection is stored with the build for retry.
+            server hands it to the build out of band — a private file for a
+            local build, a masked job parameter for a farm build — and ignores
+            it for a template without `oepInstaller`. It is never stored or
+            logged, so retrying the build does not reuse it. Kept out of
+            `compose` because the compose selection is stored with the build for
+            retry.
 
     BuildAccepted:
       type: object
@@ -1977,13 +2025,6 @@ components:
         templateUrl:
           type: string
           description: Download URL for the resolved template
-        templatePath:
-          type: string
-          description: >
-            On-disk path of the template this build ran against — the archived,
-            fully-resolved copy for an Advanced-mode build, or the curated
-            template itself otherwise. Present so the UI can list the template
-            alongside the build's other outputs.
         workDir:
           type: string
         cacheDir:
@@ -2004,6 +2045,42 @@ components:
             $ref: "#/components/schemas/Artifact"
         residual:
           $ref: "#/components/schemas/ResidualIssue"
+        executor:
+          $ref: "#/components/schemas/ExecutorInfo"
+        createdAt:
+          type: string
+          format: date-time
+          description: |
+            When the build was started. The UI needs it to show how long a
+            dispatch has been waiting, correctly across a page reload.
+
+    ExecutorInfo:
+      type: object
+      description: |
+        Where this build actually ran. Absent when it ran against the machine's
+        own ICT binary; present when a build backend was configured.
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: Backend id, "jenkins-farm"
+        worker:
+          type: string
+          description: Jenkins worker the build was dispatched to, e.g. "worker-04"
+        jobUrl:
+          type: string
+          description: The worker job in Jenkins
+        buildUrl:
+          type: string
+          description: This run in Jenkins, pipeline-explorer view
+        buildNumber:
+          type: string
+        queueUrl:
+          type: string
+          description: Queue item, before Jenkins assigns a build number
+        artifactoryUrl:
+          type: string
+          description: Directory the artifacts were published to
 
     HistoryItem:
       type: object
@@ -2021,6 +2098,11 @@ components:
           format: date-time
         summary:
           $ref: "#/components/schemas/ComposeSummary"
+        worker:
+          type: string
+          description: |
+            Jenkins worker that ran this build, so the history list can label a
+            row without fetching its details.
 
     BuildList:
       type: object
@@ -2034,6 +2116,13 @@ components:
           type: string
           format: date-time
           description: Server time at response generation, used to correct client clock skew.
+        maxConcurrent:
+          type: integer
+          description: |
+            How many builds may run at once. One when builds run on this machine,
+            since they share its mounts and loop devices; higher when they are
+            dispatched to a farm, where each occupies its own worker. The UI uses
+            it to decide whether to offer another compose rather than guessing.
 
     # ── Common ──
 

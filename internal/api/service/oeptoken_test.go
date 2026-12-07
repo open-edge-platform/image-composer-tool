@@ -182,12 +182,15 @@ func TestOEPInstallerServerToken(t *testing.T) {
 	uses.SystemConfig.OEPInstaller.Modules = []string{"m"}
 	tests := []struct {
 		name, env, tokenFile string
-		sudo, want           bool
+		sudo, farm, want     bool
 	}{
-		{"nothing configured", "", "", false, false},
-		{"configured token file", "", "/etc/token", true, true},
-		{"environment without sudo", "token", "", false, true},
-		{"environment under sudo does not reach the build", "token", "", true, false},
+		{"nothing configured", "", "", false, false, false},
+		{"configured token file", "", "/etc/token", true, false, true},
+		{"environment without sudo", "token", "", false, false, true},
+		{"environment under sudo does not reach the build", "token", "", true, false, false},
+		// A farm worker gets only the token entered for the build.
+		{"configured token file does not reach a farm build", "", "/etc/token", false, true, false},
+		{"environment does not reach a farm build", "token", "", false, true, false},
 	}
 	orig := *config.Global()
 	t.Cleanup(func() { config.SetGlobal(&orig) })
@@ -199,6 +202,9 @@ func TestOEPInstallerServerToken(t *testing.T) {
 			cfg.OEPInstaller.TokenFile = tt.tokenFile
 			config.SetGlobal(&cfg)
 			s := &Service{cfg: Config{Sudo: tt.sudo}}
+			if tt.farm {
+				s.cfg.Executor = &yamlCapturingExecutor{}
+			}
 			if got := s.oepInstallerInfo(uses); !got.Uses || got.ServerToken != tt.want {
 				t.Errorf("oepInstallerInfo = %+v, want Uses and ServerToken %v", got, tt.want)
 			}

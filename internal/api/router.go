@@ -6,6 +6,7 @@ package api
 import (
 	"io/fs"
 	"net/http"
+	"strings"
 
 	httpapi "github.com/open-edge-platform/image-composer-tool/internal/api/http"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/logger"
@@ -34,6 +35,7 @@ func (s *Server) routes() *http.ServeMux {
 	// and package-search streams (text/event-stream), file/binary downloads
 	// (YAML / text / octet-stream), and build retry (not yet in the contract).
 	mux.HandleFunc("GET /api/v1/packages/search/stream", s.handleSearchPackageStream)
+	mux.HandleFunc("GET /api/v1/me", s.handleMe)
 	mux.HandleFunc("GET /api/v1/builds/{id}/logs", s.handleBuildLogs)
 	mux.HandleFunc("GET /api/v1/builds/{id}/template", s.handleBuildTemplate)
 	mux.HandleFunc("GET /api/v1/builds/{id}/logfile", s.handleBuildLogFile)
@@ -61,13 +63,27 @@ func (s *Server) routes() *http.ServeMux {
 func spaHandler(assets fs.FS) http.Handler {
 	fileServer := http.FileServer(http.FS(assets))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Serve the file if it exists; otherwise hand back index.html (SPA route).
 		p := r.URL.Path
 		if p != "/" {
 			if _, err := fs.Stat(assets, p[1:]); err != nil {
+				// A missing bundle must 404 rather than fall through to index.html.
+				// Vite emits content-hashed filenames, so a request for one this build
+				// does not have comes from a stale cached index.html — and answering it
+				// with HTML at status 200 makes the browser refuse to execute the
+				// script and render nothing, with no error to go on.
+				if strings.HasPrefix(p, "/assets/") {
+					http.NotFound(w, r)
+					return
+				}
 				r = r.Clone(r.Context())
 				r.URL.Path = "/"
 			}
+		}
+		if r.URL.Path == "/" {
+			// index.html names this build's hashed bundles, so a cached copy outlives
+			// the files it points at. The bundles themselves are immutable by virtue
+			// of the hash and are left cacheable.
+			w.Header().Set("Cache-Control", "no-cache")
 		}
 		fileServer.ServeHTTP(w, r)
 	})
