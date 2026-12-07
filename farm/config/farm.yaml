@@ -1,0 +1,41 @@
+# ICT farm configuration. Both pipelines read it with readTrusted:
+#   pipelines/worker-seed/Jenkinsfile  stamps the defaults into every worker job
+#   pipelines/worker/Jenkinsfile       re-applies them on every build
+# Quote every value: these become Jenkins string parameters. Set them for your
+# Jenkins: the agent label, the workspace root, the two credentials and the
+# artifact store below are examples.
+
+# Defaults of the worker job parameters noted on the right. Which ICT builds
+# is decided by the image alone, the worker's BUILDER_IMAGE, pulled for every
+# build. Its default is the seed's BUILDER_IMAGE, which starts out as
+# config/ict-builder-image.txt.
+worker:
+  nodeLabel: "ict-build"                                              # NODE_LABEL
+  # ICT_BUILD_CMD: only its flags may change. The pasted TEMPLATE_YAML lands at
+  # image-templates/_ict_qa_active.yml in the image's ICT tree.
+  ictBuildCmd: "image-composer-tool build image-templates/_ict_qa_active.yml"
+
+# Default CUSTOM_WORKSPACE: <root>/<prefix><job name, non-alphanumerics as _>/,
+# e.g. worker-01 -> /var/lib/ict-farm/workspace/ICT_farm_worker_01/.
+workspace:
+  root: "/var/lib/ict-farm/workspace"
+  prefix: "ICT_farm_"
+
+# Worker seed: what it generates, and where the generated jobs load
+# farm/pipelines/worker/Jenkinsfile from: this repository.
+seed:
+  workerCount: "10"
+  workerFolder: "workers"
+  jobPrefix: "worker-"
+  repoUrl: "https://github.com/open-edge-platform/image-composer-tool.git"
+  branch: "main"
+  # A Jenkins credential that can read repoUrl; a public repository needs none,
+  # but the pipelines name one.
+  credentialsId: "ict-farm-git"
+
+# PUBLISH uploads to https://<server>/artifactory/<repo>/<job name>/<yyyyMMdd-HHmm>/
+artifactory:
+  server: "artifactory.example.com"
+  repo: "ict-images"
+  # A Jenkins username/password credential that may deploy to repo.
+  credentialsId: "ict-farm-artifactory"

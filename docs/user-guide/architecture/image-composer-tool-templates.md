@@ -1479,10 +1479,11 @@ read access, for example the one the GitHub CLI stores
 versions). ICT uses the first of these that is set:
 
 1. `build --oep-installer-token-file FILE`: a file holding the token for that
-   build only. The Web UI uses this for a token entered for one build.
+   build only.
 2. `ICT_OEP_INSTALLER_TOKEN`: the token itself, for a build run from a shell.
 3. `ICT_OEP_INSTALLER_TOKEN_FILE`: the path of a file holding the token, such
-   as a mounted Docker or Kubernetes secret.
+   as a mounted Docker or Kubernetes secret. A farm worker passes a token
+   entered in the web UI for one build this way.
 4. `oep_installer.token_file` in the global configuration file: the path of a
    file holding the token. Use this when ICT runs under `sudo`, which does not
    pass the variables above through.
