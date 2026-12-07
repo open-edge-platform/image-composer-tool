@@ -219,7 +219,9 @@ GitHub tokens for private repositories, and recovery are described in
 The Fed Aero OEP Installer blueprint templates, such as
 `ubuntu24-x86_64-fedaero-handheld-blueprint-docker-unattended-iso.yml`, extend
 these EdgePack templates this way with a public package list, so they need no
-GitHub token.
+GitHub token. To check, troubleshoot, rerun, or verify the OEP Installer on the
+installed system, see
+[Check the OEP Installer on a Deployed System](./oep-installer.md).
 
 ### Boot entry
 

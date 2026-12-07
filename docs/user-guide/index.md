@@ -62,6 +62,7 @@ To build from the command line in a Docker container, see the
 | [Bare-Metal Networking + SSH](./configuration/configure-baremetal-network-ssh.md) | DHCP + SSH for a Debian 13 overlay on bare metal |
 | [Multiple Repos](./configuration/configure-multiple-package-repositories.md)      | Using multiple package repositories      |
 | [Unattended ISO Installer](./get-started/unattended-iso-provisioning.md)         | Hands-free install with users, SSH keys, proxy, cloud-init, and boot-time provisioning |
+| [Check the OEP Installer](./get-started/oep-installer.md)                         | Check, troubleshoot, rerun, and verify the OEP Installer's first-boot run on a deployed system |
 
 ## Get Help
 
@@ -92,6 +93,7 @@ Installation <./get-started/installation.md>
 Usage Guide <./get-started/usage-guide.md>
 AI Template Generation (RAG) <./get-started/ai-template-generation.md>
 Unattended ISO Installer <./get-started/unattended-iso-provisioning.md>
+Check the OEP Installer <./get-started/oep-installer.md>
 
 :::
 
