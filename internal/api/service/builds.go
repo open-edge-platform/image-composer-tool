@@ -791,11 +791,11 @@ func (s *Service) CancelInFlightBuilds(setupGrace time.Duration) {
 // whole tree (sudo → ICT → helpers), giving ICT the chance to tear down mounts
 // and loop devices before exiting.
 //
-// Cross-sudo caveat: the server runs non-root and the build runs under `sudo`,
-// so the process group is root-owned. A non-root process can't signal it, so
-// under --sudo we deliver the signal as root via `sudo -n kill`. This requires a
-// scoped sudoers rule for the kill (see serve.go's --sudo help). Without --sudo
-// (dev/root), we signal the group directly.
+// Cross-sudo caveat: in sudo mode (Config.Sudo) the server runs non-root and the
+// build runs under `sudo`, so the process group is root-owned. A non-root
+// process can't signal it, so in sudo mode we deliver the signal as root via
+// `sudo -n kill`, which needs a sudoers rule scoped to that kill. Otherwise
+// (the server runs as root), we signal the group directly.
 func (s *Service) signalCancel(pgid int) error {
 	if pgid <= 0 {
 		return fmt.Errorf("no process group recorded for build")
@@ -890,7 +890,7 @@ func isKillTargetGone(out string) bool {
 }
 
 // LogCancelSupport reports, at startup, the exact command the server will use to
-// cancel a build under --sudo. Cancellation is the one privileged operation whose
+// cancel a build in sudo mode. Cancellation is the one privileged operation whose
 // sudoers rule cannot be verified until a user actually clicks Cancel — possibly
 // an hour into a build — so surfacing the resolved binary up front turns a
 // late-breaking "a password is required" into something an operator can check
@@ -898,9 +898,8 @@ func isKillTargetGone(out string) bool {
 //
 // The server invokes a bare `sudo -n kill`, so sudo resolves the binary against
 // its own secure_path at runtime. We therefore log the path resolveSudoHelper
-// finds on that same secure_path — the exact path `serve --print-sudoers`
-// names in the generated rule — so the logged command and the generated rule
-// always agree.
+// finds on that same secure_path, which is the path a sudoers rule for the kill
+// has to name.
 func LogCancelSupport(sudo bool) {
 	if !sudo {
 		return
@@ -1103,15 +1102,15 @@ func (s *Service) buildCommand(templatePath, workDir, cacheDir string, overlay b
 		// NAME=value assignments ahead of the command set the invoked process's
 		// environment directly; sudo strips them from the command it matches
 		// against the sudoers rule, so this still resolves to the scoped
-		// "<ICTPath> build *" rule (see sudoers.go's env_keep for these
-		// variables, which is what lets sudo honor them without SETENV).
+		// "<ICTPath> build *" rule (an env_keep for these variables in that
+		// rule is what lets sudo honor them without SETENV).
 		//
 		// Only forward a variable that's actually set: sudo rejects an
 		// unrecognized NAME=value assignment outright ("not allowed to set
 		// the following environment variables") unless the sudoers env_keep
 		// rule for it is installed, so an always-present empty NO_PROXY=
-		// would break every --sudo build on a host that has no proxy
-		// configured and hasn't re-run the sudoers generator for this rule.
+		// would break every sudo-mode build on a host that has no proxy
+		// configured and whose sudoers rule has no env_keep for it.
 		sudoArgs := []string{"-n"}
 		for _, p := range proxyEnvNames {
 			for _, name := range p.names {

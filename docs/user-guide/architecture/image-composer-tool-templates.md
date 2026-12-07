@@ -1484,8 +1484,8 @@ versions). ICT uses the first of these that is set:
 3. `ICT_OEP_INSTALLER_TOKEN_FILE`: the path of a file holding the token, such
    as a mounted Docker or Kubernetes secret.
 4. `oep_installer.token_file` in the global configuration file: the path of a
-   file holding the token. Use this for the Web UI with `serve --sudo`, which
-   does not pass the variables above through `sudo`.
+   file holding the token. Use this when ICT runs under `sudo`, which does not
+   pass the variables above through.
 
 Keep a token file owned by root with mode `0600`; ICT warns when other users
 can read it. ICT sends the token only to GitHub hosts and never logs it.
@@ -1896,8 +1896,8 @@ manifest combination that makes them reachable.
 
 #### Repositories Only a Template Declares
 
-A template served from outside this repository, through `serve --manifest` and
-`--templates-dir`, can declare a repository the catalog does not carry, such as
+A template served from outside this repository, through the web UI backend's
+`--manifest` and `--templates-dir`, can declare a repository the catalog does not carry, such as
 a vendor snapshot or a PPA only that template uses. `POST /templates/compose`
 reports each one too: its id, prefixed `template-`, is in `templateRepos`, and
 `templateOnlyRepos` carries a catalog-shaped entry for it, built from the

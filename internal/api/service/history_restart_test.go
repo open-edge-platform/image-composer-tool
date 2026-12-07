@@ -127,8 +127,8 @@ func TestListBuildsKeepsLiveBuildRunning(t *testing.T) {
 // shadowing /usr/bin/kill, the command sudo runs is not necessarily the one the
 // operator assumed, so the sudoers rule must name the path sudo will actually
 // pick. resolveSudoHelper resolves that path (probing sudo's secure_path), and it
-// is what both the generated rule and the startup log report — so the rule and
-// the invocation agree. It must always return an absolute path ending in "kill".
+// is what the startup log reports, so an operator can write the rule to match.
+// It must always return an absolute path ending in "kill".
 func TestKillPathIsAbsolute(t *testing.T) {
 	p := resolveSudoHelper("kill")
 	if !filepath.IsAbs(p) {
@@ -139,9 +139,9 @@ func TestKillPathIsAbsolute(t *testing.T) {
 	}
 }
 
-// The resolution is deterministic, so the path logged at startup is the path the
-// generated sudoers rule names — an operator scoping a rule from `--print-sudoers`
-// (or the startup line) must not find a different binary resolved at cancel time.
+// The resolution is deterministic, so the path logged at startup is the path
+// sudo runs at cancel time: an operator scoping a rule from the startup line
+// must not find a different binary resolved when a build is cancelled.
 func TestKillPathIsStable(t *testing.T) {
 	if a, b := resolveSudoHelper("kill"), resolveSudoHelper("kill"); a != b {
 		t.Fatalf("resolveSudoHelper(kill) returned %q then %q; must be stable", a, b)

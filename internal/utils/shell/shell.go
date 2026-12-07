@@ -83,7 +83,7 @@ func ctxOrBackground() context.Context {
 //
 // Privilege note: the kill(-pgid) in Cancel is issued by this Go process. ICT
 // is expected to run as root (the documented `sudo -E image-composer-tool
-// build …`, and `serve --sudo`), so the parent and the root-owned sudo/tool
+// build …`), so the parent and the root-owned sudo/tool
 // children share the privilege needed for the signal to land. If ICT is ever
 // run as a non-root user relying only on the per-command `sudo` prefix, the
 // signal to the root-owned children would fail with EPERM and they would
@@ -680,13 +680,11 @@ var geteuid = os.Geteuid
 // sudoPrefix returns the "sudo " command prefix only when elevation is actually
 // needed — i.e. when the process is not already root.
 //
-// ICT is documented to run as root: the CLI via `sudo -E image-composer-tool
-// build …`, and the web server (serve --sudo) via `sudo -n image-composer-tool
-// build …`. In both cases the ICT process itself is already euid 0, so an inner
-// `sudo` prepended to each spawned command is a redundant root→root elevation
-// that only forks an extra sudo process per command (and, on the serve path,
-// would otherwise need its own sudoers entry). When euid == 0 we omit it and the
-// command runs directly as the already-root process.
+// ICT is documented to run as root, via `sudo -E image-composer-tool build …`,
+// so the ICT process itself is already euid 0, and an inner `sudo` prepended to
+// each spawned command is a redundant root→root elevation that only forks an
+// extra sudo process per command. When euid == 0 we omit it and the command
+// runs directly as the already-root process.
 //
 // When euid != 0 the prefix is kept so a non-root invocation still elevates each
 // command through sudo (the per-command sudo model). Note kill/kill semantics

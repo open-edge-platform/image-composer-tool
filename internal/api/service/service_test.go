@@ -374,7 +374,7 @@ func TestBuildCommand(t *testing.T) {
 	if !slices.Contains(args, "--cache-dir") || !slices.Contains(args, "/tmp/cd") {
 		t.Fatalf("missing --cache-dir in %v", args)
 	}
-	// The --no-proxy composition override is forwarded even without --sudo:
+	// The --no-proxy composition override is forwarded even without sudo mode:
 	// it reaches systemConfig.proxy via a plain CLI flag, not a sudo env_keep.
 	if !slices.Contains(args, "--no-proxy") || !slices.Contains(args, "internal.example.com,localhost,127.0.0.1") {
 		t.Fatalf("missing --no-proxy override in %v", args)
@@ -414,8 +414,8 @@ func TestBuildCommandConfigPath(t *testing.T) {
 // Hosts with no proxy configured must not gain an always-empty NO_PROXY=/
 // no_proxy= on the sudo command line: sudo rejects any NAME=value assignment
 // not covered by its sudoers env_keep rule, so an unconditional empty
-// assignment would break --sudo builds on every install that hasn't re-run
-// the sudoers generator for this change. The same applies to the --no-proxy
+// assignment would break sudo-mode builds on every host whose sudoers rule
+// has no env_keep for these variables. The same applies to the --no-proxy
 // (etc.) CLI overrides: an always-present empty value would needlessly clear
 // a template's own systemConfig.proxy.
 func TestBuildCommandSudoOmitsEmptyProxyVars(t *testing.T) {
