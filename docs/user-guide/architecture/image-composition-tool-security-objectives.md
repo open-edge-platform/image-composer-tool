@@ -112,8 +112,7 @@ image or corrupt generated configuration:
   build time from `ICT_OEP_INSTALLER_TOKEN`, or from a file that
   `build --oep-installer-token-file`, `ICT_OEP_INSTALLER_TOKEN_FILE` or the
   global configuration's `oep_installer.token_file` names. The file form keeps the token off command
-  lines (the Web UI's `serve --sudo` passes only a path) and out of
-  `docker inspect`; ICT warns when other users can read the file. The token is
+  lines and out of `docker inspect`; ICT warns when other users can read the file. The token is
   sent only to GitHub hosts, is never logged, and is not written to the image
   or to the template carried on the ISO.
 * A token entered in the Web UI for one build travels in the build request,

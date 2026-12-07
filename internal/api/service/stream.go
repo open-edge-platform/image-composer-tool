@@ -163,8 +163,8 @@ func (s *Service) OpenArtifact(ctx context.Context, id, name string) (io.ReadClo
 	// /tmp -> /private/tmp), which would otherwise make every artifact look like
 	// an escape.
 	//
-	// EvalSymlinks needs traverse permission on every path component. Under
-	// --sudo, ICT creates the nested output dirs as root:root 0700, so the
+	// EvalSymlinks needs traverse permission on every path component. In sudo
+	// mode, ICT creates the nested output dirs as root:root 0700, so the
 	// unprivileged server gets EACCES here on exactly the paths it is meant to
 	// serve. A permission error therefore is not evidence of an escape — we fall
 	// back to the lexical result. A non-existent path is reported as 404: the
