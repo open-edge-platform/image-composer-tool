@@ -59,8 +59,8 @@ systemConfig:
     # names 7.0.0-42 headers and tools, matching the parent's kernel: a list
     # for another kernel needs the parent's kernel to change with it. To follow a
     # newer list, update sbomUrl and sbomSha256 together.
-    sbomUrl: https://raw.githubusercontent.com/open-edge-platform/edge-ai-libraries/5459966baf9ce2a3bbe6b5ab9c1b5434e7fa3320/frameworks/oep-installer-cli/rendered/sbom-handheld-blueprint-docker-ubuntu-26.04.yaml
-    sbomSha256: 70a01eca504797c970e9ed2f15b840aab1df137f989c3aaae0796cbd7a38122d
+    sbomUrl: https://raw.githubusercontent.com/open-edge-platform/edge-ai-libraries/40fc4af138ff419d8c9a6951e28985286e15593e/frameworks/oep-installer-cli/rendered/sbom-handheld-blueprint-docker-ubuntu-26.04.yaml
+    sbomSha256: 8847b9474ce4694845e53a1998e0ef1ce15e93b401dff88355c3b4f59199b104
     # An existing systemConfig.users entry: the parent's `admin` (its login key
     # is passed at build time with --ssh-authorized-key admin=FILE).
     user: admin
