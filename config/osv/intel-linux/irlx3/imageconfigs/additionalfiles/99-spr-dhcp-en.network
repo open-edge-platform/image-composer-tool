@@ -1,0 +1,7 @@
+# Fallback DHCP on wired NICs for SPR bare metal, where cloud-init may find no
+# datasource. Lower-numbered .network files (cloud-init, user) take precedence.
+[Match]
+Name=en*
+
+[Network]
+DHCP=yes

@@ -1,0 +1,117 @@
+metadata:
+  description: Intel Reference Linux 3 SPR installer ISO
+  use_cases:
+    - SPR bare metal installation
+  keywords: [irlx, intel, spr, installer, iso]
+
+image:
+  name: intel-linux-spr-x86_64-iso
+  version: "3.0"
+
+target:
+  os: intel-linux
+  dist: irlx3
+  arch: x86_64
+  imageType: iso
+
+systemConfig:
+  name: intel-linux-spr-x86_64-iso
+  hostname: intellinux-spr
+  packages:
+    - grub2
+    - filesystem
+    - bash
+    - ca-certificates
+    - chrony
+    - cloud-init
+    - cpio
+    - cronie
+    - curl
+    - dbus
+    - dnf5
+    - dracut
+    - e2fsprogs
+    - irlx-release
+    - irlx-repos
+    - findutils
+    - firewalld
+    - gawk
+    - glibc
+    - grep
+    - grub2-efi-binary
+    - grubby
+    - gzip
+    - iproute
+    - iputils
+    - irqbalance
+    - libgcc-atomic
+    - libselinux-utils
+    - ncurses-libs
+    - openssh-server
+    - openssl
+    - procps-ng
+    - python3
+    - python3-pyserial
+    - rpm
+    - rpm-libs
+    - shadow-utils
+    - sed
+    - shim
+    - sudo
+    - systemd
+    - systemd-networkd
+    - systemd-resolved
+    - systemd-udev
+    - tdnf
+    - tzdata
+    - util-linux
+    - zlib
+    - dmidecode
+    - pciutils
+    - usbutils
+    - lshw
+    - ipmitool
+    - msr-tools
+    - i2c-tools
+    - efibootmgr
+    - mokutil
+    - linux-firmware
+    - linux-firmware-ice
+    - linux-firmware-qat
+    - ndctl
+    - daxctl
+    - cxl-cli
+    - numactl
+    - hwloc
+    - rasdaemon
+    - kexec-tools
+    - intel-cmt-cat
+    - powertop
+    - tuned
+    - nvme-cli
+    - smartmontools
+    - sg3_utils
+    - mdadm
+    - lvm2
+    - xfsprogs
+    - dosfstools
+    - ethtool
+    - tcpdump
+    - vim
+    - less
+    - tar
+    - git
+    - qemu-kvm
+    - qemu-img
+    - libvirt-daemon-kvm
+    - libvirt-client
+    - edk2-ovmf
+    - kbd
+  kernel:
+    name: kernel-irlx-spr
+    cmdline: "console=tty0 console=ttyS0,115200n8 intel_iommu=on loglevel=4"
+    packages:
+      - kernel-irlx-spr
+  configurations:
+    - cmd: "passwd -l root"
+    - cmd: "bash /usr/local/lib/irlx/intel-linux-setup-boot.sh ttyS0 5"

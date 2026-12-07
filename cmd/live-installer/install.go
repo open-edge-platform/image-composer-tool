@@ -125,7 +125,7 @@ func dependencyCheck(targetOs string) error {
 	// Check if required host dependencies are installed
 	var dependencyInfo map[string]string
 	switch targetOs {
-	case "azure-linux":
+	case "azure-linux", "intel-linux":
 		dependencyInfo = map[string]string{
 			"mkfs.fat": "dosfstools", // For the FAT32 boot partition creation
 			//"sbsign":   "sbsigntool", // For the UKI image creation

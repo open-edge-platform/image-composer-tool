@@ -52,6 +52,7 @@ The provider encapsulates all OS-specific logic while maintaining a consistent i
 
 **Supported Providers:**
 - **Azure Linux** (azl3) - RPM-based distribution
+- **Intel Reference Linux** (irlx3) - independent RPM-based SPR ISO provider
 - **Edge Microvisor Toolkit** (emt3) - Specialized edge OS
 - **eLxr** (elxr12) - Wind River embedded Linux
 - **Ubuntu** (ubuntu24) - Debian-based distribution

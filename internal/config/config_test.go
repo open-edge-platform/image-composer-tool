@@ -600,6 +600,7 @@ func TestAllSupportedProviders(t *testing.T) {
 		version  string
 	}{
 		{"azure-linux", "azl3", "AzureLinux3", "3"},
+		{"intel-linux", "irlx3", "IntelLinux3", "3.0"},
 		{"emt", "emt3", "EMT3.0", "3.0"},
 		{"elxr", "elxr12", "eLxr12", "12"},
 		{"ubuntu", "ubuntu24", "Ubuntu24", "24.04"},

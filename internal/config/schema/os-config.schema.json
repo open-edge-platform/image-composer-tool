@@ -12,7 +12,7 @@
         "dist": {
           "type": "string",
           "description": "Distribution identifier",
-          "enum": ["azl3", "emt3", "elxr12", "elxr13", "aria", "bianca", "ubuntu24", "ubuntu26", "rcd10", "debian13"]
+          "enum": ["azl3", "irlx3", "emt3", "elxr12", "elxr13", "aria", "bianca", "ubuntu24", "ubuntu26", "rcd10", "debian13"]
         },
         "arch": {
           "type": "string",
@@ -122,7 +122,7 @@
               "^(x86_64|aarch64|armv7hl)$": {
                 "properties": {
                   "dist": {
-                    "const": "azl3"
+                    "enum": ["azl3", "irlx3"]
                   }
                 }
               }

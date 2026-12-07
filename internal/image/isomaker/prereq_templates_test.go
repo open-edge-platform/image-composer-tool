@@ -31,6 +31,7 @@ func TestBasePlatformInstallerEnvironmentFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, path := range []string{
 		"../../../image-templates/ubuntu24/ubuntu24-x86_64-edgepack-unattended-iso.yml",
 		"../../../image-templates/ubuntu24/ubuntu24-x86_64-edgepack-server-unattended-iso.yml",
@@ -69,4 +70,68 @@ func TestBasePlatformInstallerEnvironmentFiles(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestIRLXInstallerEnvironmentPath(t *testing.T) {
+	orig := config.Global()
+	t.Cleanup(func() { config.SetGlobal(orig) })
+	g := *orig
+	g.ConfigDir = "../../../config"
+	config.SetGlobal(&g)
+
+	tmpl, err := config.LoadAndMergeTemplate("../../../image-templates/irlx3/irlx3-x86_64-spr-iso.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateAdditionalFiles(tmpl); err != nil {
+		t.Fatalf("IRLx target assets: %v", err)
+	}
+	wantFiles := map[string]string{
+		"/etc/systemd/network/99-spr-dhcp-en.network":                              "99-spr-dhcp-en.network",
+		"/etc/systemd/system/systemd-networkd-wait-online.service.d/override.conf": "systemd-networkd-wait-online-override.conf",
+		"/etc/tdnf/tdnf.conf":                           "tdnf.conf",
+		"/usr/local/lib/irlx/intel-linux-setup-boot.sh": "intel-linux-setup-boot.sh",
+	}
+	files := tmpl.GetAdditionalFileInfo()
+	if len(files) != len(wantFiles) {
+		t.Fatalf("resolved IRLx target assets = %d, want %d", len(files), len(wantFiles))
+	}
+	for _, file := range files {
+		name, ok := wantFiles[file.Final]
+		if !ok {
+			t.Errorf("unexpected or duplicate IRLx target %q", file.Final)
+			continue
+		}
+		wantPath, err := filepath.Abs(filepath.Join(
+			"../../../config/osv/intel-linux/irlx3/imageconfigs/additionalfiles", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if file.Local != wantPath {
+			t.Errorf("source for %s = %s, want %s", file.Final, file.Local, wantPath)
+		}
+		delete(wantFiles, file.Final)
+	}
+	initrdPath, err := tmpl.GetInitramfsTemplate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	initrd, err := config.LoadAndMergeTemplate(initrdPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.Abs("../../../../build/image-composer/live-installer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range initrd.SystemConfig.AdditionalFiles {
+		if isLiveInstaller(file.Local) {
+			got, err := filepath.Abs(filepath.Join(filepath.Dir(initrdPath), file.Local))
+			if err != nil || got != want {
+				t.Fatalf("installer path = %s, error = %v; want %s", got, err, want)
+			}
+			return
+		}
+	}
+	t.Fatal("IRLx initrd is missing live-installer")
 }

@@ -1,0 +1,6 @@
+x86_64:
+  dist: irlx3
+  arch: x86_64
+  pkgType: rpm
+  chrootenvConfigFile: chrootenvconfigs/chrootenv_x86_64.yml
+  releaseVersion: "3.0"

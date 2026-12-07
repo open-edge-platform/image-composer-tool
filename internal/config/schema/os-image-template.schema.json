@@ -29,7 +29,7 @@
         "os": {
           "type": "string",
           "description": "Target operating system",
-          "enum": ["azure-linux", "edge-microvisor-toolkit", "wind-river-elxr", "ubuntu", "redhat-compatible-distro", "debian"]
+          "enum": ["azure-linux", "intel-linux", "edge-microvisor-toolkit", "wind-river-elxr", "ubuntu", "redhat-compatible-distro", "debian"]
         },
         "dist": {
           "type": "string",
@@ -52,6 +52,10 @@
         {
           "if": { "properties": { "os": { "const": "azure-linux" } } },
           "then": { "properties": { "dist": { "enum": ["azl3"] } } }
+        },
+        {
+          "if": { "properties": { "os": { "const": "intel-linux" } } },
+          "then": { "properties": { "dist": { "enum": ["irlx3"] } } }
         },
         {
           "if": { "properties": { "os": { "const": "edge-microvisor-toolkit" } } },

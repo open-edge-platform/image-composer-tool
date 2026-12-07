@@ -256,7 +256,7 @@ var commandMap = map[string][]string{
 	// the Web UI, which must never reach disk unhashed.
 	"openssl":          {"/usr/bin/openssl", "/bin/openssl"},
 	"mv":               {"/bin/mv"},
-	"grub-mkimage":     {"/usr/bin/grub-mkimage"},
+	"grub-mkimage":     {"/usr/bin/grub-mkimage", "/usr/bin/grub2-mkimage"},
 	"grub-install":     {"/usr/sbin/grub-install", "/usr/bin/grub-install"},
 	"sbsign":           {"/usr/bin/sbsign"},
 	"systemctl":        {"/usr/bin/systemctl"},

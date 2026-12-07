@@ -17,6 +17,7 @@ import (
 	"github.com/open-edge-platform/image-composer-tool/internal/provider/debian13"
 	"github.com/open-edge-platform/image-composer-tool/internal/provider/elxr"
 	"github.com/open-edge-platform/image-composer-tool/internal/provider/emt"
+	"github.com/open-edge-platform/image-composer-tool/internal/provider/irlx"
 	"github.com/open-edge-platform/image-composer-tool/internal/provider/rcd"
 	"github.com/open-edge-platform/image-composer-tool/internal/provider/ubuntu"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/display"
@@ -597,6 +598,10 @@ func InitProvider(os, dist, arch string) (provider.Provider, error) {
 	case azl.OsName:
 		if err := azl.Register(os, dist, arch); err != nil {
 			return nil, fmt.Errorf("registering azl provider failed: %v", err)
+		}
+	case irlx.OsName:
+		if err := irlx.Register(os, dist, arch); err != nil {
+			return nil, fmt.Errorf("registering IRLx provider failed: %w", err)
 		}
 	case debian13.OsName:
 		if err := debian13.Register(os, dist, arch); err != nil {

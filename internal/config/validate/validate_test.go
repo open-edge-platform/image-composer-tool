@@ -1179,6 +1179,27 @@ func TestValidateUserTemplateJSON_DelegatesToValidateAgainstSchema(t *testing.T)
 	}
 }
 
+func TestIRLXTargetSchema(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		os, dist string
+		valid    bool
+	}{
+		{"intel-linux", "irlx3", true},
+		{"intel-linux", "azl3", false},
+		{"azure-linux", "irlx3", false},
+	} {
+		t.Run(tt.os+"-"+tt.dist, func(t *testing.T) {
+			t.Parallel()
+			data := []byte(fmt.Sprintf(`{"image":{"name":"n","version":"1"},"target":{"os":%q,"dist":%q,"arch":"x86_64","imageType":"iso"}}`, tt.os, tt.dist))
+			err := ValidateUserTemplateJSON(data)
+			if (err == nil) != tt.valid {
+				t.Fatalf("validation error = %v, valid = %v", err, tt.valid)
+			}
+		})
+	}
+}
+
 func TestValidateConfigJSON_DelegatesToValidateAgainstSchema(t *testing.T) {
 	// This test ensures ValidateConfigJSON calls ValidateAgainstSchema with correct params.
 	data := []byte(`{"foo":"bar"}`)

@@ -1,0 +1,47 @@
+image:
+  name: irlx3-x86_64-default
+  version: "3.0"
+
+target:
+  os: intel-linux
+  dist: irlx3
+  arch: x86_64
+  imageType: iso
+
+disk:
+  name: irlx3-spr
+  partitionTableType: gpt
+  partitions:
+    - id: boot
+      type: esp
+      flags: [esp, boot]
+      start: 1MiB
+      end: 513MiB
+      fsType: fat32
+      mountPoint: /boot/efi
+      mountOptions: umask=0077
+    - id: rootfs
+      type: linux-root-amd64
+      start: 513MiB
+      end: "0"
+      fsType: ext4
+      mountPoint: /
+
+systemConfig:
+  name: irlx3-spr
+  initramfs:
+    template: default-initrd-x86_64.yml
+  bootloader:
+    bootType: efi
+    provider: grub
+  additionalFiles:
+    - local: ../additionalfiles/99-spr-dhcp-en.network
+      final: /etc/systemd/network/99-spr-dhcp-en.network
+    - local: ../additionalfiles/systemd-networkd-wait-online-override.conf
+      final: /etc/systemd/system/systemd-networkd-wait-online.service.d/override.conf
+    - local: ../additionalfiles/tdnf.conf
+      final: /etc/tdnf/tdnf.conf
+    - local: ../additionalfiles/intel-linux-setup-boot.sh
+      final: /usr/local/lib/irlx/intel-linux-setup-boot.sh
+  immutability:
+    enabled: false

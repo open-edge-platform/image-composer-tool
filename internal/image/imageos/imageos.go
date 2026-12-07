@@ -1347,7 +1347,7 @@ func (imageOs *ImageOs) getImageVersionInfo(installRoot string, template *config
 	log.Infof("Getting image version info for: %s", template.GetImageName())
 
 	switch template.Target.OS {
-	case "azure-linux", "edge-microvisor-toolkit":
+	case "azure-linux", "intel-linux", "edge-microvisor-toolkit":
 		imageVersionFilePath := filepath.Join(installRoot, "etc", "os-release")
 		if _, err := os.Stat(imageVersionFilePath); os.IsNotExist(err) {
 			log.Errorf("os-release file does not exist: %s", imageVersionFilePath)
@@ -2536,7 +2536,7 @@ func collectUserGroups(user config.UserConfig, template *config.ImageTemplate) [
 
 func defaultSudoGroups(template *config.ImageTemplate) []string {
 	switch template.Target.OS {
-	case "azure-linux", "edge-microvisor-toolkit":
+	case "azure-linux", "intel-linux", "edge-microvisor-toolkit":
 		return []string{"wheel", "sudo"}
 	default:
 		return []string{"sudo"}

@@ -180,6 +180,8 @@ func importGpgKeys(targetOs string, chrootEnvBuildPath string) error {
 		cmdStr = "rpm -q -l edge-repos-shared | grep 'rpm-gpg'"
 	case "azure-linux":
 		cmdStr = "rpm -q -l azurelinux-repos-shared | grep 'rpm-gpg'"
+	case "intel-linux":
+		return nil
 	case "redhat-compatible-distro":
 		cmdStr = "rpm -q -l centos-gpg-keys | grep 'RPM-GPG-KEY'"
 	}

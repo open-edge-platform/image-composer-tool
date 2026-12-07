@@ -1,0 +1,40 @@
+image:
+  name: irlx3-spr-installer
+  version: "3.0"
+
+target:
+  os: intel-linux
+  dist: irlx3
+  arch: x86_64
+  imageType: img
+
+systemConfig:
+  name: irlx3-spr-installer
+  bootloader:
+    bootType: efi
+    provider: grub
+  packages:
+    - core-packages-base-image
+    - dosfstools
+    - efibootmgr
+    - grub2-efi
+    - grub2-efi-binary
+    - grub2-pc
+    - ca-certificates
+    - cronie-anacron
+    - logrotate
+    - gptfdisk
+    - shadow-utils
+    - util-linux
+  additionalFiles:
+    - local: ../../../../../general/isolinux/attendedinstaller
+      final: /root/attendedinstaller
+    - local: ../../../../../../../build/image-composer/live-installer
+      final: /usr/bin/live-installer
+  users:
+    - name: root
+      startupScript: /root/attendedinstaller
+  kernel:
+    name: kernel-irlx-spr
+    packages:
+      - kernel-irlx-spr

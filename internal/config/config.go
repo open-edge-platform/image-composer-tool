@@ -632,6 +632,7 @@ func (t *ImageTemplate) GetProviderName() string {
 	// Map OS/dist combinations to provider names
 	providerMap := map[string]map[string]string{
 		"azure-linux": {"azl3": "AzureLinux3"},
+		"intel-linux": {"irlx3": "IntelLinux3"},
 		"emt":         {"emt3": "EMT3.0"},
 		"elxr":        {"elxr12": "eLxr12"},
 		"ubuntu":      {"ubuntu24": "Ubuntu24", "ubuntu26": "Ubuntu26"},
@@ -649,6 +650,7 @@ func (t *ImageTemplate) GetProviderName() string {
 func (t *ImageTemplate) GetDistroVersion() string {
 	versionMap := map[string]string{
 		"azl3":     "3",
+		"irlx3":    "3.0",
 		"emt3":     "3.0",
 		"elxr12":   "12",
 		"ubuntu24": "24.04",

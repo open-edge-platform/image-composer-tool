@@ -212,6 +212,7 @@ Target platform. All four fields are required.
 | OS | Valid `dist` |
 |----|-------------|
 | `azure-linux` | `azl3` |
+| `intel-linux` | `irlx3` |
 | `edge-microvisor-toolkit` | `emt3` |
 | `wind-river-elxr` | `elxr12` |
 | `ubuntu` | `ubuntu24`, `ubuntu26` |
