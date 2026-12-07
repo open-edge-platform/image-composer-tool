@@ -1,0 +1,99 @@
+metadata:
+  description: Intel Reference Linux 3 aarch64 virtual machine disk image
+  use_cases:
+    - Aarch64 virtual machines
+  keywords: [irlx, intel, aarch64, raw, vhdx]
+
+image:
+  name: intel-linux-aarch64
+  version: "3.0"
+
+target:
+  os: intel-linux
+  dist: irlx3
+  arch: aarch64
+  imageType: raw
+
+systemConfig:
+  name: intel-linux-aarch64
+  hostname: intellinux
+  packages:
+    - grub2
+    - bash
+    - ca-certificates
+    - chrony
+    - cloud-init
+    - cronie
+    - curl
+    - dbus
+    - dracut
+    - e2fsprogs
+    - irlx-release
+    - irlx-repos
+    - ethtool
+    - filesystem
+    - firewalld
+    - findutils
+    - gawk
+    - gdb
+    - glibc
+    - grub2-efi-binary
+    - grubby
+    - gzip
+    - inotify-tools
+    - iperf3
+    - iproute
+    - iputils
+    - irqbalance
+    - libgcc-atomic
+    - lshw
+    - ncurses-libs
+    - net-tools
+    - nvme-cli
+    - openssh-server
+    - openssl
+    - pciutils
+    - procps-ng
+    - python3-pyserial
+    - rpm
+    - rsyslog
+    - sed
+    - shadow-utils
+    - shim
+    - sudo
+    - systemd
+    - systemd-networkd
+    - systemd-resolved
+    - systemd-udev
+    - tar
+    - tcpdump
+    - tdnf
+    - tzdata
+    - usbutils
+    - util-linux
+    - vim
+    - WALinuxAgent
+    - which
+    - zlib
+    - zstd
+    - binutils
+    - containerd
+    - fio
+    - less
+    - libibverbs-utils
+    - librdmacm-utils
+    - numactl
+    - ppp
+    - python3-jsonschema
+    - PyYAML
+    - rdma-core
+    - rpm-libs
+  kernel:
+    name: kernel-irlx
+    cmdline: "console=ttyAMA0 quiet loglevel=3 rd.udev.log_priority=3 systemd.show_status=false rd.shell=0"
+    packages:
+      - kernel-irlx
+  configurations:
+    - cmd: "passwd -l root"
+    - cmd: "systemctl enable cloud-init-local.service cloud-init.service cloud-config.service cloud-final.service"
+    - cmd: "bash /usr/local/lib/irlx/intel-linux-setup-boot.sh ttyAMA0 0"

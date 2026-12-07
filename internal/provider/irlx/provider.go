@@ -8,6 +8,7 @@ import (
 	"github.com/open-edge-platform/image-composer-tool/internal/chroot"
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
 	"github.com/open-edge-platform/image-composer-tool/internal/image/isomaker"
+	"github.com/open-edge-platform/image-composer-tool/internal/image/rawmaker"
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage/rpmutils"
 	"github.com/open-edge-platform/image-composer-tool/internal/provider"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/display"
@@ -59,12 +60,21 @@ func (p *IRLX) PreProcess(template *config.ImageTemplate) error {
 	if template == nil {
 		return fmt.Errorf("template cannot be nil")
 	}
-	if err := checkIRLXISOHostDependencies(); err != nil {
+	var err error
+	switch template.Target.ImageType {
+	case "iso":
+		err = checkIRLXISOHostDependencies()
+	case "raw":
+		err = checkIRLXRawHostDependencies(template.Target.Arch)
+	default:
+		return fmt.Errorf("unsupported IRLx image type: %s", template.Target.ImageType)
+	}
+	if err != nil {
 		return fmt.Errorf("checking IRLx host dependencies: %w", err)
 	}
 	template.PackageRepositories = append(template.PackageRepositories, p.extraRepo...)
 	template.StartDownloadImagePkgsTimer()
-	err := p.downloadImagePkgs(template)
+	err = p.downloadImagePkgs(template)
 	template.FinishDownloadImagePkgsTimer()
 	if err != nil {
 		return fmt.Errorf("downloading IRLx packages: %w", err)
@@ -101,9 +111,20 @@ func (p *IRLX) downloadImagePkgs(template *config.ImageTemplate) error {
 }
 
 func (p *IRLX) BuildImage(template *config.ImageTemplate) error {
-	if template == nil || template.Target.ImageType != "iso" {
-		return fmt.Errorf("IRLx currently supports only ISO images")
+	if template == nil {
+		return fmt.Errorf("template cannot be nil")
 	}
+	switch template.Target.ImageType {
+	case "iso":
+		return p.buildISO(template)
+	case "raw":
+		return p.buildRaw(template)
+	default:
+		return fmt.Errorf("unsupported IRLx image type: %s", template.Target.ImageType)
+	}
+}
+
+func (p *IRLX) buildISO(template *config.ImageTemplate) error {
 	maker, err := isomaker.NewIsoMaker(p.chrootEnv, template)
 	if err != nil {
 		return fmt.Errorf("creating IRLx ISO maker: %w", err)
@@ -115,6 +136,21 @@ func (p *IRLX) BuildImage(template *config.ImageTemplate) error {
 		return fmt.Errorf("building IRLx ISO: %w", err)
 	}
 	display.PrintImageDirectorySummary(maker.ImageBuildDir, "ISO")
+	return nil
+}
+
+func (p *IRLX) buildRaw(template *config.ImageTemplate) error {
+	maker, err := rawmaker.NewRawMaker(p.chrootEnv, template)
+	if err != nil {
+		return fmt.Errorf("creating IRLx raw maker: %w", err)
+	}
+	if err := maker.Init(); err != nil {
+		return fmt.Errorf("initializing IRLx raw maker: %w", err)
+	}
+	if err := maker.BuildRawImage(); err != nil {
+		return fmt.Errorf("building IRLx raw image: %w", err)
+	}
+	display.PrintImageDirectorySummary(maker.ImageBuildDir, "RAW")
 	return nil
 }
 

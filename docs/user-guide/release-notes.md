@@ -7,6 +7,9 @@
 **New**:
 
 - Added an Intel Reference Linux 3 SPR installer ISO template. The build uses bundled IRLx repository configuration and trusts those repositories without signature verification. Network, tdnf and boot setup files are bundled with the provider; the installed system's root password is locked.
+- Added an Intel Reference Linux 3 aarch64 disk template producing raw and VHDX images. Root is locked;
+  first login requires cloud-init provisioning. Cross-building on x86_64 requires registered
+  qemu-aarch64 binfmt with the F flag.
 
 - **Changed**: the unattended ISO templates under `image-templates/` (Ubuntu 24.04 and 26.04 EdgePack, EdgePack Server, EdgePack standard-only and minimal) now set `disk.selectionPolicy.requireEmpty: false`. The installer also considers disks that already have partitions, so a machine that already has an OS can be reinstalled without wiping the disk first. It still picks the largest non-removable disk, and **everything on the selected disk is erased without confirmation**. Set `requireEmpty: true` in your template to install only onto blank disks. The `image.version` of each of these templates is bumped.
 - **Added**: Ubuntu 26.04 is now a supported build host, alongside Ubuntu 24.04. The `Ubuntu 26.04 Host` workflow runs on every pull request and merge, plus weekly, on a 26.04 runner: it runs the host-sensitive unit tests and builds the minimal raw image of Ubuntu 26.04, Ubuntu 24.04, Debian 13 and eLxr 12. It was previously experimental and did not run on pull requests. `scripts/install-ict.sh` and the Debian package install test already cover 26.04.

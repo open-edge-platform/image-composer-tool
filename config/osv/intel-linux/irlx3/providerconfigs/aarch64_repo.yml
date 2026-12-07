@@ -1,0 +1,41 @@
+repositories:
+  - name: "irlx-base"
+    type: "rpm"
+    baseURL: "https://af01p-png.devtools.intel.com/artifactory/xeon-bsp-png-local/intel-reference-linux/3.0/prod/base/{arch}"
+    component: "irlx-base"
+    gpgKey: "[trusted=yes]"
+    gpgCheck: false
+    repoGPGCheck: false
+    enabled: true
+  - name: "irlx-extended"
+    type: "rpm"
+    baseURL: "https://af01p-png.devtools.intel.com/artifactory/xeon-bsp-png-local/intel-reference-linux/3.0/prod/extended/{arch}"
+    component: "irlx-extended"
+    gpgKey: "[trusted=yes]"
+    gpgCheck: false
+    repoGPGCheck: false
+    enabled: true
+  - name: "irlx-ms-oss"
+    type: "rpm"
+    baseURL: "https://af01p-png.devtools.intel.com/artifactory/xeon-bsp-png-local/intel-reference-linux/3.0/prod/ms-oss/{arch}"
+    component: "irlx-ms-oss"
+    gpgKey: "[trusted=yes]"
+    gpgCheck: false
+    repoGPGCheck: false
+    enabled: true
+  - name: "irlx"
+    type: "rpm"
+    baseURL: "https://af01p-png.devtools.intel.com/artifactory/xeon-bsp-png-local/intel-reference-linux/3.0/prod/irlx/{arch}"
+    component: "irlx"
+    gpgKey: "[trusted=yes]"
+    gpgCheck: false
+    repoGPGCheck: false
+    enabled: true
+  - name: "irlx-noarch"
+    type: "rpm"
+    baseURL: "https://af01p-png.devtools.intel.com/artifactory/xeon-bsp-png-local/intel-reference-linux/3.0/prod/irlx/noarch"
+    component: "irlx-noarch"
+    gpgKey: "[trusted=yes]"
+    gpgCheck: false
+    repoGPGCheck: false
+    enabled: true

@@ -3,9 +3,11 @@ package irlx
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/open-edge-platform/image-composer-tool/internal/chroot/chrootbuild"
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
 )
 
@@ -68,6 +70,15 @@ func TestLoadIRLXRepositoriesTrustsAllIRLXSourceTypes(t *testing.T) {
 		delete(want, repo.Codename)
 	}
 
+	armBase, armExtra, err := loadIRLXRepositories("irlx3", "aarch64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(armBase.URL, "/base/aarch64") || len(armExtra) != 4 ||
+		!strings.HasSuffix(armExtra[0].URL, "/extended/aarch64") {
+		t.Fatalf("unexpected aarch64 repositories: base=%+v extra=%+v", armBase, armExtra)
+	}
+
 	localDir := filepath.Join(root, "out", "RPMS", "noarch")
 	if err := os.MkdirAll(localDir, 0755); err != nil {
 		t.Fatal(err)
@@ -122,7 +133,80 @@ func TestLoadIRLXRepositoriesRejectsInvalidConfig(t *testing.T) {
 func TestIRLXRejectsUnsupportedImageType(t *testing.T) {
 	t.Parallel()
 	p := &IRLX{}
-	if err := p.BuildImage(&config.ImageTemplate{Target: config.TargetInfo{ImageType: "raw"}}); err == nil {
+	if err := p.BuildImage(&config.ImageTemplate{Target: config.TargetInfo{ImageType: "img"}}); err == nil {
 		t.Fatal("expected unsupported image type to fail")
+	}
+}
+
+func TestIRLXRawDispatch(t *testing.T) {
+	t.Parallel()
+	p := &IRLX{}
+	err := p.BuildImage(&config.ImageTemplate{Target: config.TargetInfo{ImageType: "raw"}})
+	if err == nil || !strings.Contains(err.Error(), "creating IRLx raw maker") {
+		t.Fatalf("raw image should reach raw maker, got: %v", err)
+	}
+}
+
+func TestFixedBinfmtEnabled(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		registration string
+		want         bool
+	}{
+		{"enabled\ninterpreter /usr/bin/qemu-aarch64-static\nflags: F\n", true},
+		{"enabled\nflags: OCF\n", true},
+		{"enabled\nflags: OC\n", false},
+		{"disabled\nflags: F\n", false},
+		{"enabled\n", false},
+	}
+	for _, tt := range tests {
+		if got := isFixedBinfmtEnabled(tt.registration); got != tt.want {
+			t.Errorf("registration %q: got %t, want %t", tt.registration, got, tt.want)
+		}
+	}
+}
+
+func TestIRLXAarch64Template(t *testing.T) {
+	orig := config.Global()
+	t.Cleanup(func() { config.SetGlobal(orig) })
+	g := *orig
+	g.ConfigDir = "../../../config"
+	config.SetGlobal(&g)
+
+	osConfig, err := os.ReadFile("../../../config/osv/intel-linux/irlx3/config.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := chrootbuild.ValidateOsConfigYAML(osConfig); err != nil {
+		t.Fatalf("validate IRLx OS configuration: %v", err)
+	}
+	tmpl, err := config.LoadAndMergeTemplate("../../../image-templates/irlx3/irlx3-aarch64-virtual-machine-raw.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tmpl.Target.Arch != "aarch64" || tmpl.Target.ImageType != "raw" ||
+		tmpl.Disk.Size != "8GiB" || len(tmpl.Disk.Partitions) != 2 {
+		t.Fatalf("unexpected aarch64 target or disk: %+v %+v", tmpl.Target, tmpl.Disk)
+	}
+	if tmpl.Disk.Partitions[0].End != "33MiB" ||
+		tmpl.Disk.Partitions[1].Type != "linux-root-arm64" || tmpl.Disk.Partitions[1].Start != "33MiB" {
+		t.Fatalf("unexpected partition layout: %+v", tmpl.Disk.Partitions)
+	}
+	types := make([]string, 0, len(tmpl.Disk.Artifacts))
+	for _, artifact := range tmpl.Disk.Artifacts {
+		types = append(types, artifact.Type)
+	}
+	if !slices.Contains(types, "raw") || !slices.Contains(types, "vhdx") {
+		t.Fatalf("missing raw or vhdx artifact: %v", types)
+	}
+	if !slices.Contains(tmpl.SystemConfig.Kernel.Packages, "kernel-irlx") ||
+		!slices.Contains(tmpl.SystemConfig.Packages, "cloud-init") {
+		t.Fatal("aarch64 image is missing its kernel or cloud-init")
+	}
+	if tmpl.SystemConfig.Bootloader.TimeoutSec == nil || *tmpl.SystemConfig.Bootloader.TimeoutSec != 0 {
+		t.Fatal("aarch64 image must boot without a GRUB timeout")
+	}
+	if got := len(tmpl.GetAdditionalFileInfo()); got != 2 {
+		t.Fatalf("resolved additional files = %d, want 2", got)
 	}
 }

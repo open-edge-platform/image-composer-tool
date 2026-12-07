@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
@@ -32,6 +33,41 @@ func checkIRLXISOHostDependencies() error {
 		}
 	}
 	return fmt.Errorf("required host command grub-mkimage or grub2-mkimage not found")
+}
+
+func checkIRLXRawHostDependencies(arch string) error {
+	for _, command := range []string{"rpm", "createrepo_c", "mkfs.fat", "qemu-img"} {
+		found, err := shell.IsCommandExist(command, shell.HostPath)
+		if err != nil {
+			return fmt.Errorf("check %s: %w", command, err)
+		}
+		if !found {
+			return fmt.Errorf("required host command %s not found", command)
+		}
+	}
+	if runtime.GOARCH == "amd64" && arch == "aarch64" {
+		data, err := os.ReadFile("/proc/sys/fs/binfmt_misc/qemu-aarch64")
+		if err != nil {
+			return fmt.Errorf("cross-building aarch64 requires registered qemu-aarch64 binfmt: %w", err)
+		}
+		if !isFixedBinfmtEnabled(string(data)) {
+			return fmt.Errorf("cross-building aarch64 requires enabled qemu-aarch64 binfmt with the F flag")
+		}
+	}
+	return nil
+}
+
+func isFixedBinfmtEnabled(registration string) bool {
+	lines := strings.Split(registration, "\n")
+	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "enabled" {
+		return false
+	}
+	for _, line := range lines[1:] {
+		if flags, ok := strings.CutPrefix(line, "flags:"); ok {
+			return strings.Contains(strings.TrimSpace(flags), "F")
+		}
+	}
+	return false
 }
 
 func loadIRLXRepositories(dist, arch string) (rpmutils.RepoConfig, []config.PackageRepository, error) {

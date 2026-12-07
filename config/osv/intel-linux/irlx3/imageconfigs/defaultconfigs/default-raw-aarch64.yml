@@ -1,0 +1,46 @@
+image:
+  name: irlx3-aarch64-default
+  version: "3.0"
+
+target:
+  os: intel-linux
+  dist: irlx3
+  arch: aarch64
+  imageType: raw
+
+disk:
+  name: intel-linux-aarch64
+  size: 8GiB
+  artifacts:
+    - type: raw
+    - type: vhdx
+  partitionTableType: gpt
+  partitions:
+    - id: boot
+      type: esp
+      flags: [esp, boot]
+      start: 1MiB
+      end: 33MiB
+      fsType: fat32
+      mountPoint: /boot/efi
+      mountOptions: umask=0077
+    - id: rootfs
+      type: linux-root-arm64
+      start: 33MiB
+      end: "0"
+      fsType: ext4
+      mountPoint: /
+
+systemConfig:
+  name: intel-linux-aarch64
+  bootloader:
+    bootType: efi
+    provider: grub
+    timeoutSec: 0
+  immutability:
+    enabled: false
+  additionalFiles:
+    - local: ../additionalfiles/tdnf.conf
+      final: /etc/tdnf/tdnf.conf
+    - local: ../additionalfiles/intel-linux-setup-boot.sh
+      final: /usr/local/lib/irlx/intel-linux-setup-boot.sh

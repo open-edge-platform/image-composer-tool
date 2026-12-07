@@ -26,3 +26,25 @@ The build requires host RPM, `createrepo_c`, `mkfs.fat`, mtools, xorriso, and
 `grub-mkimage` or `grub2-mkimage`, plus privileges for chroots and mounts.
 The installed system's first boot and hardware compatibility must be tested
 separately; building the ISO does not establish either.
+
+## Aarch64 disk image
+
+The aarch64 template produces raw and VHDX disks with an 8 GiB GPT layout and
+the `kernel-irlx` package. Root is locked; supply cloud-init user data for an
+administrator and SSH key through a datasource supported by your platform.
+Test provisioning on the target before relying on the image.
+Unlike the legacy definition, the composer does not currently disable RPM
+documentation, and its GRUB defaults add `net.ifnames=0`.
+
+On an x86_64 host, install and register `qemu-aarch64` with binfmt's `F` flag
+before building. The build also needs host `rpm`, `createrepo_c`, `mkfs.fat`,
+`qemu-img`, loop devices, and privileges for mounts and chroots. The aarch64
+RPM repository and local RPMs use the same trust policy described above.
+
+```sh
+go build -buildmode=pie -o ../build/image-composer/image-composer-tool ./cmd/image-composer-tool
+sudo -A -E ../build/image-composer/image-composer-tool build \
+  image-templates/irlx3/irlx3-aarch64-virtual-machine-raw.yml
+```
+
+Artifacts are written under `workspace/intel-linux-irlx3-aarch64/imagebuild/`.
