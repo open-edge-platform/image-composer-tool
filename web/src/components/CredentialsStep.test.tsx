@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 // SPDX-License-Identifier: Apache-2.0
 
@@ -7,9 +8,12 @@
 // counts as answered, and that a password is never put in the DOM as plain
 // readable text.
 
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CredentialsStep, credentialsComplete } from './CredentialsStep'
+
+// Vitest globals are off here, so RTL's automatic per-test cleanup never registers.
+afterEach(cleanup)
 import type { CredentialInput, CredentialRequirement } from '../api/types'
 
 const needsOne: CredentialRequirement = { user: 'admin', sudo: true, required: true, satisfied: false }

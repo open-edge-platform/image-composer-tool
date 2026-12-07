@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 // SPDX-License-Identifier: Apache-2.0
 
@@ -6,10 +7,13 @@
 // re-checks every rule, but catching a bad entry here is what keeps the
 // Compose button from starting a build that is rejected immediately.
 
-import { describe, it, expect } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { afterEach, describe, it, expect } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
 import { newUserError, newUsersValid, NewUsersSection } from './NewUsersSection'
 import type { CredentialRequirement, NewUserInput } from '../api/types'
+
+// Vitest globals are off here, so RTL's automatic per-test cleanup never registers.
+afterEach(cleanup)
 
 const existing: CredentialRequirement[] = [
   { user: 'admin', sudo: true, required: true, satisfied: true },

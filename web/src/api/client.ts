@@ -1,5 +1,6 @@
 // Typed API client for the ICT web UI backend.
 
+import { getIdToken, renewIdToken } from '../auth/msal'
 import type {
   Manifest,
   ComposeRequest,
@@ -13,6 +14,7 @@ import type {
   CancelAccepted,
   HistoryItem,
   Artifact,
+  VersionInfo,
 } from './types'
 
 const BASE = '/api/v1'
@@ -20,32 +22,102 @@ const BASE = '/api/v1'
 // and common URL-length limits, at a typical package name's length.
 const LOOKUP_BATCH = 200
 
+// CurrentUser is what GET /me reports. ssoEnabled comes from the server rather
+// than the bundle, so the UI can say plainly when sign-in is bypassed instead of
+// presenting a development identity as a real one.
+export type CurrentUser = {
+  owner: string
+  idsid: string
+  displayName: string
+  email: string
+  ssoEnabled: boolean
+}
+
+// ApiError is a failed API call. The message is what the server said (or the
+// HTTP status line), exactly as before; status and code let a caller tell a
+// refused credential from any other failure without matching on the text.
+export class ApiError extends Error {
+  readonly status: number
+  readonly code: string | undefined
+
+  constructor(status: number, message: string, code?: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+  }
+}
+
+// isUnauthenticated reports whether err is the server refusing the caller's
+// credential, which by then has already been renewed and retried once.
+export function isUnauthenticated(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 401
+}
+
 async function jsonFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await jsonFetchRaw(path, init)
   return res.json() as Promise<T>
 }
 
+// authFetch is fetch with the caller's bearer token attached. Every request to
+// the API has to come through here: once sign-in is enabled the server answers
+// a bare fetch() with 401, whatever the path.
+//
+// A 401 for a token we sent is retried once with a renewed token, since the token
+// can expire in flight or by a clock that disagrees with ours. The server refuses
+// a credential before any handler runs, so sending the request again (a POST
+// included) cannot repeat a side effect.
+async function authFetch(path: string, init?: RequestInit): Promise<Response> {
+  const send = (token: string | null) =>
+    fetch(BASE + path, {
+      ...init,
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init?.headers || {}),
+      },
+    })
+
+  const token = await getIdToken()
+  const res = await send(token)
+  if (res.status !== 401 || !token) return res
+
+  // A renewal that fails leaves the 401 standing, so the caller still sees a
+  // refused credential rather than an unrelated error.
+  const renewed = await renewIdToken(token).catch(() => null)
+  if (!renewed || renewed === token) return res
+  void res.body?.cancel().catch(() => {})
+  return send(renewed)
+}
+
 // jsonFetchRaw is jsonFetch but returns the raw Response so callers can inspect headers.
 async function jsonFetchRaw(path: string, init?: RequestInit): Promise<Response> {
-  const res = await fetch(BASE + path, {
+  const res = await authFetch(path, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
   })
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`
+    let code: string | undefined
     try {
       const body = await res.json()
       if (body?.error?.message) msg = body.error.message
+      if (typeof body?.error?.code === 'string') code = body.error.code
     } catch {
       /* ignore */
     }
-    throw new Error(msg)
+    throw new ApiError(res.status, msg, code)
   }
   return res
 }
 
 export const api = {
   getManifest: () => jsonFetch<Manifest>('/manifest'),
+
+  // Who the server thinks is calling. Also the cheapest check that the token the
+  // browser holds is one this server actually accepts.
+  me: () => jsonFetch<CurrentUser>('/me'),
+
+  getVersion: () => jsonFetch<VersionInfo>('/version'),
 
   compose: (req: ComposeRequest) =>
     jsonFetch<ComposeResponse>('/templates/compose', {
@@ -151,15 +223,25 @@ export const api = {
   // Compose history, newest-first (merges live builds + on-disk meta records).
   // Also returns the server↔browser clock offset for correcting elapsed-time labels.
   // Prefer serverTime from body (works through proxies/CORS); fall back to Date header.
-  listBuilds: async (): Promise<{ builds: HistoryItem[]; clockOffsetMs: number }> => {
+  listBuilds: async (): Promise<{
+    builds: HistoryItem[]
+    clockOffsetMs: number
+    // How many builds the server will run at once: one when they run on its own
+    // machine, higher when dispatched to a farm.
+    maxConcurrent?: number
+  }> => {
     const res = await jsonFetchRaw('/builds')
-    const body = (await res.json()) as { builds: HistoryItem[]; serverTime?: string }
+    const body = (await res.json()) as {
+      builds: HistoryItem[]
+      serverTime?: string
+      maxConcurrent?: number
+    }
     const bodyServerNow = body.serverTime ? new Date(body.serverTime).getTime() : NaN
     const dateHeader = res.headers.get('Date')
     const headerServerNow = dateHeader ? new Date(dateHeader).getTime() : NaN
     const serverNow = Number.isFinite(bodyServerNow) ? bodyServerNow : headerServerNow
     const clockOffsetMs = Number.isFinite(serverNow) ? serverNow - Date.now() : 0
-    return { builds: body.builds, clockOffsetMs }
+    return { builds: body.builds, clockOffsetMs, maxConcurrent: body.maxConcurrent }
   },
 
   // Cancel an in-flight build. Returns 202 with the cancelling status; the
@@ -197,15 +279,41 @@ export const api = {
   // SSE log stream URL for a build.
   logsUrl: (buildId: string) => `${BASE}/builds/${buildId}/logs`,
 
-  // Download URL for the exact template that was built.
-  templateUrl: (buildId: string) => `${BASE}/builds/${buildId}/template`,
+  // Save the exact template that was built.
+  downloadTemplate: (buildId: string, filename: string) =>
+    downloadFile(`/builds/${buildId}/template`, filename),
 
-  // Download URL for the persisted compose log (available after completion).
-  logFileUrl: (buildId: string) => `${BASE}/builds/${buildId}/logfile`,
+  // Save the persisted compose log (available after completion).
+  downloadLogFile: (buildId: string) =>
+    downloadFile(`/builds/${buildId}/logfile`, `compose-${buildId}.log`),
 
   // Fetch the persisted compose log as text (for displaying past builds' logs).
-  logFileText: (buildId: string) =>
-    fetch(`${BASE}/builds/${buildId}/logfile`).then((r) =>
-      r.ok ? r.text() : Promise.reject(new Error(`${r.status}`)),
-    ),
+  // Rejects with the status when there is none, so the caller can tell "no log"
+  // from an empty one.
+  logFileText: async (buildId: string) => {
+    const res = await authFetch(`/builds/${buildId}/logfile`)
+    if (!res.ok) throw new Error(`${res.status}`)
+    return res.text()
+  },
+}
+
+// downloadFile saves a server file under the given name. A plain <a download>
+// sends no Authorization header, so with sign-in enabled it lands on the 401
+// page instead of the file; fetching with the token and handing the browser a
+// Blob is the only way to keep the credential in the header. The whole file
+// passes through memory, so this is for the small text files (log, template),
+// not for images.
+async function downloadFile(path: string, filename: string): Promise<void> {
+  const res = await authFetch(path)
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+  const url = URL.createObjectURL(await res.blob())
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  // Revoke after the click has been dispatched; some browsers still read the
+  // URL a moment after the event returns.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }

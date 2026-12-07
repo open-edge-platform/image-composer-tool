@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PackagesStep } from './PackagesStep'
 import { useStore } from '../store'
 import type { PackageRepo } from '../api/types'
+import type { EventStreamHandlers } from '../api/sse'
 
 const mockApi = vi.hoisted(() => ({
   listPackageRepos: vi.fn(),
@@ -21,24 +22,27 @@ const mockApi = vi.hoisted(() => ({
 }))
 vi.mock('../api/client', () => ({ api: mockApi }))
 
-// jsdom has no EventSource; the search only needs its hits/done events.
+// The search streams through openEventStream, which sends the sign-in token; the
+// search only needs its hits/done events, and an error to fall back.
 class FakeEventSource {
   static last: FakeEventSource | null = null
-  listeners = new Map<string, (e: MessageEvent) => void>()
-  constructor() {
+  handlers: EventStreamHandlers
+  constructor(handlers: EventStreamHandlers) {
+    this.handlers = handlers
     FakeEventSource.last = this
-  }
-  addEventListener(type: string, fn: (e: MessageEvent) => void) {
-    this.listeners.set(type, fn)
   }
   close() {}
   emit(type: string, data: unknown) {
-    this.listeners.get(type)?.({ data: JSON.stringify(data) } as MessageEvent)
+    if (type === 'error') this.handlers.onError?.(data)
+    else this.handlers.onEvent(type, JSON.stringify(data))
   }
 }
+vi.mock('../api/sse', () => ({
+  openEventStream: (_url: string, handlers: EventStreamHandlers) => new FakeEventSource(handlers),
+}))
 
 beforeEach(() => {
-  vi.stubGlobal('EventSource', FakeEventSource)
+  FakeEventSource.last = null
   vi.useFakeTimers()
   useStore.setState({ addedPackages: [], enabledRepos: [] })
   mockApi.listPackageRepos.mockResolvedValue({
@@ -55,7 +59,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
-  vi.unstubAllGlobals()
 })
 
 async function addFromSearch(templateRepos: string[], templateOnlyRepos: PackageRepo[] = [], repo = 'ros2-jazzy') {

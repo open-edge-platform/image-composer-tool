@@ -1,15 +1,19 @@
+// @vitest-environment happy-dom
 // SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 // SPDX-License-Identifier: Apache-2.0
 
 // The Advanced wizard must not move past Target, or mark it done, while a
 // compulsory field is empty — and those fields carry a required asterisk.
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AdvancedPage } from './AdvancedPage'
 import { useStore } from '../store'
 import type { ComposeRequest, ComposeResponse, EdgePack, Manifest } from '../api/types'
 import { edgepackIso } from '../lib/fixtures'
+
+// Vitest globals are off here, so RTL's automatic per-test cleanup never registers.
+afterEach(cleanup)
 
 const mockApi = vi.hoisted(() => ({
   compose: vi.fn(),

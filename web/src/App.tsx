@@ -4,6 +4,7 @@ import { isActiveStatus, type BuildStatus } from './api/types'
 import { useStore } from './store'
 import { BasicPage } from './components/BasicPage'
 import { AdvancedPage } from './components/AdvancedPage'
+import { UserBadge } from './components/UserBadge'
 import { BuildImagePage } from './components/BuildImagePage'
 import { HelpMenu } from './components/HelpMenu'
 import { UserGuidePage } from './components/UserGuidePage'
@@ -34,6 +35,11 @@ export default function App() {
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
   const [buildStatus, setBuildStatus] = useState<BuildStatus>('idle')
+  // How many builds the server will run at once, and how many are in flight.
+  // Default to 1 until the server says otherwise, so the UI never offers a
+  // compose the server would reject.
+  const [capacity, setCapacity] = useState(1)
+  const [activeCount, setActiveCount] = useState(0)
 
   const load = useCallback(() => {
     setState('loading')
@@ -81,15 +87,21 @@ export default function App() {
   }, [])
 
   // On load, adopt any in-flight build from the server so the UI reflects it
-  // after a refresh: disables the Compose button and shows the nav indicator
-  // (otherwise buildStatus resets to 'idle' and a duplicate build could start).
-  // A build mid-cancel still holds the server's single-build slot, so adopt those
-  // too — otherwise Compose looks available and the start would 409.
+  // after a refresh: shows the nav indicator and the build view (otherwise
+  // buildStatus resets to 'idle').
+  //
+  // Also learn how many builds may run at once. A build dispatched to a farm
+  // occupies its own worker, so several can legitimately be in flight; only a
+  // build running on this machine has to be alone, because they share its
+  // mounts and loop devices. The server knows which it is, so ask rather than
+  // assume one.
   useEffect(() => {
     if (state !== 'ready') return
     api
       .listBuilds()
-      .then(({ builds }) => {
+      .then(({ builds, maxConcurrent }) => {
+        setCapacity(maxConcurrent ?? 1)
+        setActiveCount(builds.filter((b) => isActiveStatus(b.status)).length)
         const active = builds.find((b) => isActiveStatus(b.status))
         if (active) {
           setBuildId(active.id)
@@ -99,10 +111,30 @@ export default function App() {
       .catch(() => {})
   }, [state])
 
+  // Keep the in-flight count fresh while any build is running, so the Compose
+  // button re-enables as soon as a slot frees rather than on the next reload.
+  useEffect(() => {
+    if (state !== 'ready') return
+    const tick = () =>
+      api
+        .listBuilds()
+        .then(({ builds, maxConcurrent }) => {
+          setCapacity(maxConcurrent ?? 1)
+          setActiveCount(builds.filter((b) => isActiveStatus(b.status)).length)
+        })
+        .catch(() => {})
+    const t = setInterval(tick, 5000)
+    return () => clearInterval(t)
+  }, [state])
+
   const onBuildStarted = (id: string) => {
     setBuildId(id)
     setBuildStatus('running')
     setView('builds')
+    // Count it straight away. The poll below is up to 5s behind, and without
+    // this a second click in that window would start a build the server then
+    // rejects with 409.
+    setActiveCount((n) => n + 1)
     // Clear any earlier retry failure: it described a start that never happened,
     // and a fresh build has now started. Leaving it set made the Compose page
     // show a "could not start" banner above a build that was visibly running.
@@ -110,6 +142,10 @@ export default function App() {
   }
 
   const onBuildStatusChange = (s: BuildStatus) => setBuildStatus(s)
+
+  // Compose is offered while the server has a free slot. With a farm that is
+  // several; with local builds it is one, which reproduces the old behaviour.
+  const atCapacity = activeCount >= capacity
 
   // Retry a build as a fresh compose.
   //
@@ -169,10 +205,11 @@ export default function App() {
             </button>
           ))}
         </div>
-        {/* Build status indicator — right side of nav */}
-        <div className="ml-auto flex items-center gap-2">
+        {/* Build status indicator + signed-in user — right side of nav */}
+        <div className="ml-auto flex items-center gap-4">
           <BuildIndicator status={buildStatus} onClick={() => setView('builds')} />
           <HelpMenu active={view === 'guide'} />
+          <UserBadge />
         </div>
       </nav>
 
@@ -202,7 +239,7 @@ export default function App() {
           <div hidden={view !== 'basic'}>
             <BasicPage
               onBuildStarted={onBuildStarted}
-              buildInProgress={isActiveStatus(buildStatus)}
+              buildInProgress={atCapacity}
               active={view === 'basic'}
               onEditInAdvanced={() => setView('advanced')}
             />
@@ -211,7 +248,7 @@ export default function App() {
             <AdvancedPage
               active={view === 'advanced'}
               onBuildStarted={onBuildStarted}
-              buildInProgress={isActiveStatus(buildStatus)}
+              buildInProgress={atCapacity}
             />
           </div>
           <div hidden={view !== 'builds'}>
