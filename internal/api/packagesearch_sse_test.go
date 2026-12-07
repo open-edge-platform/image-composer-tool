@@ -18,7 +18,7 @@ import (
 // /packages/search route and must still win.
 func searchStreamServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	s, err := New(Config{TemplatesDir: t.TempDir(), WorkDir: t.TempDir()})
+	s, err := New(Config{TemplatesDir: t.TempDir(), WorkDir: t.TempDir(), Auth: devAuth(t)})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

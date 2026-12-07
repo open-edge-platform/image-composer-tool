@@ -77,7 +77,7 @@ func writeInterruptedMeta(t *testing.T, s *Service, id string, status BuildStatu
 	if err := os.MkdirAll(rootDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	data, err := json.Marshal(buildMeta{ID: id, Status: string(status)})
+	data, err := json.Marshal(buildMeta{ID: id, Status: string(status), Owner: testOwner})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestListBuildsReportsInterruptedAsFailed(t *testing.T) {
 	s := newTestService(t)
 	writeInterruptedMeta(t, s, "ghost", StatusNotStarted)
 
-	got := s.ListBuilds()
+	got := s.ListBuilds(testOwner)
 	if len(got) != 1 {
 		t.Fatalf("got %d builds, want 1", len(got))
 	}
@@ -109,9 +109,9 @@ func TestListBuildsKeepsLiveBuildRunning(t *testing.T) {
 	s := newTestService(t)
 	writeInterruptedMeta(t, s, "live", StatusRunning)
 	// Same id, but present in the tracker: this build really is running.
-	s.tracker.add(&build{ID: "live", status: StatusRunning, done: make(chan struct{})})
+	s.tracker.add(&build{ID: "live", Owner: testOwner, status: StatusRunning, done: make(chan struct{})})
 
-	got := s.ListBuilds()
+	got := s.ListBuilds(testOwner)
 	if len(got) != 1 {
 		t.Fatalf("got %d builds, want 1 (the live record must overlay the disk one)", len(got))
 	}

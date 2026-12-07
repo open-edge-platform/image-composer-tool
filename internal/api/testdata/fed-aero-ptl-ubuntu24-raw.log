@@ -1,0 +1,1485 @@
+[dispatcher] Picked worker: worker-04
+[dispatcher] Job URL:      https://ci.example.com/farm/job/ict-farm/job/workers/job/worker-04/
+[dispatcher] Queue item:   https://ci.example.com/farm/queue/item/49869/
+[dispatcher] TEMPLATE_YAML size: 22607 bytes
+[dispatcher] Waiting: In the quiet period. Expires in 4.9 sec
+[dispatcher] Waiting: In the quiet period. Expires in 3.9 sec
+[dispatcher] Waiting: In the quiet period. Expires in 2.9 sec
+[dispatcher] Waiting: In the quiet period. Expires in 1.9 sec
+[dispatcher] Waiting: In the quiet period. Expires in 0.93 sec
+[dispatcher] Waiting: Finished waiting
+[dispatcher] Executing as build #16 — https://ci.example.com/farm/job/ict-farm/job/workers/job/worker-04/16/cloudbees-pipeline-explorer/
+Started by user [8mha:////4IgS4OX2bGEdpL6OD11pbqz+t7MndENFRdvF4BKObGE1AAAAlh+LCAAAAAAAAv9b85aBtbiIQTGjNKU4P08vOT+vOD8nVc83PyU1x6OyILUoJzMv2y+/JJUBAhiZGBgqihhk0NSjKDWzXb3RdlLBUSYGJk8GtpzUvPSSDB8G5tKinBIGIZ+sxLJE/ZzEvHT94JKizLx0a6BxUmjGOUNodHsLgAzOEgYu/dLi1CL9rJT8VADyld6WvwAAAA==[0mDoe, Jane
+Lightweight checkout support not available, falling back to full checkout.
+Checking out git https://github.com/example-org/libraries.devops.jenkins.cac.git into /var/jenkins_home/workspace/ict-farm/workers/worker-04@script/e080a72f6f59173bde9a48f5b8fbfa20d709ca083a7fba871c849fde05bc2f40 to read cac/gen/lin/core-os/ict-qa-templatized/workers/worker/Jenkinsfile_abi.build
+The recommended git tool is: git
+using credential git-token
+ > git rev-parse --resolve-git-dir /var/jenkins_home/workspace/ict-farm/workers/worker-04@script/e080a72f6f59173bde9a48f5b8fbfa20d709ca083a7fba871c849fde05bc2f40/.git # timeout=10
+Fetching changes from the remote Git repository
+ > git config remote.origin.url https://github.com/example-org/libraries.devops.jenkins.cac.git # timeout=10
+Fetching upstream changes from https://github.com/example-org/libraries.devops.jenkins.cac.git
+ > git --version # timeout=10
+ > git --version # 'git version 2.52.0'
+using GIT_ASKPASS to set credentials builder
+Setting http proxy: proxy.example.com:912
+ > git fetch --tags --force --progress -- https://github.com/example-org/libraries.devops.jenkins.cac.git +refs/heads/*:refs/remotes/origin/* # timeout=10
+ > git rev-parse refs/remotes/origin/ict/experimental^{commit} # timeout=10
+ > git rev-parse ict/experimental^{commit} # timeout=10
+Checking out Revision 622519e93cebda0a1b723e54fa932061c4068865 (refs/remotes/origin/ict/experimental)
+ > git config core.sparsecheckout # timeout=10
+ > git checkout -f 622519e93cebda0a1b723e54fa932061c4068865 # timeout=10
+Commit message: "ict-builder(entrypoint): stop deregistering host binfmt; stop the flock lying"
+ > git rev-list --no-walk d7c1692b25eb1060d1b488ed138c6af23538d0d1 # timeout=10
+[8mha:////4Dp5JGfgGKrc1b0VUNYNjQctnb2RlhT/+SB7A6uXMBvvAAAAoh+LCAAAAAAAAP9tjTEOwjAQBM8BClpKHuFItIiK1krDC0x8GCfWnbEdkooX8TX+gCESFVvtrLSa5wtWKcKBo5UdUu8otU4GP9jS5Mixv3geZcdn2TIl9igbHBs2eJyx4YwwR1SwULBGaj0nRzbDRnX6rmuvydanHMu2V1A5c4MHCFXMWcf8hSnC9jqYxPTz/BXAFEIGsfuclm8zQVqFvQAAAA==[0m[Pipeline] Start of Pipeline
+[8mha:////4D5LTVheSCtg0MWPfqNvzEJ1A4MAp+ggCRQ2fFhd+XEYAAAAoh+LCAAAAAAAAP9tjTEOAiEURD9rLGwtPQSbaGmsbAmNJ0AWEZb8zwLrbuWJvJp3kLiJlZNMMm+a93rDOic4UbLcG+wdZu14DKOti0+U+lugiXu6ck2YKRguzSSpM+cFJRUDS1gDKwEbgzpQdmgLbIVXD9UGhba9lFS/o4DGdQM8gYlqLiqVL8wJdvexy4Q/z18BzLEA29ce4gfya1RxvAAAAA==[0m[Pipeline] library
+Loading library ictHelpers@feat/worker-seed
+Attempting to resolve feat/worker-seed from remote references...
+ > git --version # timeout=10
+ > git --version # 'git version 2.52.0'
+using GIT_ASKPASS to set credentials builder
+Setting http proxy: proxy.example.com:912
+ > git ls-remote -- https://github.com/example-org/ICT-pipeline-helpers.git # timeout=10
+Found match: refs/heads/feat/worker-seed revision dab0878c069dff2618f239141086b1f1fd4c6681
+The recommended git tool is: NONE
+using credential git-token
+ > git rev-parse --resolve-git-dir /var/jenkins_home/workspace/ict-farm/workers/worker-04@libs/1141991cc129d4b9e10806e54d017680c79d021a8dd41e508c0d518306b4a7a7/.git # timeout=10
+Fetching changes from the remote Git repository
+ > git config remote.origin.url https://github.com/example-org/ICT-pipeline-helpers.git # timeout=10
+Fetching without tags
+Fetching upstream changes from https://github.com/example-org/ICT-pipeline-helpers.git
+ > git --version # timeout=10
+ > git --version # 'git version 2.52.0'
+using GIT_ASKPASS to set credentials builder
+Setting http proxy: proxy.example.com:912
+ > git fetch --no-tags --force --progress -- https://github.com/example-org/ICT-pipeline-helpers.git +refs/heads/*:refs/remotes/origin/* # timeout=10
+Checking out Revision dab0878c069dff2618f239141086b1f1fd4c6681 (feat/worker-seed)
+ > git config core.sparsecheckout # timeout=10
+ > git checkout -f dab0878c069dff2618f239141086b1f1fd4c6681 # timeout=10
+Commit message: "ictBuild(dockerMode): pass proxy env with explicit values in both cases"
+ > git rev-list --no-walk 6f8129e7ab5f99b5aa7a9ed47a2feee2c014a983 # timeout=10
+[8mha:////4FZE/wrIUwLfsipxPd1AeG5qk11v7UbCEaWntDTBrJp1AAAAoh+LCAAAAAAAAP9tjTEOAiEURD9rLGwtPQSbGDtjZUtoPAGyiLDkfxZYdytP5NW8g8RNrJxkknnTvNcb1jnBiZLl3mDvMGvHYxhtXXyi1N8CTdzTlWvCTMFwaSZJnTkvKKkYWMIaWAnYGNSBskNbYCu8eqg2KLTtpaT6HQU0rhvgCUxUc1GpfGFOsLuPXSb8ef4KYI4F2L72ED81/RU+vAAAAA==[0m[Pipeline] readTrusted
+No lightweight checkout support in this SCM configuration
+The recommended git tool is: git
+using credential git-token
+ > git rev-parse --resolve-git-dir /var/jenkins_home/workspace/ict-farm/workers/worker-04@script/e080a72f6f59173bde9a48f5b8fbfa20d709ca083a7fba871c849fde05bc2f40/.git # timeout=10
+Fetching changes from the remote Git repository
+ > git config remote.origin.url https://github.com/example-org/libraries.devops.jenkins.cac.git # timeout=10
+Fetching upstream changes from https://github.com/example-org/libraries.devops.jenkins.cac.git
+ > git --version # timeout=10
+ > git --version # 'git version 2.52.0'
+using GIT_ASKPASS to set credentials builder
+Setting http proxy: proxy.example.com:912
+ > git fetch --tags --force --progress -- https://github.com/example-org/libraries.devops.jenkins.cac.git +refs/heads/*:refs/remotes/origin/* # timeout=10
+ > git rev-parse refs/remotes/origin/ict/experimental^{commit} # timeout=10
+ > git rev-parse ict/experimental^{commit} # timeout=10
+Checking out Revision 622519e93cebda0a1b723e54fa932061c4068865 (refs/remotes/origin/ict/experimental)
+ > git config core.sparsecheckout # timeout=10
+ > git checkout -f 622519e93cebda0a1b723e54fa932061c4068865 # timeout=10
+Commit message: "ict-builder(entrypoint): stop deregistering host binfmt; stop the flock lying"
+[8mha:////4Attv1BDJu56qN4eTFQiKdiEZqqYYfP7wNTS1546Ap1kAAAAox+LCAAAAAAAAP9tjTEOAiEURD9rLGwtPQSbmFgZK1tC4wmQRYQl/7PAult5Iq/mHSRuYuUkk8yb5r3esM4JTpQs9wZ7h1k7HsNo6+ITpf4WaOKerlwTZgqGSzNJ6sx5QUnFwBLWwErAxqAOlB3aAlvh1UO1QaFtLyXV7yigcd0AT2CimotK5Qtzgt197DLhz/NXAHMswPa1h/gBdMwOJ7wAAAA=[0m[Pipeline] readTrusted
+No lightweight checkout support in this SCM configuration
+The recommended git tool is: git
+using credential git-token
+ > git rev-parse --resolve-git-dir /var/jenkins_home/workspace/ict-farm/workers/worker-04@script/e080a72f6f59173bde9a48f5b8fbfa20d709ca083a7fba871c849fde05bc2f40/.git # timeout=10
+Fetching changes from the remote Git repository
+ > git config remote.origin.url https://github.com/example-org/libraries.devops.jenkins.cac.git # timeout=10
+Fetching upstream changes from https://github.com/example-org/libraries.devops.jenkins.cac.git
+ > git --version # timeout=10
+ > git --version # 'git version 2.52.0'
+using GIT_ASKPASS to set credentials builder
+Setting http proxy: proxy.example.com:912
+ > git fetch --tags --force --progress -- https://github.com/example-org/libraries.devops.jenkins.cac.git +refs/heads/*:refs/remotes/origin/* # timeout=10
+ > git rev-parse refs/remotes/origin/ict/experimental^{commit} # timeout=10
+ > git rev-parse ict/experimental^{commit} # timeout=10
+Checking out Revision 622519e93cebda0a1b723e54fa932061c4068865 (refs/remotes/origin/ict/experimental)
+ > git config core.sparsecheckout # timeout=10
+ > git checkout -f 622519e93cebda0a1b723e54fa932061c4068865 # timeout=10
+Commit message: "ict-builder(entrypoint): stop deregistering host binfmt; stop the flock lying"
+[8mha:////4IMorg+KBIYPKsp1sN0dr9/Wr+iv74xazxXzOYe09J+cAAAAox+LCAAAAAAAAP9tjTEOAiEURD9rLGwtPQSbWNgYK1tC4wmQRYQl/7PAult5Iq/mHSRuYuUkk8yb5r3esM4JTpQs9wZ7h1k7HsNo6+ITpf4WaOKerlwTZgqGSzNJ6sx5QUnFwBLWwErAxqAOlB3aAlvh1UO1QaFtLyXV7yigcd0AT2CimotK5Qtzgt197DLhz/NXAHMswPa1h/gBt58jDLwAAAA=[0m[Pipeline] readTrusted
+No lightweight checkout support in this SCM configuration
+The recommended git tool is: git
+using credential git-token
+ > git rev-parse --resolve-git-dir /var/jenkins_home/workspace/ict-farm/workers/worker-04@script/e080a72f6f59173bde9a48f5b8fbfa20d709ca083a7fba871c849fde05bc2f40/.git # timeout=10
+Fetching changes from the remote Git repository
+ > git config remote.origin.url https://github.com/example-org/libraries.devops.jenkins.cac.git # timeout=10
+Fetching upstream changes from https://github.com/example-org/libraries.devops.jenkins.cac.git
+ > git --version # timeout=10
+ > git --version # 'git version 2.52.0'
+using GIT_ASKPASS to set credentials builder
+Setting http proxy: proxy.example.com:912
+ > git fetch --tags --force --progress -- https://github.com/example-org/libraries.devops.jenkins.cac.git +refs/heads/*:refs/remotes/origin/* # timeout=10
+ > git rev-parse refs/remotes/origin/ict/experimental^{commit} # timeout=10
+ > git rev-parse ict/experimental^{commit} # timeout=10
+Checking out Revision 622519e93cebda0a1b723e54fa932061c4068865 (refs/remotes/origin/ict/experimental)
+ > git config core.sparsecheckout # timeout=10
+ > git checkout -f 622519e93cebda0a1b723e54fa932061c4068865 # timeout=10
+Commit message: "ict-builder(entrypoint): stop deregistering host binfmt; stop the flock lying"
+[8mha:////4M5YJSEy7qcm0VtoduaAhobcr6D03xVe4uYQWQ3gFHkeAAAAox+LCAAAAAAAAP9tjTEOAiEURD9rLGwtPQSb2FgYK1tC4wmQRYQl/7PAult5Iq/mHSRuYuUkk8yb5r3esM4JTpQs9wZ7h1k7HsNo6+ITpf4WaOKerlwTZgqGSzNJ6sx5QUnFwBLWwErAxqAOlB3aAlvh1UO1QaFtLyXV7yigcd0AT2CimotK5Qtzgt197DLhz/NXAHMswPa1h/gB9q44FbwAAAA=[0m[Pipeline] readYaml
+[8mha:////4A/M/KG3bnOuupRTHD2dYN+qxUIpWQADo3DzZKB1B7PGAAAAph+LCAAAAAAAAP9tjUEKwjAURH8qXbh16SFScCWIK7chG08QkxjThv/bJLVdeSKv5h2MFlw5MDAzMLznC+oU4UjR8dZi5zFpz/swupL4RLG7Bpp4SxeuCRMFy6WdJBl7WqqkbGERq2AlYG1RB0oeXYaNaNVdNUGha845lu0goPJmgAcwUchZxfwtc4TtbTSJ8Mf5C4C5z8B2xfvPr34DrZTeycAAAAA=[0m[Pipeline] node
+Running on [8mha:////4CJEA9g1GrjaYzHRt0hTJVzx+RFC0AvCppZcX1Q9TZV2AAAArB+LCAAAAAAAAv9b85aBtbiIQTGjNKU4P08vOT+vOD8nVc83PyU1x6OyILUoJzMv2y+/JJUBAhiZGBgqihhk0NSjKDWzXb3RdlLBUSYGJk8GtpzUvPSSDB8G5tKinBIGIZ+sxLJE/ZzEvHT94JKizLx0a6BxUmjGOUNodHsLgAyhEgZl/eT83ILSktQi/aTSzJwUVSOXxPTUvBIgbQLEoU6GFvoAvoegstgAAAA=[0mbuild-agent-4-UB18 in /build/workspace/ict-farm/workers/worker-04
+[8mha:////4Kd9+hLheb5MZlblAJGHPW+ViCbLvif8s7ll1yaLfHFxAAAApR+LCAAAAAAAAP9tjTEOwjAUQ3+KOrAycoh0BSEm1igLJwhJCGmj/9skpZ04EVfjDgQqMWHJkm3Jes8X1CnCkaLjrcXOY9Ke92F0JfGJYncNNPGWLlwTJgqWSztJMva0VEnZwiJWwUrA2qIOlDy6DBvRqrtqgkLXnHMs20FA5c0AD2CikLOK+VvmCNvbaBLhj/MXAHOfge2K959f/QbB16AVwAAAAA==[0m[Pipeline] {
+[8mha:////4KWVfasgg1Sw1gFT8DMYx1kJi0vLLbq4AYqGtbJssI/WAAAAph+LCAAAAAAAAP9tjTEOwjAQBM9BKWgpeYQDJUJUtJYbXmBiY5xYd8G+kFS8iK/xBwKRqNhqZ6XVPF9Q5gQHSl42DtuAuQ6yi72fmhwotZdIg2zoLGvCTNFJ7QZN1h1n1MQO5ogCFgqWDutIOaBnWKnG3E0VDfrqxGna9gqKYG/wAKEmM5vEXxgTrK+9zYQ/z18BjB2D2DEU283nWL4Bsam+msEAAAA=[0m[Pipeline] ws
+Running in /build/workspace/worker-04
+[8mha:////4FlogrdEX4cm4o2ZbOuHWbLfywgQb7HwUC4yfNasbmfTAAAApR+LCAAAAAAAAP9tjTEOwjAUQ3+DOrAycoiUzoiJNerCCUITQtLo/zZJSSdOxNW4Ay2VmPBg2Zas93pDGQOcKBjuNHYWY2t570czJ54pdDdPmTu68pYwkte80bkhpc9rbShpWFUw2AjYamw9RYsmwU44+ZCVl2iqSwrzdhTArBrgCYWYyUmG9C1TgP19VJHwx/kLgKlPwOrDYvXyLD8BobDcwgAAAA==[0m[Pipeline] {
+[8mha:////4FrEDxRTFpN8JloajUX/IhKkAwNSkDdFkibq4Q5g844DAAAAph+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohUZUVMrFEWThCaEJJG/7dJSjpxIq7GHWipxIQHy7ZkvdcbqhjgRMEwp7GzGFvLej+aObFMobt5yszRlbWEkbxmQmdBSp/XKihpWFWUsOGw1dh6ihZNgh138iFrL9HUlxTm7cihtGqAJxR8JicZ0rdMAfb3UUXCH+cvAKY+Qdk0ix2WZ/UBbwyqm8IAAAA=[0m[Pipeline] withEnv
+[8mha:////4LJWeM5r7UVxQfKa1M3TAv6ZGfcxU/9T2Na812R8+/FPAAAAph+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohUwIiYukZZOEFoQkgb/V9+UtqJE3E17kBLJSY8WLYl673eUESGE7ETjcXWY6y96ELvpiQG4vYaaBANXURNGClYoeygyNhqqYqShUVZDisJa4t1oOjRJdjIRj90GTS68px42o4Scm/u8IRMTuSkOX3LyLC99SYS/jh/ATB2CfLdfrbD/Cw+y7kUycIAAAA=[0m[Pipeline] {
+[8mha:////4IoJVP8VGds7z+XCv0ARfMawz4aDyOhMmXjPFcwFVD1HAAAApx+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohUCDbE1DXKwglCE0La6P/yk9JOnIircQdaKjHhwbItWe/1hiIynIidaCy2HmPtRRd6NyUxELfXQINo6CJqwkjBCmUHRcZWS1WULCzKclhJWFusA0WPLsFGNvqhy6DRlefE03aUkHtzhydkciInzelbRobtrTeR8Mf5C4CxS5Dv9rMd5mfxAbNWnxXCAAAA[0m[Pipeline] timestamps
+[8mha:////4C1mqt5wqMEVTF3FXNVbMLIENUVWhXntcXGe/39P5PIWAAAApx+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohUSDAhpq5RFk4QmhDSRv+Xn5R24kRcjTvQUokJD5ZtyXqvNxSR4UTsRGOx9RhrL7rQuymJgbi9BhpEQxdRE0YKVig7KDK2WqqiZGFRlsNKwtpiHSh6dAk2stEPXQaNrjwnnrajhNybOzwhkxM5aU7fMjJsb72JhD/OXwCMXYJ8t5/tMD+LD5WQ+PfCAAAA[0m[Pipeline] {
+[8mha:////4MUv4raR3TNfIFmL/2bEC9IM0YGu/S39j7Nnf/WtrA34AAAApx+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohUDLAgpq5RFk4QmhDSRv+Xn5R24kRcjTvQUokJD5ZtyXqvNxSR4UTsRGOx9RhrL7rQuymJgbi9BhpEQxdRE0YKVig7KDK2WqqiZGFRlsNKwtpiHSh6dAk2stEPXQaNrjwnnrajhNybOzwhkxM5aU7fMjJsb72JhD/OXwCMXYJ8t5/tMD+LD/s94rDCAAAA[0m[Pipeline] stage
+[8mha:////4KrL/LAV1Ma9YjrReVRbGRDv+HZv6+VqKL6IAvOxi9SIAAAApx+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohULDAgpq5RFk4QmhDSRv+Xn5R24kRcjTvQUokJD5ZtyXqvNxSR4UTsRGOx9RhrL7rQuymJgbi9BhpEQxdRE0YKVig7KDK2WqqiZGFRlsNKwtpiHSh6dAk2stEPXQaNrjwnnrajhNybOzwhkxM5aU7fMjJsb72JhD/OXwCMXYJ8t5/tMD+LD1+IXOLCAAAA[0m[Pipeline] { (PARAMS_ONLY)
+Stage "PARAMS_ONLY" skipped due to when conditional
+[8mha:////4AOZBfURUEyeXWNFJjraUiBI8PE95qXGf4khj2RDCS2ZAAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIiKpAQVVrLDS8wsTFOrDtjOyQVL+Jr/IFAJCq2WO1sM88XLFOEI0eLraHOUWocBt/baeHAsbt4HrDlMzZMib1BaQbJ2tQzSs4G5hQlLASsDDWekyObYS1adVeVV2SrU47TdxBQOn2DBxRiMmcV8xfGCJtrrxPTz/NXAGPIUG53n9qHNxXfVKy+AAAA[0m[Pipeline] getContext
+[8mha:////4LN21NcVAlwQgfkFsXuLATugZGJzNVW7IxbvPVk/fy/3AAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIiKoQQVVrLDS8wsTFOrDtjOyQVL+Jr/IFAJCq2WO1sM88XLFOEI0eLraHOUWocBt/baeHAsbt4HrDlMzZMib1BaQbJ2tQzSs4G5hQlLASsDDWekyObYS1adVeVV2SrU47TdxBQOn2DBxRiMmcV8xfGCJtrrxPTz/NXAGMIGcrt/lO7N9Jjga++AAAA[0m[Pipeline] }
+[8mha:////4CNLOV5EGFmmqIVXieFw4T4vimv858tPyN/5Mg31EqynAAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOICFDQoFa3lhheYxBgn1l2wHZyKF/E1/oBFJCq2WO1sM683LIOHmr3BTlNvKTQWBzeavDCx76+OE3Z8wYYpsNModZLc6tOMkqOGOUUJCwErTY3jYMlEWItOPVTlFJnqHH3+jgJK297hCYXI5qh8/MLkYXMb28D08/wVwDQMEcr9Ntfu8AERGGHOvgAAAA==[0m[Pipeline] // stage
+[8mha:////4P1AqCHQDUuObPji4kaQYD/apsOs3gLasAZn7JWGdjQIAAAAqB+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohURWJCTF2jLpwgNCEkjf4vSUo6cSKuxh0IVGLCg2Vbst7zBVXwcCSvmVU4GAy9YaObdE4skR8ujhKzdGY9YSCnWKdSR1K1S+0oKlhUlLDisFbYOwoGdYQNt+IuaidQ16fo83bgUBp5gwcUPJOj8PFbZg/b6yQD4Y/zFwDzGKFs9tl2zedZvQHeFw+cwgAAAA==[0m[Pipeline] stage
+[8mha:////4L7WXgH2xeqsd2Wf7LhJpMk2xmqYSHH1HHQSpVGJjN4fAAAAph+LCAAAAAAAAP9tjTEOwjAUQ3+DOrAycohUdEVMrFEXThCaEJJG/7dJSjpxIq7GHWipxIQHy7ZkvdcbyhjgRMFwp7GzGFvLez+aOfFMobt5ytzRlbeEkbzmjc4NKX1ea0NJw6qCwUbAVmPrKVo0CXbCyYesvERTXVKYt6MAZtUATyjETE4ypG+ZAuzvo4qEP85fAEx9AlYfFquXZ/kBAsTc3cIAAAA=[0m[Pipeline] { (CLEAN)
+[8mha:////4LSGiw0Bk5FqeZB9RO98B3FtOaW/PSTqcg+igmW0MVS1AAAAox+LCAAAAAAAAP9tjTESwiAURH/iWNhaeggyE0vHypah8QSYIEKY/wkQSeWJvJp3EM2MlVvs7NvmPV+wjgGOFDSzCgeDsTPMu0mXxTKF4eooM0sX1hFGcooJlQX16rSgoKRgSVXDisNGYecoGtQJttzKu2ycRN2cUyjfgUNt+hEeUPFiTjKkL8wBdrepj4Q/z18BzD5B3baf2vs3w5BRkb4AAAA=[0m[Pipeline] sh
+[2026-08-17T08:12:13.318Z] [clean][docker-reclaim] whoami=uid=1001(builder) gid=1001(builder) groups=1001(builder),999(docker)
+[2026-08-17T08:12:13.318Z] [clean][docker-reclaim] primary: /build/workspace/worker-04 (contents only)
+[2026-08-17T08:12:13.318Z] [clean][docker-reclaim] siblings: /build/workspace/worker-04@* (whole dir)
+[2026-08-17T08:12:13.880Z] [clean][docker-reclaim] [primary] find rc=0
+[2026-08-17T08:12:13.880Z] [clean][docker-reclaim] [primary] remaining entries: 0
+[2026-08-17T08:12:13.880Z] [clean][docker-reclaim] docker exit rc=0
+[8mha:////4Jwq6GBRhYJ+nWSoAyWlD1eKDjtXQesgrNuWD/ZxcUY+AAAApB+LCAAAAAAAAP9tjbEOwiAURV9rHFwd/QiaNG7GyZWw+AXYIkLJexSodPKL/DX/QbSJk3e4uecu5/mCdQxwpKCZVTgYjJ1h3k26LJYpDFdHmVm6sI4wklNMqCyoV6cFBSUFS6oaVhw2CjtH0aBOsOVW3mXjJOrmnEL5Dhxq04/wgIoXc5IhfWEOsLtNfST8ef4KYPYJ6rb91N6/AQQGEN6+AAAA[0m[Pipeline] sh
+[2026-08-17T08:12:14.173Z] [clean] whoami=uid=1001(builder) gid=1001(builder) groups=1001(builder),999(docker) sudo_check:
+[2026-08-17T08:12:16.689Z] [clean][sudo] Subject to Intel's Global Employee and Global Contingent Worker Privacy Notices
+[2026-08-17T08:12:16.689Z] [clean][sudo] (see https://intranet.example.com/content/corp/Global_Employee_and_Global_Contingent_Worker_Privacy.html )
+[2026-08-17T08:12:16.689Z] [clean][sudo] all system access and delegated/privileged activity on the Intel network
+[2026-08-17T08:12:16.689Z] [clean][sudo] may be logged for auditing and security purposes, including your username 
+[2026-08-17T08:12:16.689Z] [clean][sudo] and commands used.   Log records may be retained for up to 1 year.
+[2026-08-17T08:12:16.689Z] [clean][sudo] 
+[2026-08-17T08:12:16.689Z] [clean][sudo] We trust you have received the usual lecture from the local System
+[2026-08-17T08:12:16.689Z] [clean][sudo] Administrator. It usually boils down to these three things:
+[2026-08-17T08:12:16.689Z] [clean][sudo] 
+[2026-08-17T08:12:16.689Z] [clean][sudo]     #1) Respect the privacy of others.
+[2026-08-17T08:12:16.689Z] [clean][sudo]     #2) Think before you type.
+[2026-08-17T08:12:16.689Z] [clean][sudo]     #3) With great power comes great responsibility.
+[2026-08-17T08:12:16.689Z] [clean][sudo] 
+[2026-08-17T08:12:16.689Z] [clean][sudo] Remember you may use 'sudo -l' to review a list of authorized commands.
+[2026-08-17T08:12:16.689Z] [clean][sudo] 
+[2026-08-17T08:12:16.689Z] [clean][sudo] sudo: a password is required
+[2026-08-17T08:12:19.954Z] [clean][WARN] passwordless sudo not available on pgludkrbsp004.
+[2026-08-17T08:12:19.955Z] [clean][WARN] reclaim commands below will all fail; the
+[2026-08-17T08:12:19.955Z] [clean][WARN] subsequent deleteDir() will die on root-owned
+[2026-08-17T08:12:19.955Z] [clean][WARN] leftovers from a previous ICT run.
+[2026-08-17T08:12:19.955Z] [clean][WARN] fix on the agent host: add a sudoers drop-in
+[2026-08-17T08:12:19.955Z] [clean][WARN] granting builder NOPASSWD access to chown,
+[2026-08-17T08:12:19.955Z] [clean][WARN] chattr, find, rm, umount.
+[2026-08-17T08:12:19.955Z] [clean] reclaiming ownership of /build/workspace/worker-04
+[2026-08-17T08:12:22.465Z] [clean][chown] Subject to Intel's Global Employee and Global Contingent Worker Privacy Notices
+[2026-08-17T08:12:22.465Z] [clean][chown] (see https://intranet.example.com/content/corp/Global_Employee_and_Global_Contingent_Worker_Privacy.html )
+[2026-08-17T08:12:22.465Z] [clean][chown] all system access and delegated/privileged activity on the Intel network
+[2026-08-17T08:12:22.465Z] [clean][chown] may be logged for auditing and security purposes, including your username 
+[2026-08-17T08:12:22.465Z] [clean][chown] and commands used.   Log records may be retained for up to 1 year.
+[2026-08-17T08:12:22.465Z] [clean][chown] 
+[2026-08-17T08:12:22.465Z] [clean][chown] We trust you have received the usual lecture from the local System
+[2026-08-17T08:12:22.465Z] [clean][chown] Administrator. It usually boils down to these three things:
+[2026-08-17T08:12:22.465Z] [clean][chown] 
+[2026-08-17T08:12:22.465Z] [clean][chown]     #1) Respect the privacy of others.
+[2026-08-17T08:12:22.465Z] [clean][chown]     #2) Think before you type.
+[2026-08-17T08:12:22.465Z] [clean][chown]     #3) With great power comes great responsibility.
+[2026-08-17T08:12:22.465Z] [clean][chown] 
+[2026-08-17T08:12:22.465Z] [clean][chown] Remember you may use 'sudo -l' to review a list of authorized commands.
+[2026-08-17T08:12:22.465Z] [clean][chown] 
+[2026-08-17T08:12:22.465Z] [clean][chown] sudo: a password is required
+[2026-08-17T08:12:22.465Z] [clean] chown rc=1
+[2026-08-17T08:12:25.727Z] [clean][chattr] Subject to Intel's Global Employee and Global Contingent Worker Privacy Notices
+[2026-08-17T08:12:25.727Z] [clean][chattr] (see https://intranet.example.com/content/corp/Global_Employee_and_Global_Contingent_Worker_Privacy.html )
+[2026-08-17T08:12:25.728Z] [clean][chattr] all system access and delegated/privileged activity on the Intel network
+[2026-08-17T08:12:25.728Z] [clean][chattr] may be logged for auditing and security purposes, including your username 
+[2026-08-17T08:12:25.728Z] [clean][chattr] and commands used.   Log records may be retained for up to 1 year.
+[2026-08-17T08:12:25.728Z] [clean][chattr] 
+[2026-08-17T08:12:25.728Z] [clean][chattr] We trust you have received the usual lecture from the local System
+[2026-08-17T08:12:25.728Z] [clean][chattr] Administrator. It usually boils down to these three things:
+[2026-08-17T08:12:25.728Z] [clean][chattr] 
+[2026-08-17T08:12:25.728Z] [clean][chattr]     #1) Respect the privacy of others.
+[2026-08-17T08:12:25.728Z] [clean] wiping contents of /build/workspace/worker-04
+[2026-08-17T08:12:28.991Z] [clean][find] Subject to Intel's Global Employee and Global Contingent Worker Privacy Notices
+[2026-08-17T08:12:28.991Z] [clean][find] (see https://intranet.example.com/content/corp/Global_Employee_and_Global_Contingent_Worker_Privacy.html )
+[2026-08-17T08:12:28.991Z] [clean][find] all system access and delegated/privileged activity on the Intel network
+[2026-08-17T08:12:28.991Z] [clean][find] may be logged for auditing and security purposes, including your username 
+[2026-08-17T08:12:28.991Z] [clean][find] and commands used.   Log records may be retained for up to 1 year.
+[2026-08-17T08:12:28.991Z] [clean][find] 
+[2026-08-17T08:12:28.991Z] [clean][find] We trust you have received the usual lecture from the local System
+[2026-08-17T08:12:28.991Z] [clean][find] Administrator. It usually boils down to these three things:
+[2026-08-17T08:12:28.991Z] [clean][find] 
+[2026-08-17T08:12:28.991Z] [clean][find]     #1) Respect the privacy of others.
+[2026-08-17T08:12:28.991Z] [clean][find]     #2) Think before you type.
+[2026-08-17T08:12:28.991Z] [clean][find]     #3) With great power comes great responsibility.
+[2026-08-17T08:12:28.992Z] [clean][find] 
+[2026-08-17T08:12:28.992Z] [clean][find] Remember you may use 'sudo -l' to review a list of authorized commands.
+[2026-08-17T08:12:28.992Z] [clean][find] 
+[2026-08-17T08:12:28.992Z] [clean][find] sudo: a password is required
+[2026-08-17T08:12:28.992Z] [clean] find -delete rc=1
+[2026-08-17T08:12:28.992Z] [clean] find failed; escalating to rm -rf
+[2026-08-17T08:12:31.508Z] [clean][rm] Subject to Intel's Global Employee and Global Contingent Worker Privacy Notices
+[2026-08-17T08:12:31.509Z] [clean][rm] (see https://intranet.example.com/content/corp/Global_Employee_and_Global_Contingent_Worker_Privacy.html )
+[2026-08-17T08:12:31.509Z] [clean][rm] all system access and delegated/privileged activity on the Intel network
+[2026-08-17T08:12:31.509Z] [clean][rm] may be logged for auditing and security purposes, including your username 
+[2026-08-17T08:12:31.509Z] [clean][rm] and commands used.   Log records may be retained for up to 1 year.
+[2026-08-17T08:12:31.509Z] [clean][rm] 
+[2026-08-17T08:12:31.509Z] [clean][rm] We trust you have received the usual lecture from the local System
+[2026-08-17T08:12:31.509Z] [clean][rm] Administrator. It usually boils down to these three things:
+[2026-08-17T08:12:31.509Z] [clean][rm] 
+[2026-08-17T08:12:31.509Z] [clean][rm]     #1) Respect the privacy of others.
+[2026-08-17T08:12:31.509Z] [clean][rm]     #2) Think before you type.
+[2026-08-17T08:12:31.509Z] [clean][rm]     #3) With great power comes great responsibility.
+[2026-08-17T08:12:31.509Z] [clean][rm] 
+[2026-08-17T08:12:31.509Z] [clean][rm] Remember you may use 'sudo -l' to review a list of authorized commands.
+[2026-08-17T08:12:31.509Z] [clean][rm] 
+[2026-08-17T08:12:31.509Z] [clean][rm] sudo: a password is required
+[2026-08-17T08:12:31.509Z] [clean] rm -rf rc=1
+[2026-08-17T08:12:31.509Z] [clean] reclaiming + removing sibling /build/workspace/worker-04@tmp
+[2026-08-17T08:12:34.775Z] [clean][sibling-chown] Subject to Intel's Global Employee and Global Contingent Worker Privacy Notices
+[2026-08-17T08:12:34.775Z] [clean][sibling-chown] (see https://intranet.example.com/content/corp/Global_Employee_and_Global_Contingent_Worker_Privacy.html )
+[2026-08-17T08:12:34.775Z] [clean][sibling-chown] all system access and delegated/privileged activity on the Intel network
+[2026-08-17T08:12:34.775Z] [clean][sibling-chown] may be logged for auditing and security purposes, including your username 
+[2026-08-17T08:12:34.775Z] [clean][sibling-chown] and commands used.   Log records may be retained for up to 1 year.
+[2026-08-17T08:12:34.775Z] [clean][sibling-chown] 
+[2026-08-17T08:12:34.775Z] [clean][sibling-chown] We trust you have received the usual lecture from the local System
+[2026-08-17T08:12:34.775Z] [clean][sibling-chown] Administrator. It usually boils down to these three things:
+[2026-08-17T08:12:34.775Z] [clean][sibling-chown] 
+[2026-08-17T08:12:34.775Z] [clean][sibling-chown]     #1) Respect the privacy of others.
+[2026-08-17T08:12:38.043Z] [clean][sibling-rm] Subject to Intel's Global Employee and Global Contingent Worker Privacy Notices
+[2026-08-17T08:12:38.043Z] [clean][sibling-rm] (see https://intranet.example.com/content/corp/Global_Employee_and_Global_Contingent_Worker_Privacy.html )
+[2026-08-17T08:12:38.043Z] [clean][sibling-rm] all system access and delegated/privileged activity on the Intel network
+[2026-08-17T08:12:38.043Z] [clean][sibling-rm] may be logged for auditing and security purposes, including your username 
+[2026-08-17T08:12:38.043Z] [clean][sibling-rm] and commands used.   Log records may be retained for up to 1 year.
+[2026-08-17T08:12:38.043Z] [clean][sibling-rm] 
+[2026-08-17T08:12:38.043Z] [clean][sibling-rm] We trust you have received the usual lecture from the local System
+[2026-08-17T08:12:38.043Z] [clean][sibling-rm] Administrator. It usually boils down to these three things:
+[2026-08-17T08:12:38.043Z] [clean][sibling-rm] 
+[2026-08-17T08:12:38.043Z] [clean][sibling-rm]     #1) Respect the privacy of others.
+[2026-08-17T08:12:38.043Z] [clean][NOTE] /build/workspace/worker-04 is clean, but reclaim reported failures
+[2026-08-17T08:12:38.043Z] [clean][NOTE] above. Probably a first-run empty workspace;
+[2026-08-17T08:12:38.043Z] [clean][NOTE] the sudo warning still stands for subsequent runs.
+[8mha:////4FlMDxZ0atJ9ay+bX3sWc3B7YMYGylkNh8qzQpPA6owOAAAApB+LCAAAAAAAAP9tjbEOwiAURV9rHFwd/QiaNHEyTq6ExS/AFhFK3qNApZNf5K/5D6JNnLzDzT13Oc8XrGOAIwXNrMLBYOwM827SZbFMYbg6yszShXWEkZxiQmVBvTotKCgpWFLVsOKwUdg5igZ1gi238i4bJ1E35xTKd+BQm36EB1S8mJMM6QtzgN1t6iPhz/NXALNPULftp/b+DUU3C8e+AAAA[0m[Pipeline] deleteDir
+[8mha:////4ECm+5Zeciu9iTYms15775Ya4/2gIKAZI71df7YtEkKzAAAApB+LCAAAAAAAAP9tjTESwiAURH/iWNhaeggyk8LGsbJlaDwBJogQ5n8CRFJ5Iq/mHUQzY+UWO/u2ec8XrGOAIwXNrMLBYOwM827SZbFMYbg6yszShXWEkZxiQmVBvTotKCgpWFLVsOKwUdg5igZ1gi238i4bJ1E35xTKd+BQm36EB1S8mJMM6QtzgN1t6iPhz/NXALP3Cep2/6n2DdZseDS+AAAA[0m[Pipeline] }
+[8mha:////4O5RlR4G6LSAnMvo35Z52l5c5RVLOJXvjl5Erk4sj6kvAAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIiaCgQVVrLDS8wsTFOrDtjOyQVL+Jr/IFAJCq2WO1sM88XLFOEI0eLraHOUWocBt/baeHAsbt4HrDlMzZMib1BaQbJ2tQzSs4G5hQlLASsDDWekyObYS1adVeVV2SrU47TdxBQOn2DBxRiMmcV8xfGCJtrrxPTz/NXAGMIGcrd/lPbN8nuLWa+AAAA[0m[Pipeline] // stage
+[8mha:////4JyxCa2B5/i0wgsGQtjVeltFJplqs6eH0WljVlhUCS6+AAAAqB+LCAAAAAAAAP9tjUEKwjAURH8rXbh16SFSFARBunIbuvEEsYkxafi/JqnpyhN5Ne9gtODKWQwzA8N7vqAKHhrymlmFvcHQGTa4UefEEvn+4igxS2fWEQZyirUqtSTVca4tRQWzihIWHJYKO0fBoI6w4lbcRe0E6voUfd4OHEojb/CAgmdyFD5+y+RhfR1lIPxx/gJgGiKUm1227f7zrN4WRgC7wgAAAA==[0m[Pipeline] stage
+[8mha:////4DDNOYY/H60HZ4GTk1OKgV2mEG2jPAMyvn6zaf5QSSFmAAAApx+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohUYgIhpq5RFk4QmhDSRv+Xn5R24kRcjTvQUokJD5ZtyXqvNxSR4UTsRGOx9RhrL7rQuymJgbi9BhpEQxdRE0YKVig7KDK2WqqiZGFRlsNKwtpiHSh6dAk2stEPXQaNrjwnnrajhNybOzwhkxM5aU7fMjJsb72JhD/OXwCMXYJ8t5/tMD+LD0QKVszCAAAA[0m[Pipeline] { (CHECKOUT CAC)
+[8mha:////4JQxBHcVSxnARYvEfpeZ0UsPGFo4ZnWHYT0hp7PfSU3aAAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOKCoEIoFa3lhheYxBgn1l2wHZyKF/E1/oBFJCq2WO1sM683LIOHmr3BTlNvKTQWBzeavDCx76+OE3Z8wYYpsNModZLc6tOMkqOGOUUJCwErTY3jYMlEWItOPVTlFJnqHH3+jgJK297hCYXI5qh8/MLkYXMb28D08/wVwDREKHeHXPvt8AHN/bm5vgAAAA==[0m[Pipeline] checkout
+[2026-08-17T08:12:38.167Z] The recommended git tool is: git
+[2026-08-17T08:12:38.185Z] using credential git-token
+[2026-08-17T08:12:38.188Z] DEPRECATED: Relative target directory is deprecated for Pipeline jobs. Use the 'dir' step instead.
+[2026-08-17T08:12:38.191Z] Cloning the remote Git repository
+[2026-08-17T08:12:38.191Z] Using shallow clone with depth 1
+[2026-08-17T08:12:38.198Z] Cloning repository https://github.com/example-org/libraries.devops.jenkins.cac.git
+[2026-08-17T08:12:38.199Z]  > git init /build/workspace/worker-04/cac # timeout=10
+[2026-08-17T08:12:38.208Z] Fetching upstream changes from https://github.com/example-org/libraries.devops.jenkins.cac.git
+[2026-08-17T08:12:38.208Z]  > git --version # timeout=10
+[2026-08-17T08:12:38.213Z]  > git --version # 'git version 2.43.7'
+[2026-08-17T08:12:38.213Z] using GIT_ASKPASS to set credentials builder
+[2026-08-17T08:12:38.216Z] Setting http proxy: proxy.example.com:912
+[2026-08-17T08:12:38.216Z]  > git fetch --tags --force --progress --depth=1 -- https://github.com/example-org/libraries.devops.jenkins.cac.git +refs/heads/*:refs/remotes/origin/* # timeout=30
+[2026-08-17T08:13:55.943Z] Avoid second fetch
+[2026-08-17T08:13:55.962Z] Checking out Revision 8adb3c55adfeab8196ccd6e9e28fe406ee57ef85 (refs/remotes/origin/ict/main)
+[2026-08-17T08:13:56.256Z] Commit message: "ict-qa-templatized: real gio job body (replace 'not yet implemented' stub)"
+[2026-08-17T08:13:55.927Z]  > git config remote.origin.url https://github.com/example-org/libraries.devops.jenkins.cac.git # timeout=10
+[2026-08-17T08:13:55.932Z]  > git config --add remote.origin.fetch +refs/heads/*:refs/remotes/origin/* # timeout=10
+[2026-08-17T08:13:55.945Z]  > git rev-parse refs/remotes/origin/ict/main^{commit} # timeout=10
+[2026-08-17T08:13:55.953Z]  > git rev-parse ict/main^{commit} # timeout=10
+[2026-08-17T08:13:55.962Z]  > git config core.sparsecheckout # timeout=10
+[2026-08-17T08:13:55.967Z]  > git checkout -f 8adb3c55adfeab8196ccd6e9e28fe406ee57ef85 # timeout=10
+[2026-08-17T08:13:56.259Z]  > git rev-list --no-walk 8adb3c55adfeab8196ccd6e9e28fe406ee57ef85 # timeout=10
+[8mha:////4IFUR3ISUBluW0jQmNGnIEU5+OgIg/DOfRq/SutG3r1/AAAAqB+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohUwIRQJ9aoCycITQhJo/9LkpJOnIircQcClZjwYNmWrPd8QRU8NOQ1swp7g6EzbHCjzokl8v3FUWKWzqwjDOQUa1VqSarjXFuKCmYVJSw4LBV2joJBHWHFrbiL2gnU9Sn6vB04lEbe4AEFz+QofPyWycP6OspA+OP8BcA0RCi3+2y7zedZvQFdXPxHwgAAAA==[0m[Pipeline] script
+[8mha:////4C/9eSjz/9q2pOCPpgtOyXXDZ/gmFnV8+P1RPy1u1FTPAAAAph+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohUwIiYukZZOEFoQkgb/V9+UtqJE3E17kBLJSY8WLYl673eUESGE7ETjcXWY6y96ELvpiQG4vYaaBANXURNGClYoeygyNhqqYqShUVZDisJa4t1oOjRJdjIRj90GTS68px42o4Scm/u8IRMTuSkOX3LyLC99SYS/jh/ATB2CfLDbrb9/Cw+2YMO4MIAAAA=[0m[Pipeline] {
+[8mha:////4HN56E8/5I51T9nACez7edlg3QtHbsjzDbCVUsHZGoI3AAAAph+LCAAAAAAAAP9tjTEOwjAUQ3+DOrAycohUoiNiYo26cILQhJA0+r9NUtKJE3E17kBLJSY8WLYl673eUMYAJwqGO42dxdha3vvRzIlnCt3NU+aOrrwljOQ1b3RuSOnzWhtKGlYVDDYCthpbT9GiSbATTj5k5SWa6pLCvB0FMKsGeEIhZnKSIX3LFGB/H1Uk/HH+AmDqE7D6sFi9PMsPfTawssIAAAA=[0m[Pipeline] load
+[8mha:////4HOBZ0VKemz60t1pzKQQvLZ6g/v0wJT+AvjwfN0CXXsAAAAAph+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycoh0KBtiYo2ycILQhJA0+r9NUtKJE3E17kBLJSY8WLYl673eUMUAJwqGOY2dxdha1vvRzIllCt3NU2aOrqwljOQ1EzoLUvq8VkFJw6qihA2HrcbWU7RoEuy4kw9Ze4mmvqQwb0cOpVUDPKHgMznJkL5lCrC/jyoS/jh/ATD1CcqmWeywPKsPBdk7bsIAAAA=[0m[Pipeline] { (cac/cac/gen/lin/core-os/ict-qa-templatized/default-parameters/docker_build_args.groovy)
+[8mha:////4J71A6PYQyhTV8E6vCWiL8NXliAl9qSYgoJ6zzKYsdXGAAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOJSABWiSmu54QUmNsaJdWdsh6TiRXyNPxCIRMUWq51t5vmCZYpw5GixNdQ5So3D4Hs7LRw4dhfPA7Z8xoYpsTcozSBZm3pGydnAnKKEhYCVocZzcmQzrEWr7qryimx1ynH6DgJKp2/wgEJM5qxi/sIYYXPtdWL6ef4KYAwhQ7ndf2r3BriB4+S+AAAA[0m[Pipeline] }
+[8mha:////4MyT/uKxKqxJCaWZ6yq1yl/+RKFzxoFxQFfvjNKpWI+UAAAApB+LCAAAAAAAAP9tjTESwiAURH/iWNhaeghSZMbGsbJlaDwBJogQ5n8CRFJ5Iq/mHUQzY+UWO/u2ec8XrGOAIwXNrMLBYOwM827SZbFMYbg6yszShXWEkZxiQmVBvTotKCgpWFLVsOKwUdg5igZ1gi238i4bJ1E35xTKd+BQm36EB1S8mJMM6QtzgN1t6iPhz/NXALP3Cep2/6n2DbVmE/y+AAAA[0m[Pipeline] // load
+[8mha:////4MLPI9AtuOUITMxAauo3V/HA2R2OOsbcASB2BK+rGisdAAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIiQUGBqNJabniBiY1xYt0Z2yGpeBFf4w8EIlGxxWpnm3m+YJkiHDlabA11jlLjMPjeTgsHjt3F84Atn7FhSuwNSjNI1qaeUXI2MKcoYSFgZajxnBzZDGvRqruqvCJbnXKcvoOA0ukbPKAQkzmrmL8wRthce52Yfp6/AhhDhnK3/dQ+vAFuP1U4vgAAAA==[0m[Pipeline] echo
+[2026-08-17T08:13:56.461Z] docker args: --entrypoint= --privileged --network=host -v /dev:/dev --security-opt apparmor=unconfined -e HTTP_PROXY=http://proxy.example.com:911 -e HTTPS_PROXY=http://proxy.example.com:912 -e http_proxy=http://proxy.example.com:911 -e https_proxy=http://proxy.example.com:912 -e NO_PROXY=localhost,127.0.0.1,::1 -e no_proxy=localhost,127.0.0.1,::1 -e PATH=/home/builder/bin:$PATH -v /nfs/png/home/builder/docker:/home/builder/.ssh -v /nfs/png/home/builder/bin:/home/builder/bin -v /nfs/png/home/builder/.gitconfig-coreos:/home/builder/.gitconfig -v /nfs/png/home/builder/.git-credentials:/home/builder/.git-credentials -v /nfs/png/home/builder/.netrc:/home/builder/.netrc:ro
+[8mha:////4EWsWJgyys75I3Ool8t2SRs2gGD4YzHisTiXk7p/EdpEAAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIiQYOEqNJabniBiY1xYt0Z2yGpeBFf4w8EIlGxxWpnm3m+YJkiHDlabA11jlLjMPjeTgsHjt3F84Atn7FhSuwNSjNI1qaeUXI2MKcoYSFgZajxnBzZDGvRqruqvCJbnXKcvoOA0ukbPKAQkzmrmL8wRthce52Yfp6/AhhDyFDu9p/avgFTNx6xvgAAAA==[0m[Pipeline] }
+[8mha:////4Hq95l+9XoRjgV+jR5xexO8ijMQC6OBHcwl0QFXl6hDuAAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIiRIUQVVrLDS8wsTFOrDtjOyQVL+Jr/IFAJCq2WO1sM88XLFOEI0eLraHOUWocBt/baeHAsbt4HrDlMzZMib1BaQbJ2tQzSs4G5hQlLASsDDWekyObYS1adVeVV2SrU47TdxBQOn2DBxRiMmcV8xfGCJtrrxPTz/NXAGMIGcrd/lPbN0y1S+O+AAAA[0m[Pipeline] // script
+[8mha:////4Ivg1JaKAbab/HXwwHf5Nz0eH0ALN3JRjatHoVapuIdKAAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOKCEA1CqWgtN7zAJMY4se6C7eBUvIiv8QcsIlGxxWpnm3m9YRk81OwNdpp6S6GxOLjR5IWJfX91nLDjCzZMgZ1GqZPkVp9mlBw1zClKWAhYaWocB0smwlp06qEqp8hU5+jzdxRQ2vYOTyhENkfl4xcmD5vb2Aamn+evAKZhiFDut7l2hw95YyMWvgAAAA==[0m[Pipeline] }
+[8mha:////4D+oEw5SNjUY7CXxLN6nm7r4xf7NneTqJ3AsxlrW7lfQAAAAph+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIiEAUSSkVrueEFJjHGiXUXbAen4kV8jT9gEYmKLVY728zrDcvgoWZvsNPUWwqNxcGNJi9M7Pur44QdX7BhCuw0Sp0kt/o0o+SoYU5RwkLASlPjOFgyEdaiUw9VOUWmOkefv6OA0rZ3eEIhsjkqH78wedjcxjYw/Tx/BTANQ4Ryv821O3wASoB4qr4AAAA=[0m[Pipeline] // stage
+[8mha:////4IS9UHrC56HBvETpE9L1bouyY2ehtZ8Anw5ttrZf6cysAAAAqB+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohUIJhQJ9aoCycITQhJo/9LkpJOnIircQcClZjwYNmWrPd8QRU8NOQ1swp7g6EzbHCjzokl8v3FUWKWzqwjDOQUa1VqSarjXFuKCmYVJSw4LBV2joJBHWHFrbiL2gnU9Sn6vB04lEbe4AEFz+QofPyWycP6OspA+OP8BcA0RCg3+2y77edZvQFKUEt5wgAAAA==[0m[Pipeline] stage
+[8mha:////4K6hNAe2kESWjymVFozUdQjbLjZrvAacCqmLaOImFMBVAAAApx+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohUAjbE1DXKwglCE0La6P/yk9JOnIircQdaKjHhwbItWe/1hiIynIidaCy2HmPtRRd6NyUxELfXQINo6CJqwkjBCmUHRcZWS1WULCzKclhJWFusA0WPLsFGNvqhy6DRlefE03aUkHtzhydkciInzelbRobtrTeR8Mf5C4CxS5AfdrPt52fxAXzhjwPCAAAA[0m[Pipeline] { (BUILD)
+[8mha:////4CZ576MSdWyvgFwPTwfRuXoQ+ZbmZJ69dgUFP1SW3px/AAAAph+LCAAAAAAAAP9tjTEOwjAUQ3+DOrAycoh0oBtiYo26cILQhJA0+r9NUtKJE3E17kBLJSY8WLYl673eUMYAJwqGO42dxdha3vvRzIlnCt3NU+aOrrwljOQ1b3RuSOnzWhtKGlYVDDYCthpbT9GiSbATTj5k5SWa6pLCvB0FMKsGeEIhZnKSIX3LFGB/H1Uk/HH+AmDqE7D6sFi9PMsPBA4E38IAAAA=[0m[Pipeline] script
+[8mha:////4D+eSzLp0t6QAqtDdWEzT+UrRs0ZVYmGeqRhFwOkPW5IAAAAph+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycoh0KRNiYo2ycILQhJA0+r9NUtKJE3E17kBLJSY8WLYl673eUMUAJwqGOY2dxdha1vvRzIllCt3NU2aOrqwljOQ1EzoLUvq8VkFJw6qihA2HrcbWU7RoEuy4kw9Ze4mmvqQwb0cOpVUDPKHgMznJkL5lCrC/jyoS/jh/ATD1CcqmWeywPKsPIshjPcIAAAA=[0m[Pipeline] {
+[8mha:////4CI3KtEmxTB3hH37ZOocoJ4xHdusCivXcHXb8qgkDo4tAAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOLSAA2iSmu54QUmNsaJdWdsh6TiRXyNPxCIRMUWq51t5vmCZYpw5GixNdQ5So3D4Hs7LRw4dhfPA7Z8xoYpsTcozSBZm3pGydnAnKKEhYCVocZzcmQzrEWr7qryimx1ynH6DgJKp2/wgEJM5qxi/sIYYXPtdWL6ef4KYAwZyu3uU/vwBj0vY+u+AAAA[0m[Pipeline] writeFile
+[8mha:////4AP6XA2GHPFuMHddaMwLnxBicUdxYNpJ81lPZpxlHRVBAAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOLSgCgQVVrLDS8wsTFOrDtjOyQVL+Jr/IFAJCq2WO1sM88XLFOEI0eLraHOUWocBt/baeHAsbt4HrDlMzZMib1BaQbJ2tQzSs4G5hQlLASsDDWekyObYS1adVeVV2SrU47TdxBQOn2DBxRiMmcV8xfGCJtrrxPTz/NXAGPIUG53n9qHN3weePK+AAAA[0m[Pipeline] writeFile
+[8mha:////4A8XG0IUc8yTg4dYh9+2eTs5tWknn7kcBNq2nicf4CvRAAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOLSgISEqNJabniBiY1xYt0Z2yGpeBFf4w8EIlGxxWpnm3m+YJkiHDlabA11jlLjMPjeTgsHjt3F84Atn7FhSuwNSjNI1qaeUXI2MKcoYSFgZajxnBzZDGvRqruqvCJbnXKcvoOA0ukbPKAQkzmrmL8wRthce52Yfp6/AhhDhnK7+9Q+vAGzAuB1vgAAAA==[0m[Pipeline] sh
+[2026-08-17T08:13:56.987Z] + id -u
+[8mha:////4KkeWjFJrjohvUx0yftgtb9PbStpFFLA0bYb3rEdNJI4AAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOLSQIEQVVrLDS8wsTFOrDtjOyQVL+Jr/IFAJCq2WO1sM88XLFOEI0eLraHOUWocBt/baeHAsbt4HrDlMzZMib1BaQbJ2tQzSs4G5hQlLASsDDWekyObYS1adVeVV2SrU47TdxBQOn2DBxRiMmcV8xfGCJtrrxPTz/NXAGPIUG53n9qHN/Iz+2y+AAAA[0m[Pipeline] sh
+[2026-08-17T08:13:57.282Z] + id -g
+[8mha:////4Likvtb4f5ZQclOu4ruJ9h3crG+5Ou1x1xaedbYwyA3sAAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOJCQSpEldZKwwtMbIwT687YDknFi/gaf8AiEhVbrHa2mdcb1jHAiYPBXtNgKXYWvRtNXjhxGK6OJ+z5gh1TZKex1VPLSjcLtpw0LClKWAnYaOocR0smwVb08iErJ8lU5xTydxRQWnWHJxQim5MM6QtzgN1tVJHp5/krgNknKA91rnrvP4zi+7y+AAAA[0m[Pipeline] sh
+[2026-08-17T08:13:57.589Z] + base64 -w0
+[8mha:////4ORoCsPC+Ml6omoRpRa+Ymy9WZ1acoWXWKPUgiPnwJ/mAAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIiJFIhqrRWGl5gYmOcWHfGdkgqXsTX+AMWkajYYrWzzbzesI4BThwM9poGS7Gz6N1o8sKJw3B1PGHPF+yYIjuNrZ5aVrpZsOWkYUlRwkrARlPnOFoyCbailw9ZOUmmOqeQv6OA0qo7PKEQ2ZxkSF+YA+xuo4pMP89fAcw+QXmoc9V7/wHN0+ClvgAAAA==[0m[Pipeline] sh
+[2026-08-17T08:13:57.917Z] + set -eu
+[2026-08-17T08:13:57.917Z] + mkdir -p /build/workspace/worker-04/params /build/workspace/worker-04/upload
+[2026-08-17T08:13:57.917Z] + cp -a /build/workspace/worker-04/.ict_qa_template.yaml /build/workspace/worker-04/params/template.yaml
+[2026-08-17T08:13:57.917Z] + cp -a /build/workspace/worker-04/.ict_qa_build_cmd /build/workspace/worker-04/params/build-cmd.txt
+[2026-08-17T08:13:57.919Z] + docker run --rm --user 0:0 --privileged --network=host -v /dev:/dev -v /var/run/docker.sock:/var/run/docker.sock -v /build/workspace/worker-04/params:/params:ro -v /build/workspace/worker-04/upload:/upload -e ICT_REPO=https://github.com/jdoe/image-composer-tool.git -e ICT_BRANCH=main -e ICT_COMMIT=HEAD -e 'ICT_BUILD_CMD=sudo -E ./image-composer-tool build image-templates/_ict_qa_active.yml' -e TEMPLATE_YAML_B64=IyBTUERYLUZpbGVDb3B5cmlnaHRUZXh0OiAoQykgMjAyNiBJbnRlbCBDb3Jwb3JhdGlvbgojIFNQRFgtTGljZW5zZS1JZGVudGlmaWVyOiBBcGFjaGUtMi4wCgppbWFnZToKICBuYW1lOiBtaW5pbWFsLWRlc2t0b3AtdWJ1bnR1CiAgdmVyc2lvbjogIjI0LjA0IgoKdGFyZ2V0OgogIG9zOiB1YnVudHUKICBkaXN0OiB1YnVudHUyNAogIGFyY2g6IHg4Nl82NAogIGltYWdlVHlwZTogcmF3CgojIERpc2sgbGF5b3V0IGFuZCBvdXRwdXQgYXJ0aWZhY3QgZGVmaW5pdGlvbgpkaXNrOgogICMgSHVtYW4gZnJpZW5kbHkgbmFtZSBsb2dnZWQgYnkgYnVpbGRlcnMKICBuYW1lOiBtaW5pbWFsLWRlc2t0b3AtdWJ1bnR1CiAgYXJ0aWZhY3RzOgogICAgIyBSZXF1ZXN0IGNvbnZlcnNpb24gdG8gcmF3CiAgICAtIHR5cGU6IHJhdwogICAgICBjb21wcmVzc2lvbjogZ3oKICBzaXplOiAzMkdpQgogICMgR1BUIHBhcnRpdGlvbiB0YWJsZSBwZXIgaW5zdGFsbGVyIHNwZWMKICBwYXJ0aXRpb25UYWJsZVR5cGU6IGdwdAogIHBhcnRpdGlvbnM6CiAgICAjIEVGSSBzeXN0ZW0gcGFydGl0aW9uIGZvciBib290bG9hZGVycwogICAgLSBpZDogRUZJCiAgICAgIG5hbWU6IEVGSQogICAgICB0eXBlOiBlc3AKICAgICAgIyBHUFQgdHlwZSBHVUlEIGZvciBFRkkgc3lzdGVtIHBhcnRpdGlvbgogICAgICB0eXBlVVVJRDogYzEyYTczMjgtZjgxZi0xMWQyLWJhNGItMDBhMGM5M2VjOTNiCiAgICAgIGZzVHlwZTogdmZhdAogICAgICAjIEJ1aWxkZXIgZXhwZWN0cyBleHBsaWNpdCBNaUIgb2Zmc2V0cwogICAgICBzdGFydDogMU1pQgogICAgICBlbmQ6IDEwMjVNaUIKICAgICAgbW91bnRQb2ludDogL2Jvb3QvZWZpCiAgICAgIG1vdW50T3B0aW9uczogZGVmYXVsdHMKICAgICAgZmxhZ3M6CiAgICAgICAgLSBib290CiAgICAgICAgLSBlc3AKICAgICMgUm9vdCBmaWxlc3lzdGVtCiAgICAtIGlkOiBTV0FQCiAgICAgIG5hbWU6IFNXQVAKICAgICAgdHlwZTogbGludXgtc3dhcAogICAgICB0eXBlVVVJRDogMDY1N2ZkNmQtYTRhYi00M2M0LTg0ZTUtMDkzM2M4NGI0ZjRmCiAgICAgIGZzVHlwZTogbGludXgtc3dhcAogICAgICBzdGFydDogMTAyNU1pQgogICAgICBlbmQ6IDMwNzNNaUIKICAgICAgbW91bnRQb2ludDogbm9uZQogICAgICBtb3VudE9wdGlvbnM6IHN3CiAgICAgIGZsYWdzOiBbXQoKICAgIC0gaWQ6IFJPT1QKICAgICAgbmFtZTogUk9PVAogICAgICB0eXBlOiBsaW51eC1yb290LWFtZDY0CiAgICAgICMgU3RhbmRhcmQgTGludXggcm9vdCBmaWxlc3lzdGVtIEdVSUQgZm9yIHg4Nl82NAogICAgICB0eXBlVVVJRDogNGY2OGJjZTMtZThjZC00ZGIxLTk2ZTctZmJjYWY5ODRiNzA5CiAgICAgIGZzVHlwZTogZXh0NAogICAgICBzdGFydDogMzA3M01pQgogICAgICBlbmQ6ICIwIgogICAgICBtb3VudFBvaW50OiAvCiAgICAgIG1vdW50T3B0aW9uczogZGVmYXVsdHMKICAgICAgZmxhZ3M6IFtdCgojIEFkZGl0aW9uYWwgcGFja2FnZSByZXBvc2l0b3JpZXMgZm9yIHRoaXMgaW1hZ2UKcGFja2FnZVJlcG9zaXRvcmllczoKCiAgIyBJbnRlbCBvdmVybGF5IHJlcG9zaXRvcnkgKGFsaWduZWQgd2l0aCBpbnN0YWxsZXIgc2NyaXB0KQogIC0gY29kZW5hbWU6ICJub2JsZSIKICAgIHVybDogImh0dHBzOi8vZG93bmxvYWQuMDEub3JnL2ludGVsLWxpbnV4LW92ZXJsYXkvdWJ1bnR1IgogICAgcGtleTogImh0dHBzOi8vZG93bmxvYWQuMDEub3JnL2ludGVsLWxpbnV4LW92ZXJsYXkvdWJ1bnR1L0U2RkE5ODIwMzU4ODI1MDU2OTc1OEU5N0QxNzZFMzE2MjA4NkVFNEMuZ3BnIgogICAgY29tcG9uZW50OiAibXVsdGltZWRpYSBtYWluIG5vbi1mcmVlIGtlcm5lbHMiCiAgICBwcmlvcml0eTogMjAwMAogICAgYWxsb3dQYWNrYWdlczoKICAgICAgLSBsaWJpZ2Z4Y21ydC1kZXYKICAgICAgLSBsaWJpZ2Z4Y21ydDcKICAgICAgLSB2aW0KICAgICAgLSBvY2wtaWNkLWxpYm9wZW5jbDEKICAgICAgLSBjdXJsCiAgICAgIC0gb3BlbnNzaC1zZXJ2ZXIKICAgICAgLSBuZXQtdG9vbHMKICAgICAgLSBnaXIxLjItZ3N0LXBsdWdpbnMtYmFkLTEuMAogICAgICAtIGdpcjEuMi1nc3QtcGx1Z2lucy1iYXNlLTEuMAogICAgICAtIGdpcjEuMi1nc3RyZWFtZXItMS4wCiAgICAgIC0gZ2lyMS4yLWdzdC1ydHNwLXNlcnZlci0xLjAKICAgICAgLSBnc3RyZWFtZXIxLjAtYWxzYQogICAgICAtIGdzdHJlYW1lcjEuMC1nbAogICAgICAtIGdzdHJlYW1lcjEuMC1ndGszCiAgICAgIC0gZ3N0cmVhbWVyMS4wLW9wZW5jdgogICAgICAtIGdzdHJlYW1lcjEuMC1wbHVnaW5zLWJhZAogICAgICAtIGdzdHJlYW1lcjEuMC1wbHVnaW5zLWJhZC1hcHBzCiAgICAgIC0gZ3N0cmVhbWVyMS4wLXBsdWdpbnMtYmFzZQogICAgICAtIGdzdHJlYW1lcjEuMC1wbHVnaW5zLWJhc2UtYXBwcwogICAgICAtIGdzdHJlYW1lcjEuMC1wbHVnaW5zLWdvb2QKICAgICAgLSBnc3RyZWFtZXIxLjAtcGx1Z2lucy11Z2x5CiAgICAgIC0gZ3N0cmVhbWVyMS4wLXB1bHNlYXVkaW8KICAgICAgLSBnc3RyZWFtZXIxLjAtcXQ1CiAgICAgIC0gZ3N0cmVhbWVyMS4wLXJ0c3AKICAgICAgLSBnc3RyZWFtZXIxLjAtdG9vbHMKICAgICAgLSBnc3RyZWFtZXIxLjAteAogICAgICAtIGludGVsLW1lZGlhLXZhLWRyaXZlcgogICAgICAtIGxpYmRybS1hbWRncHUxCiAgICAgIC0gbGliZHJtLWNvbW1vbgogICAgICAtIGxpYmRybS1kZXYKICAgICAgLSBsaWJkcm0taW50ZWwxCiAgICAgIC0gbGliZHJtLW5vdXZlYXUyCiAgICAgIC0gbGliZHJtLXJhZGVvbjEKICAgICAgLSBsaWJkcm0tdGVzdHMKICAgICAgLSBsaWJkcm0yCiAgICAgIC0gbGliZ3N0cnRzcHNlcnZlci0xLjAtZGV2CiAgICAgIC0gbGliZ3N0cnRzcHNlcnZlci0xLjAtMAogICAgICAtIGxpYmdzdHJlYW1lci1nbDEuMC0wCiAgICAgIC0gbGliZ3N0cmVhbWVyLW9wZW5jdjEuMC0wCiAgICAgIC0gbGliZ3N0cmVhbWVyLXBsdWdpbnMtYmFkMS4wLTAKICAgICAgLSBsaWJnc3RyZWFtZXItcGx1Z2lucy1iYWQxLjAtZGV2CiAgICAgIC0gbGliZ3N0cmVhbWVyLXBsdWdpbnMtYmFzZTEuMC0wCiAgICAgIC0gbGliZ3N0cmVhbWVyLXBsdWdpbnMtYmFzZTEuMC1kZXYKICAgICAgLSBsaWJnc3RyZWFtZXItcGx1Z2lucy1nb29kMS4wLTAKICAgICAgLSBsaWJnc3RyZWFtZXIxLjAtMAogICAgICAtIGxpYmdzdHJlYW1lcjEuMC1kZXYKICAgICAgLSBsaWJpZ2RnbW0tZGV2CiAgICAgIC0gbGliaWdkZ21tMTIKICAgICAgLSBsaWJtZngtZ2VuMS4yCiAgICAgIC0gbGlidHBtcy1kZXYKICAgICAgLSBsaWJ0cG1zMAogICAgICAtIGxpYnZhLWRldgogICAgICAtIGxpYnZhLWRybTIKICAgICAgLSBsaWJ2YS1nbHgyCiAgICAgIC0gbGlidmEtd2F5bGFuZDIKICAgICAgLSBsaWJ2YS14MTEtMgogICAgICAtIGxpYnZhMgogICAgICAtIGxpYndheWxhbmQtYmluCiAgICAgIC0gbGlid2F5bGFuZC1jbGllbnQwCiAgICAgIC0gbGlid2F5bGFuZC1jdXJzb3IwCiAgICAgIC0gbGlid2F5bGFuZC1kZXYKICAgICAgLSBsaWJ3YXlsYW5kLWRvYwogICAgICAtIGxpYndheWxhbmQtZWdsLWJhY2tlbmQtZGV2CiAgICAgIC0gbGlid2F5bGFuZC1lZ2wxCiAgICAgIC0gbGlid2F5bGFuZC1zZXJ2ZXIwCiAgICAgIC0gbGludXgtZmlybXdhcmUKICAgICAgLSBtZXNhLXV0aWxzCiAgICAgIC0gbWVzYS12ZHBhdS1kcml2ZXJzCiAgICAgIC0gbWVzYS12dWxrYW4tZHJpdmVycwogICAgICAtIGxpYnZwbC1kZXYKICAgICAgLSBsaWJ2cGwtdG9vbHMKICAgICAgLSBsaWJtZngtZ2VuLWRldgogICAgICAtIG9uZXZwbC10b29scwogICAgICAtIG92bWYKICAgICAgLSBvdm1mLWlhMzIKICAgICAgLSBxZW11LWJsb2NrLWV4dHJhCiAgICAgIC0gcWVtdS1ndWVzdC1hZ2VudAogICAgICAtIHFlbXUtc3lzdGVtCiAgICAgIC0gcWVtdS1zeXN0ZW0tYXJtCiAgICAgIC0gcWVtdS1zeXN0ZW0tY29tbW9uCiAgICAgIC0gcWVtdS1zeXN0ZW0tZGF0YQogICAgICAtIHFlbXUtc3lzdGVtLWd1aQogICAgICAtIHFlbXUtc3lzdGVtLW1pcHMKICAgICAgLSBxZW11LXN5c3RlbS1taXNjCiAgICAgIC0gcWVtdS1zeXN0ZW0tcHBjCiAgICAgIC0gcWVtdS1zeXN0ZW0tczM5MHgKICAgICAgLSBxZW11LXN5c3RlbS1zcGFyYwogICAgICAtIHFlbXUtc3lzdGVtLXg4NgogICAgICAtIHFlbXUtdXNlcgogICAgICAtIHFlbXUtdXNlci1iaW5mbXQKICAgICAgLSBxZW11LXV0aWxzCiAgICAgIC0gdmEtZHJpdmVyLWFsbAogICAgICAtIHZhaW5mbwogICAgICAtIHdlc3RvbgogICAgICAtIHhzZXJ2ZXIteG9yZy1jb3JlCiAgICAgIC0gbGlidmlydDAKICAgICAgLSBsaWJ2aXJ0LWNsaWVudHMKICAgICAgLSBsaWJ2aXJ0LWRhZW1vbgogICAgICAtIGxpYnZpcnQtZGFlbW9uLWNvbmZpZy1uZXR3b3JrCiAgICAgIC0gbGlidmlydC1kYWVtb24tY29uZmlnLW53ZmlsdGVyCiAgICAgIC0gbGlidmlydC1kYWVtb24tZHJpdmVyLWx4YwogICAgICAtIGxpYnZpcnQtZGFlbW9uLWRyaXZlci1xZW11CiAgICAgIC0gbGlidmlydC1kYWVtb24tZHJpdmVyLXN0b3JhZ2UtZ2x1c3RlcgogICAgICAtIGxpYnZpcnQtZGFlbW9uLWRyaXZlci1zdG9yYWdlLWlzY3NpLWRpcmVjdAogICAgICAtIGxpYnZpcnQtZGFlbW9uLWRyaXZlci1zdG9yYWdlLXJiZAogICAgICAtIGxpYnZpcnQtZGFlbW9uLWRyaXZlci1zdG9yYWdlLXpmcwogICAgICAtIGxpYnZpcnQtZGFlbW9uLWRyaXZlci12Ym94CiAgICAgIC0gbGlidmlydC1kYWVtb24tZHJpdmVyLXhlbgogICAgICAtIGxpYnZpcnQtZGFlbW9uLXN5c3RlbQogICAgICAtIGxpYnZpcnQtZGFlbW9uLXN5c3RlbS1zeXN0ZW1kCiAgICAgIC0gbGlidmlydC1kZXYKICAgICAgLSBsaWJ2aXJ0LWRvYwogICAgICAtIGxpYnZpcnQtbG9naW4tc2hlbGwKICAgICAgLSBsaWJ2aXJ0LXNhbmxvY2sKICAgICAgLSBsaWJ2aXJ0LXdpcmVzaGFyawogICAgICAtIGxpYm5zcy1saWJ2aXJ0CiAgICAgIC0gc3d0cG0KICAgICAgLSBzd3RwbS10b29scwogICAgICAtIGJtYXAtdG9vbHMKICAgICAgLSBhZGIKICAgICAgLSBhdXRvY29uZgogICAgICAtIGF1dG9tYWtlCiAgICAgIC0gbGlidG9vbAogICAgICAtIGNtYWtlCiAgICAgIC0gZysrCiAgICAgIC0gZ2NjCiAgICAgIC0gZ2l0CiAgICAgIC0gaW50ZWwtZ3B1LXRvb2xzCiAgICAgIC0gbGlic3NsLWRldgogICAgICAtIG1ha2UKICAgICAgLSBtb3NxdWl0dG8KICAgICAgLSBtb3NxdWl0dG8tY2xpZW50cwogICAgICAtIGJ1aWxkLWVzc2VudGlhbAogICAgICAtIGFwdC10cmFuc3BvcnQtaHR0cHMKICAgICAgLSBkZWZhdWx0LWpyZQogICAgICAtIGRvY2tlci1jb21wb3NlCiAgICAgIC0gZmZtcGVnCiAgICAgIC0gZ2l0LWxmcwogICAgICAtIGdudXBsb3QKICAgICAgLSBsYnppcDIKICAgICAgLSBsaWJnbGV3LWRldgogICAgICAtIGxpYmdsbS1kZXYKICAgICAgLSBsaWJzZGwyLWRldgogICAgICAtIG1jCiAgICAgIC0gb3BlbnNzbAogICAgICAtIHBjaXV0aWxzCiAgICAgIC0gcHl0aG9uMy1wYW5kYXMKICAgICAgLSBweXRob24zLXBpcAogICAgICAtIHB5dGhvbjMtc2VhYm9ybgogICAgICAtIHRlcm1pbmF0b3IKICAgICAgLSB3bWN0cmwKICAgICAgLSB3YXlsYW5kLXByb3RvY29scwogICAgICAtIGdkYnNlcnZlcgogICAgICAtIGlwZXJmMwogICAgICAtIG1zci10b29scwogICAgICAtIHBvd2VydG9wCiAgICAgIC0gbGludXhwdHAKICAgICAgLSBsc3Njc2kKICAgICAgLSB0cG0yLXRvb2xzCiAgICAgIC0gdHBtMi1hYnJtZAogICAgICAtIGJpbnV0aWxzCiAgICAgIC0gY2lmcy11dGlscwogICAgICAtIGkyYy10b29scwogICAgICAtIHhkb3Rvb2wKICAgICAgLSBnbnVwZwogICAgICAtIGxzYi1yZWxlYXNlCiAgICAgIC0gcWVtdS1zeXN0ZW0tbW9kdWxlcy1vcGVuZ2wKICAgICAgLSBzb2NhdAogICAgICAtIHZpcnQtdmlld2VyCiAgICAgIC0gc3BpY2UtY2xpZW50LWd0awogICAgICAtIHV0aWwtbGludXgtZXh0cmEKICAgICAgLSBkYnVzLXgxMQogICAgICAtIHNnMy11dGlscwogICAgICAtIHJwbQogICAgICAtIGxpbnV4LWhlYWRlcnMtNi4xOC1pbnRlbAogICAgICAtIGxpbnV4LWltYWdlLTYuMTgtaW50ZWwKICAgICAgIyBvdmVybGF5IGRlcGVuZGVuY2llcwogICAgICAtIGxpYnZwbDIKICAgICAgLSBsaWJzcGljZS1jbGllbnQtZ2xpYi0yLjAtOAogICAgICAtIGxpYnNwaWNlLWNsaWVudC1ndGstMy4wLTUKICAgICAgLSBzcGljZS1jbGllbnQtZ2xpYi11c2ItYWNsLWhlbHBlcgogICAgICAtIGxpYmF2Y29kZWM2MgogICAgICAtIGxpYmF2Zm9ybWF0NjIKICAgICAgLSBsaWJhdnV0aWw2MAogICAgICAtIGxpYmF2ZGV2aWNlNjIKICAgICAgLSBsaWJhdmZpbHRlcjExCiAgICAgIC0gbGlic3dyZXNhbXBsZTYKICAgICAgLSBsaWJzd3NjYWxlOQogICAgICAtIGxpYndlc3Rvbi0xMC0wCiAgICAgIC0geG5lc3QKICAgICAgLSB4dmZiCiAgICAgIC0gZG5zbWFzcS1iYXNlCiAgICAgICMgYWRkaXRpb25hbCBQVEwgcGFja2FnZXMKICAgICAgLSB4ZHAtdG9vbHMKICAgICAgLSBycGMtZ28KICAgICAgLSBsbXMKICAgICAgLSBtZXRlZQogICAgICAtIGxpYnhkcC1kZXYKICAgICAgLSBsaWJ4ZHAxCiAgICAgIC0gaW50ZWwtbWVkaWEtdmEtZHJpdmVyLW5vbi1mcmVlCiAgICAgIC0gc3BpY2UtY2xpZW50LWd0awogICMgLS0tLS0gT3BlblZJTk8gLS0tLS0KICAtIGNvZGVuYW1lOiAidWJ1bnR1MjQiCiAgICB1cmw6ICJodHRwczovL2FwdC5yZXBvcy5pbnRlbC5jb20vb3BlbnZpbm8vMjAyNSIKICAgIHBrZXk6ICJodHRwczovL2FwdC5yZXBvcy5pbnRlbC5jb20vaW50ZWwtZ3BnLWtleXMvR1BHLVBVQi1LRVktSU5URUwtU1ctUFJPRFVDVFMuUFVCIgogICMgLS0tLS0gSW50ZWwgb25lQVBJIChvbmVETk4gLyBCYXNlIFRvb2xraXQpIC0tLS0tCiAgLSBjb2RlbmFtZTogImFsbCIKICAgIHVybDogImh0dHBzOi8vYXB0LnJlcG9zLmludGVsLmNvbS9vbmVhcGkiCiAgICBwa2V5OiAiaHR0cHM6Ly9hcHQucmVwb3MuaW50ZWwuY29tL2ludGVsLWdwZy1rZXlzL0dQRy1QVUItS0VZLUlOVEVMLVNXLVBST0RVQ1RTLlBVQiIKICAgIGNvbXBvbmVudDogIm1haW4iCiAgICBwcmlvcml0eTogNTAwCiAgIyAtLS0tLSBEb2NrZXIgQ0Ugb2ZmaWNpYWwgLS0tLS0KICAtIGNvZGVuYW1lOiAibm9ibGUiCiAgICB1cmw6ICJodHRwczovL2Rvd25sb2FkLmRvY2tlci5jb20vbGludXgvdWJ1bnR1IgogICAgcGtleTogImh0dHBzOi8vZG93bmxvYWQuZG9ja2VyLmNvbS9saW51eC91YnVudHUvZ3BnIgogICAgY29tcG9uZW50OiAic3RhYmxlIgogICAgcHJpb3JpdHk6IDUwMAogICMgLS0tLS0gSW50ZWwgUmVhbFNlbnNlIFNESyAtLS0tLQogICMgcmVmOiBodHRwczovL2RvY3Mucm9zLm9yZy9lbi9pcm9uL3AvbGlicmVhbHNlbnNlMi91c2VyX2RvY3MvZGlzdHJpYnV0aW9uX2xpbnV4Lmh0bWwKICAjIFRPRE86IHRoZSBrZXkgSUQgYmVsb3cgaXMgaGFyZGNvZGVkOyBuZWVkIHRvIGZpbmQgYSBiZXR0ZXIgd2F5IHRvIGhhbmRsZSBkeW5hbWljIGtleSBkaXNjb3ZlcnkKICAjICAgICAgIGluIHRoZSBwYWNrYWdlUmVwb3NpdG9yaWVzIHNlY3Rpb24gKElDVCBkb2VzIG5vdCBzdXBwb3J0IHNoZWxsIHN1YnN0aXR1dGlvbiBoZXJlKS4KICAjIFRvIGdldCB0aGUgY3VycmVudCBrZXkgSUQgaWYgdGhlIGJ1aWxkIGZhaWxzIHdpdGggTk9fUFVCS0VZLCBydW46CiAgIyAgIGN1cmwgLXNTZiAiaHR0cHM6Ly9saWJyZWFsc2Vuc2UuaW50ZWwuY29tL0RlYmlhbi9hcHQtcmVwby9kaXN0cy8kKGxzYl9yZWxlYXNlIC1jcykvSW5SZWxlYXNlIiBcCiAgIyAgICAgfCBncGcgLS1zdGF0dXMtZmQgMSAtLXZlcmlmeSAyPi9kZXYvbnVsbCB8IGdyZXAgIk5PX1BVQktFWSIgfCBhd2sgJ3twcmludCAkM30nCiAgIyBUaGVuIHVwZGF0ZSB0aGUga2V5IElEIGluIHRoZSBwa2V5IFVSTCBiZWxvdy4KICAtIGNvZGVuYW1lOiAibm9ibGUiCiAgICB1cmw6ICJodHRwczovL2xpYnJlYWxzZW5zZS5pbnRlbC5jb20vRGViaWFuL2FwdC1yZXBvIgogICAgcGtleTogImh0dHBzOi8va2V5c2VydmVyLnVidW50dS5jb20vcGtzL2xvb2t1cD9vcD1nZXQmc2VhcmNoPTB4RkIwQjI0ODk1MTEzRjEyMCIKICAgIGNvbXBvbmVudDogIm1haW4iCiAgICBwcmlvcml0eTogNTAwCgpzeXN0ZW1Db25maWc6CiAgbmFtZTogbWluaW1hbAogIGRlc2NyaXB0aW9uOiBNaW5pbWFsIGRlc2t0b3AgdWJ1bnR1IGltYWdlIGZvciBQVEwKICBob3N0bmFtZTogbWluaW1hbC1kZXNrdG9wLXVidW50dQogIGJvb3Rsb2FkZXI6CiAgICBib290VHlwZTogZWZpCiAgICBwcm92aWRlcjogZ3J1YgoKICBpbW11dGFiaWxpdHk6CiAgICBlbmFibGVkOiBmYWxzZSAjIGRlZmF1bHQgaXMgdHJ1ZQoKICBwYWNrYWdlczoKICAgIC0gbGlic3NsM3Q2NAogICAgLSBibHVlegogICAgLSBic2R1dGlscwogICAgLSBjbG91ZC11dGlscwogICAgLSBkZWJpYW51dGlscwogICAgLSBkaWZmdXRpbHMKICAgIC0gZmluZHV0aWxzCiAgICAtIGdyZXAKICAgIC0gZ3J1Yi1lZmktYW1kNjQtc2lnbmVkCiAgICAtIGd6aXAKICAgIC0gaWJ1cy10YWJsZS1jYW5namllLWJpZwogICAgLSBpYnVzLXRhYmxlLWNhbmdqaWUzCiAgICAtIGlidXMtdGFibGUtY2FuZ2ppZTUKICAgIC0gaW5pdAogICAgLSBsYW5ndWFnZS1wYWNrLWVuCiAgICAtIGxhbmd1YWdlLXBhY2stZW4tYmFzZQogICAgLSBsYW5ndWFnZS1wYWNrLWdub21lLWVuCiAgICAtIGxhbmd1YWdlLXBhY2stZ25vbWUtZW4tYmFzZQogICAgLSBsaWJhdHRyMQogICAgLSBsaWJjaGV3aW5nMwogICAgLSBsaWJjaGV3aW5nMy1kYXRhCiAgICAtIGxpYm0xN24tMAogICAgLSBsaWJtYXJpc2EwCiAgICAtIGxpYm9wZW5jYy1kYXRhCiAgICAtIHZhLWRyaXZlci1hbGwKICAgIC0gbGlib3BlbmNjMS4xCiAgICAtIGxpYm90ZjEKICAgIC0gbGlicGlueWluLWRhdGEKICAgIC0gbGlicGlueWluMTUKICAgIC0gbGludXgtYmFzZQogICAgLSBtMTduLWRiCiAgICAtIG1hd2sKICAgIC0gbmN1cnNlcy1iYXNlCiAgICAtIG5jdXJzZXMtYmluCiAgICAtIHB5dGhvbjMtbmV0aWZhY2VzCiAgICAtIHNoaW0tc2lnbmVkCiAgICAtIHVidW50dS1kZXNrdG9wLW1pbmltYWwKICAgIC0gdWJ1bnR1LW1pbmltYWwKICAgIC0gdWJ1bnR1LXN0YW5kYXJkCiAgICAtIHVidW50dS13YWxscGFwZXJzCiAgICAtIHdicml0aXNoCiAgICAtIGdkbTMKICAgIC0gc3lzdGVtZAogICAgLSBvcGVuc3NoLXNlcnZlcgogICAgLSBzeXN0ZW1kLXJlc29sdmVkCiAgICAtIHV0aWwtbGludXgKICAgIC0gdWRldgogICAgLSBpbml0cmFtZnMtdG9vbHMKICAgIC0gZ3J1YjItY29tbW9uCiAgICAtIGdydWItcGMtYmluCiAgICAtIGdydWItZWZpLWFtZDY0CiAgICAtIGdydWItZWZpLWFtZDY0LWJpbgogICAgLSBlZmlib290bWdyCiAgICAjIFBUTCBuZXR3b3JrIHN0YWNrCiAgICAtIGxpYmJwZjEKICAgIC0gY3VybAogICAgLSB3Z2V0CiAgICAtIGNyb24KICAgIC0gZXRodG9vbAogICAgLSBpcHJvdXRlMgogICAgLSBuZXR3b3JrLW1hbmFnZXIKICAgIC0gbGlidGJiMTIKICAgICMgUFRMIHBhY2thZ2VzCiAgICAtIGxpYmlnZnhjbXJ0LWRldgogICAgLSBsaWJpZ2Z4Y21ydDcKICAgIC0gdmltCiAgICAtIG5hbm8KICAgIC0gb2NsLWljZC1saWJvcGVuY2wxCiAgICAtIG5ldC10b29scwogICAgLSBnaXIxLjItZ3N0LXBsdWdpbnMtYmFkLTEuMAogICAgLSBnaXIxLjItZ3N0LXBsdWdpbnMtYmFzZS0xLjAKICAgIC0gZ2lyMS4yLWdzdHJlYW1lci0xLjAKICAgIC0gZ2lyMS4yLWdzdC1ydHNwLXNlcnZlci0xLjAKICAgIC0gZ3N0cmVhbWVyMS4wLWFsc2EKICAgIC0gZ3N0cmVhbWVyMS4wLWdsCiAgICAtIGdzdHJlYW1lcjEuMC1ndGszCiAgICAtIGdzdHJlYW1lcjEuMC1vcGVuY3YKICAgIC0gZ3N0cmVhbWVyMS4wLXBsdWdpbnMtYmFkCiAgICAtIGdzdHJlYW1lcjEuMC1wbHVnaW5zLWJhZC1hcHBzCiAgICAtIGdzdHJlYW1lcjEuMC1wbHVnaW5zLWJhc2UKICAgIC0gZ3N0cmVhbWVyMS4wLXBsdWdpbnMtYmFzZS1hcHBzCiAgICAtIGdzdHJlYW1lcjEuMC1wbHVnaW5zLWdvb2QKICAgIC0gZ3N0cmVhbWVyMS4wLXBsdWdpbnMtdWdseQogICAgLSBnc3RyZWFtZXIxLjAtcHVsc2VhdWRpbwogICAgLSBnc3RyZWFtZXIxLjAtcXQ1CiAgICAtIGdzdHJlYW1lcjEuMC1ydHNwCiAgICAtIGdzdHJlYW1lcjEuMC10b29scwogICAgLSBnc3RyZWFtZXIxLjAteAogICAgLSBsaWJnc3RydHNwc2VydmVyLTEuMC1kZXYKICAgIC0gbGliZ3N0cnRzcHNlcnZlci0xLjAtMAogICAgLSBsaWJnc3RyZWFtZXItZ2wxLjAtMAogICAgLSBsaWJnc3RyZWFtZXItb3BlbmN2MS4wLTAKICAgIC0gbGliZ3N0cmVhbWVyLXBsdWdpbnMtYmFkMS4wLTAKICAgIC0gbGliZ3N0cmVhbWVyLXBsdWdpbnMtYmFkMS4wLWRldgogICAgLSBsaWJnc3RyZWFtZXItcGx1Z2lucy1iYXNlMS4wLTAKICAgIC0gbGliZ3N0cmVhbWVyLXBsdWdpbnMtYmFzZTEuMC1kZXYKICAgIC0gbGliZ3N0cmVhbWVyLXBsdWdpbnMtZ29vZDEuMC0wCiAgICAtIGxpYmdzdHJlYW1lcjEuMC0wCiAgICAtIGxpYmdzdHJlYW1lcjEuMC1kZXYKICAgIC0gbGliaWdkZ21tLWRldgogICAgLSBsaWJpZ2RnbW0xMgogICAgLSBsaWJtZngtZ2VuMS4yCiAgICAtIGxpYnRwbXMtZGV2CiAgICAtIGxpYnRwbXMwCiAgICAtIGxpYnZhLWRldgogICAgLSBsaWJ2YS1kcm0yCiAgICAtIGxpYnZhLWdseDIKICAgIC0gbGlidmEtd2F5bGFuZDIKICAgIC0gbGlidmEteDExLTIKICAgIC0gbGlidmEyCiAgICAtIGxpYndheWxhbmQtYmluCiAgICAtIGxpYndheWxhbmQtY2xpZW50MAogICAgLSBsaWJ3YXlsYW5kLWN1cnNvcjAKICAgIC0gbGlid2F5bGFuZC1kZXYKICAgIC0gbGlid2F5bGFuZC1kb2MKICAgIC0gbGlid2F5bGFuZC1lZ2wtYmFja2VuZC1kZXYKICAgIC0gbGlid2F5bGFuZC1lZ2wxCiAgICAtIGxpYndheWxhbmQtc2VydmVyMAogICAgLSBsaW51eC1maXJtd2FyZQogICAgLSBtZXNhLXV0aWxzCiAgICAtIGxpYnZwbC1kZXYKICAgIC0gbGlidnBsLXRvb2xzCiAgICAtIGxpYm1meC1nZW4tZGV2CiAgICAtIG9uZXZwbC10b29scwogICAgLSBvdm1mCiAgICAtIG92bWYtaWEzMgogICAgLSBxZW11LWJsb2NrLWV4dHJhCiAgICAtIHFlbXUtZ3Vlc3QtYWdlbnQKICAgIC0gcWVtdS1zeXN0ZW0KICAgIC0gcWVtdS1zeXN0ZW0tYXJtCiAgICAtIHFlbXUtc3lzdGVtLWNvbW1vbgogICAgLSBxZW11LXN5c3RlbS1kYXRhCiAgICAtIHFlbXUtc3lzdGVtLWd1aQogICAgLSBxZW11LXN5c3RlbS1taXBzCiAgICAtIHFlbXUtc3lzdGVtLW1pc2MKICAgIC0gcWVtdS1zeXN0ZW0tcHBjCiAgICAtIHFlbXUtc3lzdGVtLXMzOTB4CiAgICAtIHFlbXUtc3lzdGVtLXNwYXJjCiAgICAtIHFlbXUtc3lzdGVtLXg4NgogICAgLSBxZW11LXVzZXIKICAgIC0gcWVtdS11c2VyLWJpbmZtdAogICAgLSBxZW11LXV0aWxzCiAgICAtIHZhaW5mbwogICAgLSB3ZXN0b24KICAgIC0geHNlcnZlci14b3JnLWNvcmUKICAgIC0gbGlidmlydDAKICAgIC0gbGlidmlydC1jbGllbnRzCiAgICAtIGxpYnZpcnQtZGFlbW9uCiAgICAtIGxpYnZpcnQtZGFlbW9uLWNvbmZpZy1uZXR3b3JrCiAgICAtIGxpYnZpcnQtZGFlbW9uLWNvbmZpZy1ud2ZpbHRlcgogICAgLSBsaWJ2aXJ0LWRhZW1vbi1kcml2ZXItbHhjCiAgICAtIGxpYnZpcnQtZGFlbW9uLWRyaXZlci1xZW11CiAgICAtIGxpYnZpcnQtZGFlbW9uLWRyaXZlci1zdG9yYWdlLWdsdXN0ZXIKICAgIC0gbGlidmlydC1kYWVtb24tZHJpdmVyLXN0b3JhZ2UtaXNjc2ktZGlyZWN0CiAgICAtIGxpYnZpcnQtZGFlbW9uLWRyaXZlci1zdG9yYWdlLXJiZAogICAgLSBsaWJ2aXJ0LWRhZW1vbi1kcml2ZXItc3RvcmFnZS16ZnMKICAgIC0gbGlidmlydC1kYWVtb24tZHJpdmVyLXZib3gKICAgIC0gbGlidmlydC1kYWVtb24tZHJpdmVyLXhlbgogICAgLSBsaWJ2aXJ0LWRhZW1vbi1zeXN0ZW0KICAgIC0gbGlidmlydC1kYWVtb24tc3lzdGVtLXN5c3RlbWQKICAgIC0gbGlidmlydC1kZXYKICAgIC0gbGlidmlydC1kb2MKICAgIC0gbGlidmlydC1sb2dpbi1zaGVsbAogICAgLSBsaWJ2aXJ0LXNhbmxvY2sKICAgIC0gbGlidmlydC13aXJlc2hhcmsKICAgIC0gbGlibnNzLWxpYnZpcnQKICAgIC0gc3d0cG0KICAgIC0gc3d0cG0tdG9vbHMKICAgIC0gYm1hcC10b29scwogICAgLSBhZGIKICAgIC0gYXV0b2NvbmYKICAgIC0gYXV0b21ha2UKICAgIC0gbGlidG9vbAogICAgLSBjbWFrZQogICAgLSBnKysKICAgIC0gZ2NjCiAgICAtIGdpdAogICAgLSBpbnRlbC1ncHUtdG9vbHMKICAgIC0gbGlic3NsMwogICAgLSBsaWJzc2wtZGV2CiAgICAtIG1ha2UKICAgIC0gbW9zcXVpdHRvCiAgICAtIG1vc3F1aXR0by1jbGllbnRzCiAgICAtIGJ1aWxkLWVzc2VudGlhbAogICAgLSBhcHQtdHJhbnNwb3J0LWh0dHBzCiAgICAtIGRlZmF1bHQtanJlCiAgICAjIERvY2tlciBDRSBlbmdpbmUgKHByZS1pbnN0YWxsZWQsIGRpc2FibGVkIGJ5IGRlZmF1bHQ7IGNsb3VkLWluaXQgZW5hYmxlcyBvbiBmaXJzdCBib290KQogICAgLSBkb2NrZXItY2UKICAgIC0gZG9ja2VyLWNlLWNsaQogICAgLSBjb250YWluZXJkLmlvCiAgICAtIGRvY2tlci1idWlsZHgtcGx1Z2luCiAgICAtIGRvY2tlci1jb21wb3NlLXBsdWdpbgogICAgLSBmZm1wZWcKICAgIC0gZ2l0LWxmcwogICAgLSBnbnVwbG90CiAgICAtIGxiemlwMgogICAgLSBsaWJnbGV3LWRldgogICAgLSBsaWJnbG0tZGV2CiAgICAtIGxpYnNkbDItZGV2CiAgICAtIG1jCiAgICAtIG9wZW5zc2wKICAgIC0gcGNpdXRpbHMKICAgIC0gcHl0aG9uMy1wYW5kYXMKICAgIC0gcHl0aG9uMy1waXAKICAgIC0gcHl0aG9uMy1zZWFib3JuCiAgICAtIHRlcm1pbmF0b3IKICAgIC0gd21jdHJsCiAgICAtIHdheWxhbmQtcHJvdG9jb2xzCiAgICAtIGdkYnNlcnZlcgogICAgLSBpcGVyZjMKICAgIC0gbXNyLXRvb2xzCiAgICAtIHBvd2VydG9wCiAgICAtIGxpbnV4cHRwCiAgICAtIGxzc2NzaQogICAgLSB0cG0yLXRvb2xzCiAgICAtIHRwbTItYWJybWQKICAgIC0gYmludXRpbHMKICAgIC0gY2lmcy11dGlscwogICAgLSBpMmMtdG9vbHMKICAgIC0geGRvdG9vbAogICAgLSBnbnVwZwogICAgLSBsc2ItcmVsZWFzZQogICAgLSBxZW11LXN5c3RlbS1tb2R1bGVzLW9wZW5nbAogICAgLSBzb2NhdAogICAgLSB2aXJ0LXZpZXdlcgogICAgLSBycG0KICAgICMgYWRkaXRpb25hbCBwYWNrYWdlcwogICAgLSB0Y3BkdW1wCiAgICAtIHVzYi1tb2Rlc3dpdGNoCiAgICAtIGZ3dXBkCiAgICAtIGNsaW5mbwogICAgLSB4dmZiCiAgICAtIHhuZXN0CiAgICAtIG1lc2EtdnVsa2FuLWRyaXZlcnMKICAgIC0geGRwLXRvb2xzCiAgICAtIHJwYy1nbwogICAgLSBsbXMKICAgIC0gbWV0ZWUKICAgIC0gbGlieGRwLWRldgogICAgLSBsaWJ4ZHAxCiAgICAtIGludGVsLW1lZGlhLXZhLWRyaXZlci1ub24tZnJlZQogICAgLSBzcGljZS1jbGllbnQtZ3RrCiAgICAtIGZpcm13YXJlLXNvZi1zaWduZWQKICAgIC0gbGliZHJtLXRlc3RzCiAgICAtIGNsb3VkLWluaXQKICAgIC0gY2hyb255CiAgICAtIHNnMy11dGlscwogICAgLSB1dGlsLWxpbnV4LWV4dHJhCiAgICAjIC0tIFBlcmZvcm1hbmNlICYgUHJvZmlsaW5nIFRvb2xzIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQogICAgIyBSdW50aW1lIGRlcHMgZm9yIHRoZSBJbnRlbCBtYWlubGluZS10cmFja2luZyA2LjE4IGtlcm5lbCB0b29saW5nIC5kZWJzCiAgICAjIChsaW51eC1wZXJmLCBsaW51eC1rYnVpbGQsIGxpbnV4LW1pc2MtdG9vbHMsIHJ0bGEpCiAgICAtIHBhaG9sZQogICAgLSBsaWJjb25maWc5CiAgICAtIGxpYmJhYmVsdHJhY2UxCiAgICAtIGxpYmRlYnVnaW5mb2QxdDY0CiAgICAtIGxpYm9wZW5jc2QxCiAgICAtIGxpYnRyYWNlZnMxCiAgICAjIEludGVsIFBlcmZvcm1hbmNlIENvdW50ZXIgTW9uaXRvciAtIENQVS91bmNvcmUvUENJZSBjb3VudGVycwogICAgLSBwY20KICAgICMgTXVsdGktcHVycG9zZSBDUFUgLyBtZW1vcnkgLyBJL08gYmVuY2htYXJrCiAgICAtIHN5c2JlbmNoCiAgICAjIENQVSwgbWVtb3J5LCBJL08gYW5kIGRldmljZSBzdHJlc3MgJiBiZW5jaG1hcmsgc3VpdGUKICAgIC0gc3RyZXNzLW5nCiAgICAjIEZsZXhpYmxlIEkvTyB0ZXN0ZXIgZm9yIHN0b3JhZ2UgYmVuY2htYXJraW5nCiAgICAtIGZpbwogICAgIyBPcGVuR0wgLyBHUFUgYmVuY2htYXJrIChnbG1hcmsyKQogICAgLSBnbG1hcmsyCiAgICAjIC0tIEludGVsIEFJIC8gTWVkaWEgU3RhY2sgLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQogICAgIyBJbnRlbCBPcGVuVklOTyBSdW50aW1lICYgVG9vbGtpdCAobGF0ZXN0IDIwMjUueCB2aWEgYXB0KQogICAgLSBvcGVudmlubwogICAgIyBvbmVWUEwgcnVudGltZSAtIEguMjY0IC8gSEVWQyAvIEFWMSBIVyBlbmNvZGUgJiBkZWNvZGUgdmlhIFZBLUFQSQogICAgLSBsaWJ2cGwyCiAgICAjIG9uZUFQSSBvbmVETk4gLSBydW50aW1lIGxpYnJhcnkgKyBkZXZlbG9wbWVudCBoZWFkZXJzIGZvciBjdXN0b20ga2VybmVscwogICAgLSBpbnRlbC1vbmVhcGktZG5ubAogICAgLSBpbnRlbC1vbmVhcGktZG5ubC1kZXZlbAogICAgIyBJbnRlbCBSZWFsU2Vuc2UgU0RLCiAgICAtIGxpYnJlYWxzZW5zZTItZGttcwogICAgLSBsaWJyZWFsc2Vuc2UyCiAgICAtIGxpYnJlYWxzZW5zZTItdXRpbHMKICAgIC0gbGlicmVhbHNlbnNlMi1kZXYKICAgIC0gbGlicmVhbHNlbnNlMi1nbAoKICBhZGRpdGlvbmFsRmlsZXM6CiAgICAtIGxvY2FsOiAuLi9hZGRpdGlvbmFsZmlsZXMvcHRsLzAxLW5ldHdvcmstbWFuYWdlci1hbGwueWFtbAogICAgICBmaW5hbDogL2V0Yy9uZXRwbGFuLzAxLW5ldHdvcmstbWFuYWdlci1hbGwueWFtbAoKICBrZXJuZWw6CiAgICB2ZXJzaW9uOiAiMjYwNDI3dDA3NTkzOXotcjIiCiAgICBjbWRsaW5lOiAieGUubWF4X3Zmcz03IHhlLmZvcmNlX3Byb2JlPSogbW9kcHJvYmUuYmxhY2tsaXN0PWk5MTUgdWRtYWJ1Zi5saXN0X2xpbWl0PTgxOTIgY29uc29sZT10dHkwIGNvbnNvbGU9dHR5UzAsMTE1MjAwbjgiCiAgICBlbmFibGVFeHRyYU1vZHVsZXM6ICJpbnRlbF92cHUgdWFzIgogICAgcGFja2FnZXM6CiAgICAgICAgLSBsaW51eC1pbWFnZS02LjE4LWludGVsXzI2MDQyN3QwNzU5Mzl6LXIyCiAgICAgICAgLSBsaW51eC1oZWFkZXJzLTYuMTgtaW50ZWxfMjYwNDI3dDA3NTkzOXotcjIKCiAgdXNlcnM6CiAgICAtIG5hbWU6IHVzZXIKICAgICAgcGFzc3dvcmQ6ICIiICAgICAgICAgICAgICAgIyBEbyBub3QgY29tbWl0IHJlYWwgY3JlZGVudGlhbHM7IHNldCBhdCBkZXBsb3kgdGltZQogICAgICAjIHBhc3N3b3JkOiAiPEhBU0hFRF9QQVNTV09SRD4iICAjIFVuY29tbWVudCBhbmQgcmVwbGFjZSB3aXRoIGEgc2hhNTEyIGhhc2ggaW4gcmVhbCBjb25maWcKICAgICAgZ3JvdXBzOiBbInN1ZG8iLCAidmlkZW8iLCAicmVuZGVyIiwgImF1ZGlvIl0KICAgICAgaGFzaF9hbGdvOiBzaGE1MTIKCiAgY29uZmlndXJhdGlvbnM6CiAgICAjIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0KICAgICMgQ2xvdWQtaW5pdDogcmVzdHJpY3QgdG8gTm9DbG91ZCBkYXRhc291cmNlIG9ubHkKICAgICMgLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQogICAgLSBjbWQ6ICJta2RpciAtcCAvZXRjL2Nsb3VkL2Nsb3VkLmNmZy5kIgogICAgLSBjbWQ6ICJwcmludGYgJ2RhdGFzb3VyY2VfbGlzdDogW05vQ2xvdWQsIE5vbmVdXFxuJyA+IC9ldGMvY2xvdWQvY2xvdWQuY2ZnLmQvOTktZGF0YXNvdXJjZS5jZmciCiAgICAjIE1hc2sgc3lzdGVtZC1uZXR3b3JrZC13YWl0LW9ubGluZSDigJQgTmV0d29ya01hbmFnZXItd2FpdC1vbmxpbmUgYWxyZWFkeSBwcm92aWRlcyBuZXR3b3JrLW9ubGluZS50YXJnZXQKICAgIC0gY21kOiAic3lzdGVtY3RsIG1hc2sgc3lzdGVtZC1uZXR3b3JrZC13YWl0LW9ubGluZS5zZXJ2aWNlIgogICAgIyBQdXJnZSBzeXN0ZW1kLWJvb3Qg4oCUIGluc3RhbGxlZCB0cmFuc2l0aXZlbHkuIEdSVUIgaXMgdGhlIGFjdHVhbCBib290bG9hZGVyLCBzbyBzeXN0ZW1kLWJvb3QKICAgICMgaXMgdW51c2VkIOKAlCBidXQgaXRzIHBvc3RpbnN0IChgYm9vdGN0bCBpbnN0YWxsYCkgZmFpbHMgaW5zaWRlIHRoZSBjaHJvb3QuIEZvcmNlLXB1cmdlIHRvIHJlY292ZXIsIHRoZW4gcGluIHRvIC0xCiAgICAjIHNvIGxhdGVyIGFwdCBzdGVwcyBjYW5ub3QgcmUtcHVsbCBpdC4KICAgIC0gY21kOiAicHJpbnRmICdQYWNrYWdlOiBzeXN0ZW1kLWJvb3Qgc3lzdGVtZC1ib290LWVmaVxcblBpbjogcmVsZWFzZSAqXFxuUGluLVByaW9yaXR5OiAtMVxcbicgPiAvZXRjL2FwdC9wcmVmZXJlbmNlcy5kL25vLXN5c3RlbWQtYm9vdCIKICAgIC0gY21kOiAiZHBrZyAtLXB1cmdlIC0tZm9yY2UtYWxsIHN5c3RlbWQtYm9vdCBzeXN0ZW1kLWJvb3QtZWZpIDI+L2Rldi9udWxsIHx8IHRydWUiCiAgICAjIEluc3RhbGwgSW50ZWwgR3JhcGhpY3MgQ29tcGlsZXIgYW5kIGNvbXB1dGUgcnVudGltZSBwYWNrYWdlcyBmb3IgUFRMCiAgICAtIGNtZDogIm1rZGlyIC1wIC90bXAvZ3B1LXBhY2thZ2VzIgogICAgLSBjbWQ6ICJ3Z2V0IC1xIGh0dHBzOi8vZ2l0aHViLmNvbS9pbnRlbC9pbnRlbC1ncmFwaGljcy1jb21waWxlci9yZWxlYXNlcy9kb3dubG9hZC92Mi4yOC40L2ludGVsLWlnYy1jb3JlLTJfMi4yOC40KzIwNzYwX2FtZDY0LmRlYiAtTyAvdG1wL2dwdS1wYWNrYWdlcy9pbnRlbC1pZ2MtY29yZS0yXzIuMjguNCsyMDc2MF9hbWQ2NC5kZWIiCiAgICAtIGNtZDogIndnZXQgLXEgaHR0cHM6Ly9naXRodWIuY29tL2ludGVsL2ludGVsLWdyYXBoaWNzLWNvbXBpbGVyL3JlbGVhc2VzL2Rvd25sb2FkL3YyLjI4LjQvaW50ZWwtaWdjLW9wZW5jbC0yXzIuMjguNCsyMDc2MF9hbWQ2NC5kZWIgLU8gL3RtcC9ncHUtcGFja2FnZXMvaW50ZWwtaWdjLW9wZW5jbC0yXzIuMjguNCsyMDc2MF9hbWQ2NC5kZWIiCiAgICAtIGNtZDogIndnZXQgLXEgaHR0cHM6Ly9naXRodWIuY29tL2ludGVsL2NvbXB1dGUtcnVudGltZS9yZWxlYXNlcy9kb3dubG9hZC8yNi4wNS4zNzAyMC4zL2ludGVsLW9jbG9jXzI2LjA1LjM3MDIwLjMtMF9hbWQ2NC5kZWIgLU8gL3RtcC9ncHUtcGFja2FnZXMvaW50ZWwtb2Nsb2NfMjYuMDUuMzcwMjAuMy0wX2FtZDY0LmRlYiIKICAgIC0gY21kOiAid2dldCAtcSBodHRwczovL2dpdGh1Yi5jb20vaW50ZWwvY29tcHV0ZS1ydW50aW1lL3JlbGVhc2VzL2Rvd25sb2FkLzI2LjA1LjM3MDIwLjMvaW50ZWwtb3BlbmNsLWljZF8yNi4wNS4zNzAyMC4zLTBfYW1kNjQuZGViIC1PIC90bXAvZ3B1LXBhY2thZ2VzL2ludGVsLW9wZW5jbC1pY2RfMjYuMDUuMzcwMjAuMy0wX2FtZDY0LmRlYiIKICAgIC0gY21kOiAid2dldCAtcSBodHRwczovL2dpdGh1Yi5jb20vaW50ZWwvY29tcHV0ZS1ydW50aW1lL3JlbGVhc2VzL2Rvd25sb2FkLzI2LjA1LjM3MDIwLjMvbGliemUtaW50ZWwtZ3B1MV8yNi4wNS4zNzAyMC4zLTBfYW1kNjQuZGViIC1PIC90bXAvZ3B1LXBhY2thZ2VzL2xpYnplLWludGVsLWdwdTFfMjYuMDUuMzcwMjAuMy0wX2FtZDY0LmRlYiIKICAgIC0gY21kOiAid2dldCAtcSBodHRwczovL2dpdGh1Yi5jb20vb25lYXBpLXNyYy9sZXZlbC16ZXJvL3JlbGVhc2VzL2Rvd25sb2FkL3YxLjIyLjQvbGV2ZWwtemVyb18xLjIyLjQrdTI0LjA0X2FtZDY0LmRlYiAtTyAvdG1wL2dwdS1wYWNrYWdlcy9sZXZlbC16ZXJvXzEuMjIuNCt1MjQuMDRfYW1kNjQuZGViIgogICAgLSBjbWQ6ICJ3Z2V0IC1xIGh0dHBzOi8vZ2l0aHViLmNvbS9vbmVhcGktc3JjL2xldmVsLXplcm8vcmVsZWFzZXMvZG93bmxvYWQvdjEuMjIuNC9sZXZlbC16ZXJvLWRldmVsXzEuMjIuNCt1MjQuMDRfYW1kNjQuZGViIC1PIC90bXAvZ3B1LXBhY2thZ2VzL2xldmVsLXplcm8tZGV2ZWxfMS4yMi40K3UyNC4wNF9hbWQ2NC5kZWIiCgogICAgLSBjbWQ6ICJmaW5kIC90bXAvZ3B1LXBhY2thZ2VzIC1tYXhkZXB0aCAxIC10eXBlIGYgLW5hbWUgJyouZGViJyB8IHhhcmdzIC1yIGRwa2cgLWk7IGFwdC1nZXQgaW5zdGFsbCAteSAtLWZpeC1icm9rZW4gfHwgdHJ1ZSIKICAgICMgSW5zdGFsbCBOUFUgZHJpdmVyIGZvciBQVEwKICAgIC0gY21kOiAiZHBrZyAtLXB1cmdlIC0tZm9yY2UtcmVtb3ZlLXJlaW5zdHJlcSBpbnRlbC1kcml2ZXItY29tcGlsZXItbnB1IGludGVsLWZ3LW5wdSBpbnRlbC1sZXZlbC16ZXJvLW5wdSBpbnRlbC1sZXZlbC16ZXJvLW5wdS1kYmdzeW0gMj4vZGV2L251bGwgfHwgdHJ1ZSIKICAgIC0gY21kOiAibWtkaXIgLXAgL3RtcC9ucHUtZHJpdmVyIgogICAgLSBjbWQ6ICJjZCAvdG1wL25wdS1kcml2ZXIgJiYgd2dldCAtcSBodHRwczovL2dpdGh1Yi5jb20vaW50ZWwvbGludXgtbnB1LWRyaXZlci9yZWxlYXNlcy9kb3dubG9hZC92MS4zMi4wL2xpbnV4LW5wdS1kcml2ZXItdjEuMzIuMC4yMDI2MDQwMi0yMzkwNTEyMTk0Ny11YnVudHUyNDA0LnRhci5neiAtTyAvdG1wL25wdS1kcml2ZXIvbGludXgtbnB1LWRyaXZlci12MS4zMi4wLjIwMjYwNDAyLTIzOTA1MTIxOTQ3LXVidW50dTI0MDQudGFyLmd6IgogICAgLSBjbWQ6ICJjZCAvdG1wL25wdS1kcml2ZXIgJiYgdGFyIC14ZiBsaW51eC1ucHUtZHJpdmVyLXYxLjMyLjAuMjAyNjA0MDItMjM5MDUxMjE5NDctdWJ1bnR1MjQwNC50YXIuZ3oiCiAgICAtIGNtZDogImZpbmQgL3RtcC9ucHUtZHJpdmVyIC1uYW1lICcqLmRlYicgLXByaW50MCB8IHhhcmdzIC0wIGRwa2cgLWkiCiAgICAjIEluc3RhbGwgbGludXgtdG9vbHMgcGFja2FnZXMgZnJvbSBmbGF0IHJlcG8gZGlyZWN0b3J5CiAgICAtIGNtZDogIm1rZGlyIC1wIC90bXAvbGludXgtdG9vbHMiCiAgICAtIGNtZDogIndnZXQgLXEgaHR0cHM6Ly9kb3dubG9hZC4wMS5vcmcvaW50ZWwtbGludXgtb3ZlcmxheS91YnVudHUvbGludXgtdG9vbHMvYnBmdG9vbF83LjcuMCs2LjE4LjIzLWludGVsKzI2MDQyN1QwNzU5MzlaX2FtZDY0LmRlYiAtTyAvdG1wL2xpbnV4LXRvb2xzL2JwZnRvb2wuZGViIgogICAgLSBjbWQ6ICJ3Z2V0IC1xIGh0dHBzOi8vZG93bmxvYWQuMDEub3JnL2ludGVsLWxpbnV4LW92ZXJsYXkvdWJ1bnR1L2xpbnV4LXRvb2xzL2h5cGVydi1kYWVtb25zXzYuMTguMjMtaW50ZWwrMjYwNDI3VDA3NTkzOVpfYW1kNjQuZGViIC1PIC90bXAvbGludXgtdG9vbHMvaHlwZXJ2LWRhZW1vbnMuZGViIgogICAgLSBjbWQ6ICJ3Z2V0IC1xIGh0dHBzOi8vZG93bmxvYWQuMDEub3JnL2ludGVsLWxpbnV4LW92ZXJsYXkvdWJ1bnR1L2xpbnV4LXRvb2xzL2ludGVsLXNkc2lfNi4xOC4yMy1pbnRlbCsyNjA0MjdUMDc1OTM5Wl9hbWQ2NC5kZWIgLU8gL3RtcC9saW51eC10b29scy9pbnRlbC1zZHNpLmRlYiIKICAgIC0gY21kOiAid2dldCAtcSBodHRwczovL2Rvd25sb2FkLjAxLm9yZy9pbnRlbC1saW51eC1vdmVybGF5L3VidW50dS9saW51eC10b29scy9saWJjcHVwb3dlcjFfNi4xOC4yMy1pbnRlbCsyNjA0MjdUMDc1OTM5Wl9hbWQ2NC5kZWIgLU8gL3RtcC9saW51eC10b29scy9saWJjcHVwb3dlcjEuZGViIgogICAgLSBjbWQ6ICJ3Z2V0IC1xIGh0dHBzOi8vZG93bmxvYWQuMDEub3JnL2ludGVsLWxpbnV4LW92ZXJsYXkvdWJ1bnR1L2xpbnV4LXRvb2xzL2xpYmNwdXBvd2VyLWRldl82LjE4LjIzLWludGVsKzI2MDQyN1QwNzU5MzlaX2FtZDY0LmRlYiAtTyAvdG1wL2xpbnV4LXRvb2xzL2xpYmNwdXBvd2VyLWRldi5kZWIiCiAgICAtIGNtZDogIndnZXQgLXEgaHR0cHM6Ly9kb3dubG9hZC4wMS5vcmcvaW50ZWwtbGludXgtb3ZlcmxheS91YnVudHUvbGludXgtdG9vbHMvbGludXgtYnBmLWRldl82LjE4LjIzLWludGVsKzI2MDQyN1QwNzU5MzlaX2FtZDY0LmRlYiAtTyAvdG1wL2xpbnV4LXRvb2xzL2xpbnV4LWJwZi1kZXYuZGViIgogICAgLSBjbWQ6ICJ3Z2V0IC1xIGh0dHBzOi8vZG93bmxvYWQuMDEub3JnL2ludGVsLWxpbnV4LW92ZXJsYXkvdWJ1bnR1L2xpbnV4LXRvb2xzL2xpbnV4LWNvbmZpZy02LjE4XzYuMTguMjMtaW50ZWwrMjYwNDI3VDA3NTkzOVpfYW1kNjQuZGViIC1PIC90bXAvbGludXgtdG9vbHMvbGludXgtY29uZmlnLTYuMTguZGViIgogICAgLSBjbWQ6ICJ3Z2V0IC1xIGh0dHBzOi8vZG93bmxvYWQuMDEub3JnL2ludGVsLWxpbnV4LW92ZXJsYXkvdWJ1bnR1L2xpbnV4LXRvb2xzL2xpbnV4LWNwdXBvd2VyXzYuMTguMjMtaW50ZWwrMjYwNDI3VDA3NTkzOVpfYW1kNjQuZGViIC1PIC90bXAvbGludXgtdG9vbHMvbGludXgtY3B1cG93ZXIuZGViIgogICAgLSBjbWQ6ICJ3Z2V0IC1xIGh0dHBzOi8vZG93bmxvYWQuMDEub3JnL2ludGVsLWxpbnV4LW92ZXJsYXkvdWJ1bnR1L2xpbnV4LXRvb2xzL2xpbnV4LWtidWlsZC02LjE4LjIzLWludGVsKzI2MDQyN1QwNzU5MzlaXzYuMTguMjMtaW50ZWwrMjYwNDI3VDA3NTkzOVpfYW1kNjQuZGViIC1PIC90bXAvbGludXgtdG9vbHMvbGludXgta2J1aWxkLmRlYiIKICAgIC0gY21kOiAid2dldCAtcSBodHRwczovL2Rvd25sb2FkLjAxLm9yZy9pbnRlbC1saW51eC1vdmVybGF5L3VidW50dS9saW51eC10b29scy9saW51eC1taXNjLXRvb2xzXzYuMTguMjMtaW50ZWwrMjYwNDI3VDA3NTkzOVpfYW1kNjQuZGViIC1PIC90bXAvbGludXgtdG9vbHMvbGludXgtbWlzYy10b29scy5kZWIiCiAgICAtIGNtZDogIndnZXQgLXEgaHR0cHM6Ly9kb3dubG9hZC4wMS5vcmcvaW50ZWwtbGludXgtb3ZlcmxheS91YnVudHUvbGludXgtdG9vbHMvbGludXgtcGVyZl82LjE4LjIzLWludGVsKzI2MDQyN1QwNzU5MzlaX2FtZDY0LmRlYiAtTyAvdG1wL2xpbnV4LXRvb2xzL2xpbnV4LXBlcmYuZGViIgogICAgLSBjbWQ6ICJ3Z2V0IC1xIGh0dHBzOi8vZG93bmxvYWQuMDEub3JnL2ludGVsLWxpbnV4LW92ZXJsYXkvdWJ1bnR1L2xpbnV4LXRvb2xzL3J0bGFfNi4xOC4yMy1pbnRlbCsyNjA0MjdUMDc1OTM5Wl9hbWQ2NC5kZWIgLU8gL3RtcC9saW51eC10b29scy9ydGxhLmRlYiIKICAgIC0gY21kOiAid2dldCAtcSBodHRwczovL2Rvd25sb2FkLjAxLm9yZy9pbnRlbC1saW51eC1vdmVybGF5L3VidW50dS9saW51eC10b29scy91c2JpcF8yLjArNi4xOC4yMy1pbnRlbCsyNjA0MjdUMDc1OTM5Wl9hbWQ2NC5kZWIgLU8gL3RtcC9saW51eC10b29scy91c2JpcC5kZWIiCiAgICAtIGNtZDogImZpbmQgL3RtcC9saW51eC10b29scyAtbWF4ZGVwdGggMSAtdHlwZSBmIC1uYW1lICcqLmRlYicgfCB4YXJncyAtciBkcGtnIC1pOyBhcHQtZ2V0IGluc3RhbGwgLXkgLS1maXgtYnJva2VuIC1vIERwa2c6Ok9wdGlvbnM6Oj1cIi0tZm9yY2Utb3ZlcndyaXRlXCIiCiAgICAjIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0KICAgICMgUHJlLWluc3RhbGwgSzNzIGFuZCBEb2NrZXIgQ0UgKGJvdGggZGlzYWJsZWQgYnkgZGVmYXVsdCkKICAgICMgT24gZmlyc3QgYm9vdCwgY2xvdWQtaW5pdCByZWFkcyBob3N0X3R5cGUgZnJvbSAvZXRjL2Nsb3VkL2NvbmZpZy1maWxlIGFuZAogICAgIyBlbmFibGVzIHRoZSBjb3JyZWN0IHNlcnZpY2U6CiAgICAjICAgaG9zdF90eXBlPWt1YmVybmV0ZXMgID8gc3lzdGVtY3RsIGVuYWJsZSAtLW5vdyBrM3MgKyBjb3BpZXMga3ViZWNvbmZpZwogICAgIyAgIGhvc3RfdHlwZT1jb250YWluZXIgICA/IHN5c3RlbWN0bCBkaXNhYmxlIGszcywgZW5hYmxlIC0tbm93IGRvY2tlcgogICAgIyBTZWUgYWRkaXRpb25hbGZpbGVzL3B0bC9lZGdlLXByb3Zpc2lvbmluZy5jZmcgZm9yIHRoZSBjbG91ZC1pbml0IHJ1bmNtZC4KICAgICMgLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQogICAgIyBQcmUtaW5zdGFsbCBLM3MgYmluYXJ5IGFuZCBzZXJ2aWNlIChuZXR3b3JrIGF2YWlsYWJsZSBkdXJpbmcgYnVpbGQpCiAgICAtIGNtZDogImN1cmwgLXNmTCBodHRwczovL2dldC5rM3MuaW8gfCBJTlNUQUxMX0szU19TS0lQX0VOQUJMRT10cnVlIElOU1RBTExfSzNTX1NLSVBfU1RBUlQ9dHJ1ZSBJTlNUQUxMX0szU19FWEVDPSdzZXJ2ZXIgLS1kaXNhYmxlPXRyYWVmaWsnIHNoIC0gMj4mMSB8fCBlY2hvIFdhcm5pbmc6IEszcyBwcmUtaW5zdGFsbCBmYWlsZWQiCiAgICAjIEVuc3VyZSBib3RoIHNlcnZpY2VzIGFyZSBkaXNhYmxlZCBieSBkZWZhdWx0OyBjbG91ZC1pbml0IGFjdGl2YXRlcyB0aGUgcmlnaHQgb25lCiAgICAtIGNtZDogInN5c3RlbWN0bCBkaXNhYmxlIGszcyAyPi9kZXYvbnVsbCB8fCB0cnVlIgogICAgLSBjbWQ6ICJzeXN0ZW1jdGwgZGlzYWJsZSBkb2NrZXIgMj4vZGV2L251bGwgfHwgdHJ1ZSIKICAgICMgUHJlLWNyZWF0ZSBkb2NrZXIgZGF0YS1yb290IGFuZCBkYWVtb24gY29uZmlnIChhdm9pZHMgZmlyc3QtYm9vdCBkZWxheSkKICAgIC0gY21kOiAibWtkaXIgLXAgL29wdC9kb2NrZXItZGF0YSAvZXRjL2RvY2tlciAmJiBlY2hvICd7XCJkYXRhLXJvb3RcIjogXCIvb3B0L2RvY2tlci1kYXRhXCJ9JyA+IC9ldGMvZG9ja2VyL2RhZW1vbi5qc29uIgo= -e HOST_UID=1001 -e HOST_GID=1001 -e TEMPLATIZED_BRANCH=templatized/ict.image-build -e COCOON_SCRIPT_REPO=https://github.com/example-org/ICT.qa-automation.git -e HTTP_PROXY=http://proxy.example.com:911 -e HTTPS_PROXY=http://proxy.example.com:912 -e http_proxy=http://proxy.example.com:911 -e https_proxy=http://proxy.example.com:912 -e NO_PROXY=localhost,127.0.0.1,::1 -e no_proxy=localhost,127.0.0.1,::1 --name ict-builder-jenkins-ict-farm-workers-worker-04-16 registry.example.com/esc-devops/abi/plat/gen/lin/core-os/ict-builder:20260816_2045
+[2026-08-17T08:13:57.920Z] Unable to find image 'registry.example.com/esc-devops/abi/plat/gen/lin/core-os/ict-builder:20260816_2045' locally
+[2026-08-17T08:14:00.437Z] 20260816_2045: Pulling from esc-devops/abi/plat/gen/lin/core-os/ict-builder
+[2026-08-17T08:14:00.437Z] 39a120c374bd: Pulling fs layer
+[2026-08-17T08:14:00.437Z] 61ec7d2068c5: Pulling fs layer
+[2026-08-17T08:14:00.437Z] d9d4b3468329: Pulling fs layer
+[2026-08-17T08:14:00.437Z] 934fee570eec: Pulling fs layer
+[2026-08-17T08:14:00.437Z] 6f4ceadbc0eb: Pulling fs layer
+[2026-08-17T08:14:00.437Z] 1ce216cb2ae1: Pulling fs layer
+[2026-08-17T08:14:00.437Z] 934fee570eec: Waiting
+[2026-08-17T08:14:00.437Z] 6f4ceadbc0eb: Waiting
+[2026-08-17T08:14:00.437Z] 1ce216cb2ae1: Waiting
+[2026-08-17T08:14:00.997Z] 61ec7d2068c5: Download complete
+[2026-08-17T08:14:01.560Z] 934fee570eec: Download complete
+[2026-08-17T08:14:02.120Z] 6f4ceadbc0eb: Download complete
+[2026-08-17T08:14:03.048Z] 1ce216cb2ae1: Verifying Checksum
+[2026-08-17T08:14:03.048Z] 1ce216cb2ae1: Download complete
+[2026-08-17T08:14:04.410Z] 39a120c374bd: Verifying Checksum
+[2026-08-17T08:14:04.410Z] 39a120c374bd: Download complete
+[2026-08-17T08:14:05.770Z] 39a120c374bd: Pull complete
+[2026-08-17T08:14:05.770Z] 61ec7d2068c5: Pull complete
+[2026-08-17T08:14:23.815Z] d9d4b3468329: Verifying Checksum
+[2026-08-17T08:14:23.815Z] d9d4b3468329: Download complete
+[2026-08-17T08:14:33.740Z] d9d4b3468329: Pull complete
+[2026-08-17T08:14:33.740Z] 934fee570eec: Pull complete
+[2026-08-17T08:14:33.740Z] 6f4ceadbc0eb: Pull complete
+[2026-08-17T08:14:33.995Z] 1ce216cb2ae1: Pull complete
+[2026-08-17T08:14:34.921Z] Digest: sha256:11c9e6fd6412c7e854eeb961b0f5393c26badab35cabdc8811e81a454161a73e
+[2026-08-17T08:14:34.921Z] Status: Downloaded newer image for registry.example.com/esc-devops/abi/plat/gen/lin/core-os/ict-builder:20260816_2045
+[2026-08-17T08:14:34.921Z] 2026-08-17T08:14:34Z [entrypoint] stage=validate-config
+[2026-08-17T08:14:34.921Z] 2026-08-17T08:14:34Z [entrypoint] warn: no .git-credentials or .netrc at /home/builder — private clones may prompt/hang
+[2026-08-17T08:14:34.921Z] 2026-08-17T08:14:34Z [entrypoint] ICT_REPO=https://github.com/jdoe/image-composer-tool.git
+[2026-08-17T08:14:34.921Z] 2026-08-17T08:14:34Z [entrypoint] ICT_BRANCH=main  ICT_COMMIT=HEAD
+[2026-08-17T08:14:34.921Z] 2026-08-17T08:14:34Z [entrypoint] ICT_BUILD_CMD=sudo -E ./image-composer-tool build image-templates/_ict_qa_active.yml
+[2026-08-17T08:14:34.921Z] 2026-08-17T08:14:34Z [entrypoint] WORKSPACE=/workspace  UPLOAD=/upload  HOME=/home/builder
+[2026-08-17T08:14:34.921Z] 2026-08-17T08:14:34Z [entrypoint] HOST_UID=1001  HOST_GID=1001  ICT_BUILD_TIMEOUT=5400s
+[2026-08-17T08:14:34.921Z] 2026-08-17T08:14:34Z [entrypoint] stage=normalise-proxy
+[2026-08-17T08:14:34.921Z] 2026-08-17T08:14:34Z [entrypoint] proxy env: http_proxy=http://proxy.example.com:911 https_proxy=http://proxy.example.com:912 no_proxy=localhost,127.0.0.1,::1 HTTP_PROXY=http://proxy.example.com:911 HTTPS_PROXY=http://proxy.example.com:912 NO_PROXY=localhost,127.0.0.1,::1
+[2026-08-17T08:14:34.921Z] 2026-08-17T08:14:34Z [entrypoint] stage=flock
+[2026-08-17T08:14:34.921Z] 2026-08-17T08:14:34Z [entrypoint] acquired host lock /var/lock/ict-builder.lock (fd 9)
+[2026-08-17T08:14:34.921Z] 2026-08-17T08:14:34Z [entrypoint] stage=clone
+[2026-08-17T08:14:34.921Z] 2026-08-17T08:14:34Z [entrypoint] cloning ICT source (main)
+[2026-08-17T08:14:39.086Z] ICT 98f5cf9  jdoe  2026-08-14 14:54:33 +0000
+[2026-08-17T08:14:39.086Z]            fix(shell): mirror proxy env into both spellings so wget honours it
+[2026-08-17T08:14:39.086Z] 2026-08-17T08:14:38Z [entrypoint] stage=materialise-inputs
+[2026-08-17T08:14:39.086Z] 2026-08-17T08:14:38Z [entrypoint] materialising template YAML into image-templates/_ict_qa_active.yml
+[2026-08-17T08:14:39.086Z] 2026-08-17T08:14:38Z [entrypoint] importing /params/* -> /workspace/parameters/
+[2026-08-17T08:14:39.086Z] 2026-08-17T08:14:38Z [entrypoint] stage=go-build
+[2026-08-17T08:14:39.086Z] 2026-08-17T08:14:38Z [entrypoint] building live-installer binary
+[2026-08-17T08:14:39.086Z] go: downloading go1.25.0 (linux/amd64)
+[2026-08-17T08:14:49.015Z] go: downloading github.com/spf13/cobra v1.9.1
+[2026-08-17T08:14:49.015Z] go: downloading gopkg.in/yaml.v3 v3.0.1
+[2026-08-17T08:14:49.015Z] go: downloading go.uber.org/zap v1.27.1
+[2026-08-17T08:14:49.015Z] go: downloading github.com/spf13/pflag v1.0.10
+[2026-08-17T08:14:49.015Z] go: downloading github.com/google/uuid v1.6.0
+[2026-08-17T08:14:49.015Z] go: downloading github.com/santhosh-tekuri/jsonschema/v5 v5.3.1
+[2026-08-17T08:14:49.015Z] go: downloading github.com/bendahl/uinput v1.4.0
+[2026-08-17T08:14:49.015Z] go: downloading github.com/gdamore/tcell v1.4.0
+[2026-08-17T08:14:49.015Z] go: downloading github.com/rivo/tview v0.0.0-20200219135020-0ba8301b415c
+[2026-08-17T08:14:49.015Z] go: downloading github.com/muesli/crunchy v0.4.0
+[2026-08-17T08:14:49.015Z] go: downloading github.com/ProtonMail/go-crypto v1.3.0
+[2026-08-17T08:14:49.015Z] go: downloading github.com/klauspost/compress v1.18.4
+[2026-08-17T08:14:49.015Z] go: downloading github.com/sassoftware/go-rpmutils v0.4.0
+[2026-08-17T08:14:49.015Z] go: downloading github.com/schollz/progressbar/v3 v3.7.0
+[2026-08-17T08:14:49.015Z] go: downloading github.com/ulikunitz/xz v0.5.15
+[2026-08-17T08:14:49.015Z] go: downloading github.com/xrash/smetrics v0.0.0-20170218160415-a3153f7040e9
+[2026-08-17T08:14:49.015Z] go: downloading github.com/xi2/xz v0.0.0-20171230120015-48954b6210f8
+[2026-08-17T08:14:49.015Z] go: downloading golang.org/x/sys v0.45.0
+[2026-08-17T08:14:49.015Z] go: downloading golang.org/x/crypto v0.52.0
+[2026-08-17T08:14:49.015Z] go: downloading github.com/mitchellh/colorstring v0.0.0-20190213212951-d06e56a500db
+[2026-08-17T08:14:49.015Z] go: downloading github.com/mattn/go-runewidth v0.0.9
+[2026-08-17T08:14:49.015Z] go: downloading github.com/gdamore/encoding v1.0.1
+[2026-08-17T08:14:49.015Z] go: downloading golang.org/x/text v0.37.0
+[2026-08-17T08:14:49.015Z] go: downloading github.com/lucasb-eyer/go-colorful v1.2.0
+[2026-08-17T08:14:49.015Z] go: downloading go.uber.org/multierr v1.11.0
+[2026-08-17T08:14:49.015Z] go: downloading github.com/cloudflare/circl v1.6.3
+[2026-08-17T08:14:49.015Z] go: downloading github.com/rivo/uniseg v0.4.7
+[2026-08-17T08:14:49.015Z] go: downloading golang.org/x/term v0.43.0
+[2026-08-17T08:15:03.842Z] 2026-08-17T08:15:02Z [entrypoint] building image-composer-tool binary
+[2026-08-17T08:15:03.842Z] go: downloading github.com/getkin/kin-openapi v0.135.0
+[2026-08-17T08:15:03.842Z] go: downloading github.com/oapi-codegen/runtime v1.6.0
+[2026-08-17T08:15:03.842Z] go: downloading sigs.k8s.io/yaml v1.4.0
+[2026-08-17T08:15:03.842Z] go: downloading github.com/diskfs/go-diskfs v1.7.0
+[2026-08-17T08:15:03.842Z] go: downloading github.com/apapsch/go-jsonmerge/v2 v2.0.0
+[2026-08-17T08:15:03.842Z] go: downloading github.com/woodsbury/decimal128 v1.4.0
+[2026-08-17T08:15:03.842Z] go: downloading github.com/mohae/deepcopy v0.0.0-20170929034955-c48cc78d4826
+[2026-08-17T08:15:03.842Z] go: downloading github.com/oasdiff/yaml v0.0.9
+[2026-08-17T08:15:03.842Z] go: downloading github.com/perimeterx/marshmallow v1.1.5
+[2026-08-17T08:15:03.842Z] go: downloading github.com/go-openapi/jsonpointer v0.22.4
+[2026-08-17T08:15:03.842Z] go: downloading github.com/oasdiff/yaml3 v0.0.9
+[2026-08-17T08:15:03.842Z] go: downloading github.com/mailru/easyjson v0.9.1
+[2026-08-17T08:15:03.842Z] go: downloading github.com/go-openapi/swag/jsonname v0.25.4
+[2026-08-17T08:15:03.842Z] go: downloading github.com/josharian/intern v1.0.0
+[2026-08-17T08:15:05.728Z] go: downloading github.com/sirupsen/logrus v1.9.4-0.20230606125235-dd1b4c2e81af
+[2026-08-17T08:15:05.728Z] go: downloading github.com/djherbis/times v1.6.0
+[2026-08-17T08:15:05.728Z] go: downloading github.com/anchore/go-lzo v0.1.0
+[2026-08-17T08:15:05.728Z] go: downloading github.com/pierrec/lz4/v4 v4.1.17
+[2026-08-17T08:15:05.728Z] go: downloading github.com/elliotwutingfeng/asciiset v0.0.0-20230602022725-51bbb787efab
+[2026-08-17T08:15:05.728Z] go: downloading github.com/pkg/xattr v0.4.9
+[2026-08-17T08:15:13.800Z] 2026-08-17T08:15:12Z [entrypoint] stage=refresh-apt-index
+[2026-08-17T08:15:13.800Z] 2026-08-17T08:15:12Z [entrypoint] refreshing apt indexes for ICT host-dep installer
+[2026-08-17T08:15:20.351Z] 2026-08-17T08:15:19Z [entrypoint] apt-get update: ok
+[2026-08-17T08:15:20.351Z] 2026-08-17T08:15:19Z [entrypoint] stage=ict-build
+[2026-08-17T08:15:20.351Z] 2026-08-17T08:15:19Z [entrypoint] running ICT build
+[2026-08-17T08:15:20.351Z] 2026-08-17T08:15:19Z [entrypoint]   cwd:     /workspace/image-composer-tool
+[2026-08-17T08:15:20.351Z] 2026-08-17T08:15:19Z [entrypoint]   cmd:     sudo -E ./image-composer-tool build image-templates/_ict_qa_active.yml
+[2026-08-17T08:15:20.351Z] 2026-08-17T08:15:19Z [entrypoint]   timeout: 5400s
+[2026-08-17T08:15:20.351Z] 2026-08-17T08:15:19.376Z	[34mINFO[0m	image-composer-tool/main.go:257	Using configuration from: image-composer-tool.yml
+[2026-08-17T08:15:20.351Z] 2026-08-17T08:15:19.396Z	[34mINFO[0m	config/config.go:391	Loaded image template from image-templates/_ict_qa_active.yml: name=minimal-desktop-ubuntu, os=ubuntu, dist=ubuntu24, arch=x86_64
+[2026-08-17T08:15:20.351Z] 2026-08-17T08:15:19.396Z	[34mINFO[0m	config/merge.go:906	Loaded user template: minimal-desktop-ubuntu (type: raw)
+[2026-08-17T08:15:20.351Z] 2026-08-17T08:15:19.396Z	[34mINFO[0m	config/merge.go:58	Loading default configuration from: /workspace/image-composer-tool/config/osv/ubuntu/ubuntu24/imageconfigs/defaultconfigs/default-raw-x86_64.yml
+[2026-08-17T08:15:20.351Z] 2026-08-17T08:15:19.411Z	[34mINFO[0m	config/config.go:391	Loaded image template from /workspace/image-composer-tool/config/osv/ubuntu/ubuntu24/imageconfigs/defaultconfigs/default-raw-x86_64.yml: name=minimal-os-image-ubuntu, os=ubuntu, dist=ubuntu24, arch=x86_64
+[2026-08-17T08:15:20.351Z] 2026-08-17T08:15:19.411Z	[34mINFO[0m	config/merge.go:72	Successfully loaded default configuration for ubuntu/ubuntu24/x86_64-raw
+[2026-08-17T08:15:20.351Z] 2026-08-17T08:15:19.411Z	[34mINFO[0m	config/merge.go:945	Successfully created merged configuration with system config: minimal and disk config: minimal-desktop-ubuntu
+[2026-08-17T08:15:20.351Z] 2026-08-17T08:15:19.414Z	[34mINFO[0m	config/config.go:1114	Loaded provider repo config from /workspace/image-composer-tool/config/osv/ubuntu/ubuntu24/providerconfigs/amd64_repo.yml: 3 repositories
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	ubuntu/ubuntu.go:84	Initialized ubuntu provider with 12 repositories
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	ubuntu/ubuntu.go:86	Repository 1: name=ubuntu1, package list url=http://archive.ubuntu.com/ubuntu/dists/noble/main/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	ubuntu/ubuntu.go:86	Repository 2: name=ubuntu1, package list url=http://archive.ubuntu.com/ubuntu/dists/noble/restricted/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	ubuntu/ubuntu.go:86	Repository 3: name=ubuntu1, package list url=http://archive.ubuntu.com/ubuntu/dists/noble/universe/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	ubuntu/ubuntu.go:86	Repository 4: name=ubuntu1, package list url=http://archive.ubuntu.com/ubuntu/dists/noble/multiverse/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	ubuntu/ubuntu.go:86	Repository 5: name=ubuntu2, package list url=http://security.ubuntu.com/ubuntu/dists/noble-security/main/binary-amd64/Packages.gz, package download url=http://security.ubuntu.com/ubuntu
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	ubuntu/ubuntu.go:86	Repository 6: name=ubuntu2, package list url=http://security.ubuntu.com/ubuntu/dists/noble-security/restricted/binary-amd64/Packages.gz, package download url=http://security.ubuntu.com/ubuntu
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	ubuntu/ubuntu.go:86	Repository 7: name=ubuntu2, package list url=http://security.ubuntu.com/ubuntu/dists/noble-security/universe/binary-amd64/Packages.gz, package download url=http://security.ubuntu.com/ubuntu
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	ubuntu/ubuntu.go:86	Repository 8: name=ubuntu2, package list url=http://security.ubuntu.com/ubuntu/dists/noble-security/multiverse/binary-amd64/Packages.gz, package download url=http://security.ubuntu.com/ubuntu
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	ubuntu/ubuntu.go:86	Repository 9: name=ubuntu3, package list url=http://archive.ubuntu.com/ubuntu/dists/noble-updates/main/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	ubuntu/ubuntu.go:86	Repository 10: name=ubuntu3, package list url=http://archive.ubuntu.com/ubuntu/dists/noble-updates/restricted/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	ubuntu/ubuntu.go:86	Repository 11: name=ubuntu3, package list url=http://archive.ubuntu.com/ubuntu/dists/noble-updates/universe/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	ubuntu/ubuntu.go:86	Repository 12: name=ubuntu3, package list url=http://archive.ubuntu.com/ubuntu/dists/noble-updates/multiverse/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	config/apt_sources.go:36	Generating apt sources file from 5 package repositories
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	config/apt_sources.go:64	Added apt sources file to additionalFiles: ../../../../../../tmp/package-repositories-608987517.list -> /etc/apt/sources.list.d/package-repositories.list
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:36.073Z	[34mINFO[0m	config/apt_sources.go:468	Downloading GPG key from https://download.01.org/intel-linux-overlay/ubuntu/E6FA98203588250569758E97D176E3162086EE4C.gpg
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:37.056Z	[34mINFO[0m	config/apt_sources.go:508	Successfully downloaded GPG key (933 bytes) from https://download.01.org/intel-linux-overlay/ubuntu/E6FA98203588250569758E97D176E3162086EE4C.gpg
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:37.056Z	[34mINFO[0m	config/apt_sources.go:483	Cached GPG key at /workspace/image-composer-tool/cache/gpg-keys/bc4c44d4c4d66ff76959e8f1aa8203abcc368ad8d4ab2769352360e0c86bd4c3.gpg
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:37.059Z	[34mINFO[0m	config/apt_sources.go:429	Added GPG key file to additionalFiles: ../../../../../../tmp/E6FA98203588250569758E97D176E3162086EE4C-gpg-171705202.gpg -> /etc/apt/trusted.gpg.d/E6FA98203588250569758E97D176E3162086EE4C.gpg
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:37.059Z	[34mINFO[0m	config/apt_sources.go:468	Downloading GPG key from https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:37.154Z	[34mINFO[0m	config/apt_sources.go:508	Successfully downloaded GPG key (4738 bytes) from https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:37.154Z	[34mINFO[0m	config/apt_sources.go:483	Cached GPG key at /workspace/image-composer-tool/cache/gpg-keys/f7532b317860d541abdf888037deb4d473afc6d6fa4e5d32e41fe3b8d09991d4.gpg
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:37.157Z	[34mINFO[0m	config/apt_sources.go:429	Added GPG key file to additionalFiles: ../../../../../../tmp/GPG-PUB-KEY-INTEL-SW-PRODUCTS-PUB-195776499.gpg -> /etc/apt/trusted.gpg.d/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB.gpg
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:37.157Z	[34mINFO[0m	config/apt_sources.go:460	Using cached GPG key (4738 bytes) for https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:37.161Z	[34mINFO[0m	config/apt_sources.go:429	Added GPG key file to additionalFiles: ../../../../../../tmp/GPG-PUB-KEY-INTEL-SW-PRODUCTS-PUB-533422741.gpg -> /etc/apt/trusted.gpg.d/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB.gpg
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:37.161Z	[34mINFO[0m	config/apt_sources.go:468	Downloading GPG key from https://download.docker.com/linux/ubuntu/gpg
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:37.210Z	[34mINFO[0m	config/apt_sources.go:508	Successfully downloaded GPG key (3817 bytes) from https://download.docker.com/linux/ubuntu/gpg
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:37.210Z	[34mINFO[0m	config/apt_sources.go:483	Cached GPG key at /workspace/image-composer-tool/cache/gpg-keys/24e0855b3da2b3988c48ef3f7adb059eef89b2dbb809fd7d3111bb9b4d159138.gpg
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:37.213Z	[34mINFO[0m	config/apt_sources.go:429	Added GPG key file to additionalFiles: ../../../../../../tmp/gpg-4245141552.gpg -> /etc/apt/trusted.gpg.d/gpg.gpg
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:37.213Z	[34mINFO[0m	config/apt_sources.go:468	Downloading GPG key from https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xFB0B24895113F120
+[2026-08-17T08:15:38.390Z] 2026-08-17T08:15:38.347Z	[34mINFO[0m	config/apt_sources.go:508	Successfully downloaded GPG key (5555 bytes) from https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xFB0B24895113F120
+[2026-08-17T08:15:38.391Z] 2026-08-17T08:15:38.347Z	[34mINFO[0m	config/apt_sources.go:483	Cached GPG key at /workspace/image-composer-tool/cache/gpg-keys/4635d5e3c7a6a4612a1050ead42dda26877648db7cfbb62fea1fb32c9057f524.gpg
+[2026-08-17T08:15:38.391Z] 2026-08-17T08:15:38.350Z	[34mINFO[0m	config/apt_sources.go:429	Added GPG key file to additionalFiles: ../../../../../../tmp/lookup?op=get&search=0xFB0B24895113F120-1188692139.gpg -> /etc/apt/trusted.gpg.d/lookup?op=get&search=0xFB0B24895113F120.gpg
+[2026-08-17T08:15:38.391Z] 2026-08-17T08:15:38.350Z	[34mINFO[0m	config/apt_sources.go:212	Generating apt preferences files for 5 repositories
+[2026-08-17T08:15:38.391Z] 2026-08-17T08:15:38.350Z	[34mINFO[0m	config/apt_sources.go:243	Added apt preferences file for  (priority 2000): ../../../../../../tmp/apt-preferences-noble-download-01-org-1301038586.pref -> /etc/apt/preferences.d/noble-download-01-org
+[2026-08-17T08:15:38.391Z] 2026-08-17T08:15:38.350Z	[34mINFO[0m	config/apt_sources.go:243	Added apt preferences file for  (priority 500): ../../../../../../tmp/apt-preferences-ubuntu24-apt-repos-intel-com-1496473399.pref -> /etc/apt/preferences.d/ubuntu24-apt-repos-intel-com
+[2026-08-17T08:15:38.391Z] 2026-08-17T08:15:38.350Z	[34mINFO[0m	config/apt_sources.go:243	Added apt preferences file for  (priority 500): ../../../../../../tmp/apt-preferences-all-apt-repos-intel-com-2494710812.pref -> /etc/apt/preferences.d/all-apt-repos-intel-com
+[2026-08-17T08:15:38.391Z] 2026-08-17T08:15:38.350Z	[34mINFO[0m	config/apt_sources.go:243	Added apt preferences file for  (priority 500): ../../../../../../tmp/apt-preferences-noble-download-docker-com-2287096899.pref -> /etc/apt/preferences.d/noble-download-docker-com
+[2026-08-17T08:15:38.391Z] 2026-08-17T08:15:38.350Z	[34mINFO[0m	config/apt_sources.go:243	Added apt preferences file for  (priority 500): ../../../../../../tmp/apt-preferences-noble-librealsense-intel-com-2463263095.pref -> /etc/apt/preferences.d/noble-librealsense-intel-com
+[2026-08-17T08:15:38.391Z] 2026-08-17T08:15:38.353Z	[34mINFO[0m	system/system.go:57	Detected OS info: Ubuntu 24.04 x86_64
+[2026-08-17T08:15:38.391Z] 2026-08-17T08:15:38.355Z	[34mINFO[0m	shell/output.go:42	Forwarding proxy environment into chrooted commands: HTTPS_PROXY, HTTP_PROXY, NO_PROXY, http_proxy, https_proxy, no_proxy
+[2026-08-17T08:15:48.322Z] 2026-08-17T08:15:48.149Z	[34mINFO[0m	ubuntu/ubuntu.go:409	Added 10 user repositories to configuration
+[2026-08-17T08:15:48.322Z] 2026-08-17T08:15:48.149Z	[34mINFO[0m	ubuntu/ubuntu.go:423	Configured 22 repositories for package download
+[2026-08-17T08:15:48.322Z] 2026-08-17T08:15:48.149Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 1: name=ubuntu1, package list url=http://archive.ubuntu.com/ubuntu/dists/noble/main/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu, priority=500
+[2026-08-17T08:15:48.322Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 2: name=ubuntu1, package list url=http://archive.ubuntu.com/ubuntu/dists/noble/restricted/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu, priority=500
+[2026-08-17T08:15:48.322Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 3: name=ubuntu1, package list url=http://archive.ubuntu.com/ubuntu/dists/noble/universe/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu, priority=500
+[2026-08-17T08:15:48.322Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 4: name=ubuntu1, package list url=http://archive.ubuntu.com/ubuntu/dists/noble/multiverse/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu, priority=500
+[2026-08-17T08:15:48.322Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 5: name=ubuntu2, package list url=http://security.ubuntu.com/ubuntu/dists/noble-security/main/binary-amd64/Packages.gz, package download url=http://security.ubuntu.com/ubuntu, priority=500
+[2026-08-17T08:15:48.322Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 6: name=ubuntu2, package list url=http://security.ubuntu.com/ubuntu/dists/noble-security/restricted/binary-amd64/Packages.gz, package download url=http://security.ubuntu.com/ubuntu, priority=500
+[2026-08-17T08:15:48.322Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 7: name=ubuntu2, package list url=http://security.ubuntu.com/ubuntu/dists/noble-security/universe/binary-amd64/Packages.gz, package download url=http://security.ubuntu.com/ubuntu, priority=500
+[2026-08-17T08:15:48.322Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 8: name=ubuntu2, package list url=http://security.ubuntu.com/ubuntu/dists/noble-security/multiverse/binary-amd64/Packages.gz, package download url=http://security.ubuntu.com/ubuntu, priority=500
+[2026-08-17T08:15:48.322Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 9: name=ubuntu3, package list url=http://archive.ubuntu.com/ubuntu/dists/noble-updates/main/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu, priority=500
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 10: name=ubuntu3, package list url=http://archive.ubuntu.com/ubuntu/dists/noble-updates/restricted/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu, priority=500
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 11: name=ubuntu3, package list url=http://archive.ubuntu.com/ubuntu/dists/noble-updates/universe/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu, priority=500
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 12: name=ubuntu3, package list url=http://archive.ubuntu.com/ubuntu/dists/noble-updates/multiverse/binary-amd64/Packages.gz, package download url=http://archive.ubuntu.com/ubuntu, priority=500
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 13: name=user-download.01.org/intel-linux-overlay/ubuntu, package list url=https://download.01.org/intel-linux-overlay/ubuntu/dists/noble/multimedia/binary-amd64/Packages.gz, package download url=https://download.01.org/intel-linux-overlay/ubuntu, priority=2000
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 14: name=user-download.01.org/intel-linux-overlay/ubuntu, package list url=https://download.01.org/intel-linux-overlay/ubuntu/dists/noble/main/binary-amd64/Packages.gz, package download url=https://download.01.org/intel-linux-overlay/ubuntu, priority=2000
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 15: name=user-download.01.org/intel-linux-overlay/ubuntu, package list url=https://download.01.org/intel-linux-overlay/ubuntu/dists/noble/non-free/binary-amd64/Packages.gz, package download url=https://download.01.org/intel-linux-overlay/ubuntu, priority=2000
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 16: name=user-download.01.org/intel-linux-overlay/ubuntu, package list url=https://download.01.org/intel-linux-overlay/ubuntu/dists/noble/kernels/binary-amd64/Packages.gz, package download url=https://download.01.org/intel-linux-overlay/ubuntu, priority=2000
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 17: name=user-apt.repos.intel.com/openvino/2025, package list url=https://apt.repos.intel.com/openvino/2025/dists/ubuntu24/main/binary-amd64/Packages.gz, package download url=https://apt.repos.intel.com/openvino/2025, priority=500
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 18: name=user-apt.repos.intel.com/openvino/2025, package list url=https://apt.repos.intel.com/openvino/2025/dists/ubuntu24/main/binary-all/Packages.gz, package download url=https://apt.repos.intel.com/openvino/2025, priority=500
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.150Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 19: name=user-apt.repos.intel.com/oneapi, package list url=https://apt.repos.intel.com/oneapi/dists/all/main/binary-amd64/Packages.gz, package download url=https://apt.repos.intel.com/oneapi, priority=500
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.151Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 20: name=user-apt.repos.intel.com/oneapi, package list url=https://apt.repos.intel.com/oneapi/dists/all/main/binary-all/Packages.gz, package download url=https://apt.repos.intel.com/oneapi, priority=500
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.151Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 21: name=user-download.docker.com/linux/ubuntu, package list url=https://download.docker.com/linux/ubuntu/dists/noble/stable/binary-amd64/Packages.gz, package download url=https://download.docker.com/linux/ubuntu, priority=500
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.151Z	[34mINFO[0m	ubuntu/ubuntu.go:425	Repository 22: name=user-librealsense.intel.com/Debian/apt-repo, package list url=https://librealsense.intel.com/Debian/apt-repo/dists/noble/main/binary-amd64/Packages.gz, package download url=https://librealsense.intel.com/Debian/apt-repo, priority=500
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.151Z	[34mINFO[0m	debutils/download.go:749	fetching packages from user package list
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.151Z	[34mINFO[0m	debutils/download.go:1151	Using multiple repositories (22 configured)
+[2026-08-17T08:15:48.323Z] 2026-08-17T08:15:48.151Z	[34mINFO[0m	debutils/download.go:588	fetching packages from repository 1: ubuntu1 (http://archive.ubuntu.com/ubuntu/dists/noble/main/binary-amd64/Packages.gz)
+[2026-08-17T08:15:50.213Z] 
+[2026-08-17T08:15:50.213Z] 
+[2026-08-17T08:15:50.213Z] 
+[2026-08-17T08:15:50.213Z] Release  50% [[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m>[0m               ] (1/2) [1s:1s][0m
+[2026-08-17T08:15:50.213Z]                                                            
+[2026-08-17T08:15:50.213Z] 
+[2026-08-17T08:15:50.213Z]                                                            
+[2026-08-17T08:15:50.213Z] 2026-08-17T08:15:50.116Z	[34mINFO[0m	debutils/resolver.go:344	Refreshed metadata files for http://archive.ubuntu.com/ubuntu
+[2026-08-17T08:15:50.213Z] 2026-08-17T08:15:50.117Z	[34mINFO[0m	debutils/verify.go:190	GPG key /usr/share/keyrings/ubuntu-archive-keyring.gpg is binary format, converting to ASCII armored format
+[2026-08-17T08:15:50.213Z] 2026-08-17T08:15:50.119Z	[34mINFO[0m	debutils/verify.go:196	Successfully converted binary GPG key to ASCII armored format
+[2026-08-17T08:15:50.213Z] 2026-08-17T08:15:50.122Z	[34mINFO[0m	debutils/verify.go:255	Release file verified successfully
+[2026-08-17T08:15:50.213Z] 2026-08-17T08:15:50.122Z	[34mINFO[0m	debutils/resolver.go:362	verifying checksum of package metadata file http://archive.ubuntu.com/ubuntu tmp/builds/ubuntu1_amd64_main/Packages.gz
+[2026-08-17T08:15:51.580Z] 
+[2026-08-17T08:15:51.580Z] 
+[2026-08-17T08:15:51.580Z] 
+[2026-08-17T08:15:51.580Z] 
+[2026-08-17T08:15:51.580Z] 2026-08-17T08:15:51.244Z	[34mINFO[0m	debutils/verify.go:143	Verifying package tmp/builds/ubuntu1_amd64_main/Packages.gz
+[2026-08-17T08:15:51.580Z] 2026-08-17T08:15:51.245Z	[34mINFO[0m	debutils/verify.go:150	Searching for main/binary-amd64/Packages.gz in Release file tmp/builds/ubuntu1_amd64_main/Release
+[2026-08-17T08:15:51.580Z] 2026-08-17T08:15:51.245Z	[34mINFO[0m	debutils/verify.go:152	Checksum from Release file (tmp/builds/ubuntu1_amd64_main/Release): e0d7e4cbb09d2aa7f9e104a1488817417bc9d85f3e5d9a21156a52ec641ae531 Err:%!s(<nil>)
+[2026-08-17T08:15:51.580Z] 2026-08-17T08:15:51.251Z	[34mINFO[0m	debutils/verify.go:169	Checksum verified successfully for tmp/builds/ubuntu1_amd64_main/Packages.gz
+[2026-08-17T08:15:51.580Z] 2026-08-17T08:15:51.251Z	[34mINFO[0m	debutils/resolver.go:426	decompressing package metadata file tmp/builds/ubuntu1_amd64_main/Packages.gz to tmp/builds/ubuntu1_amd64_main/Packages
+[2026-08-17T08:15:51.580Z] 2026-08-17T08:15:51.300Z	[34mINFO[0m	debutils/resolver.go:432	decompressed files: [tmp/builds/ubuntu1_amd64_main/Packages]
+[2026-08-17T08:15:51.580Z] 2026-08-17T08:15:51.396Z	[34mINFO[0m	debutils/download.go:597	found 6099 packages in repository ubuntu1
+[2026-08-17T08:15:51.580Z] 2026-08-17T08:15:51.402Z	[34mINFO[0m	debutils/download.go:588	fetching packages from repository 2: ubuntu1 (http://archive.ubuntu.com/ubuntu/dists/noble/restricted/binary-amd64/Packages.gz)
+[2026-08-17T08:15:51.836Z] 
+[2026-08-17T08:15:51.836Z] 
+[2026-08-17T08:15:51.836Z] 
+[2026-08-17T08:15:52.092Z] Release  50% [[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m=[0m[32m>[0m               ] (1/2) [0s:0s][0m
+[2026-08-17T08:15:52.092Z]                                                            
+[2026-08-17T08:15:52.092Z] 
+[2026-08-17T08:15:52.092Z]                                                            
+[2026-08-17T08:15:52.092Z] 2026-08-17T08:15:51.955Z	[34mINFO[0m	debutils/resolver.go:344	Refreshed metadata files for http://archive.ubuntu.com/ubuntu
+[2026-08-17T08:15:52.092Z] 2026-08-17T08:15:51.956Z	[34mINFO[0m	debutils/verify.go:190	GPG key /usr/share/keyrings/ubuntu-archive-keyring.gpg is binary format, converting to ASCII armored format
+[2026-08-17T08:15:52.092Z] 2026-08-17T08:15:51.958Z	[34mINFO[0m	debutils/verify.go:196	Successfully converted binary GPG key to ASCII armored format
+[2026-08-17T08:15:52.092Z] 2026-08-17T08:15:51.961Z	[34mINFO[0m	debutils/verify.go:255	Release file verified successfully
+[2026-08-17T08:15:52.092Z] 2026-08-17T08:15:51.961Z	[34mINFO[0m	debutils/resolver.go:362	verifying checksum of package metadata file http://archive.ubuntu.com/ubuntu tmp/builds/ubuntu1_amd64_restricted/Packages.gz
+[2026-08-17T08:15:52.346Z] 
+[2026-08-17T08:15:52.346Z] 
+[2026-08-17T08:15:52.346Z] 
+[2026-08-17T08:15:52.346Z] 
+[2026-08-17T08:37:18.841Z] 2026-08-17T08:37:16.541Z	[34mINFO[0m	rawmaker/rawmaker.go:204	Image conversion time: 8m49.74s
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.541Z	[34mINFO[0m	manifest/manifest.go:424	Copying SBOM to image build directory: /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/imagebuild/minimal
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.544Z	[34mINFO[0m	manifest/manifest.go:451	Successfully copied SBOM to: /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/imagebuild/minimal/spdx_manifest_deb_minimal-desktop-ubuntu_20260817_082824.json
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	rawmaker/rawmaker.go:156	Successfully detached loopback device: /dev/loop4
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:21	Checking for image artifacts in: /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/imagebuild/minimal
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:30	Found 2 total entries in directory
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:36	Checking file: minimal-desktop-ubuntu-24.04.raw.gz (isDir=false)
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:36	Checking file: spdx_manifest_deb_minimal-desktop-ubuntu_20260817_082824.json (isDir=false)
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:44	Found 2 artifacts after filtering
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:52	
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:53	╔════════════════════════════════════════════════════════════════════════════╗
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:54	║                    ✓ IMAGE CREATED SUCCESSFULLY                            ║
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:55	╚════════════════════════════════════════════════════════════════════════════╝
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:56	
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:59	  Image Type:   RAW
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:60	
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:61	  Generated Artifacts (including SBOM):
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:79	    • minimal-desktop-ubuntu-24.04.raw.gz (3.46 GB)
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:80	      /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/imagebuild/minimal/minimal-desktop-ubuntu-24.04.raw.gz
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:81	
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:79	    • spdx_manifest_deb_minimal-desktop-ubuntu_20260817_082824.json (1.66 MB)
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.551Z	[34mINFO[0m	display/display.go:80	      /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/imagebuild/minimal/spdx_manifest_deb_minimal-desktop-ubuntu_20260817_082824.json
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.552Z	[34mINFO[0m	display/display.go:81	
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.552Z	[34mINFO[0m	display/display.go:84	════════════════════════════════════════════════════════════════════════════
+[2026-08-17T08:37:18.842Z] 2026-08-17T08:37:16.552Z	[34mINFO[0m	display/display.go:85	
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16.583Z	[34mINFO[0m	image-composer-tool/build.go:428	image build completed successfully
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16.583Z	[34mINFO[0m	display/display.go:160	  Build Timings:
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16.583Z	[34mINFO[0m	display/display.go:161	  +----------------------------------+----------------+
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16.583Z	[34mINFO[0m	display/display.go:162	  | Stage                            | Duration       |
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16.583Z	[34mINFO[0m	display/display.go:163	  +----------------------------------+----------------+
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16.583Z	[34mINFO[0m	display/display.go:165	  | Initialization and Configuration | 21.792s        |
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16.583Z	[34mINFO[0m	display/display.go:165	  | Package Download                 | 3m6.082s       |
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16.583Z	[34mINFO[0m	display/display.go:165	  | Chroot Package Download          | 50.924s        |
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16.583Z	[34mINFO[0m	display/display.go:165	  | Chroot Env Initialization        | 59.765s        |
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16.583Z	[34mINFO[0m	display/display.go:165	  | Image Build                      | 7m48.863s      |
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16.583Z	[34mINFO[0m	display/display.go:165	  | Image Conversion                 | 8m49.74s       |
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16.583Z	[34mINFO[0m	display/display.go:165	  | Finalization and Clean Up        | 42ms           |
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16.583Z	[34mINFO[0m	display/display.go:167	  +----------------------------------+----------------+
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16.583Z	[34mINFO[0m	display/display.go:168	  | Total Time                       | 21m57.207s     |
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16.583Z	[34mINFO[0m	display/display.go:169	  +----------------------------------+----------------+
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint] ICT build exit code: 0
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint] stage=stage-artefacts
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint] staging artefacts into /upload
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/fstab
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/resolv.conf
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/hostname
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/debian_version
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/host.conf
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/issue
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/issue.net
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/legal
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/lsb-release
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/bash.bashrc
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/xattr.conf
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/libaudit.conf
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/debconf.conf
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/pam.conf
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/login.defs
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/bindresvport.blacklist
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/gai.conf
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/ld.so.conf
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/mime.types
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/ethertypes
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/protocols
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/rpc
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/services
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/passwd
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/group
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/inputrc
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/hosts
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/networks
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/timezone
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/profile
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/shells
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/environment
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/subuid
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/subgid
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/nsswitch.conf
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/etc/ld.so.cache
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/root/.profile
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/chrootenv/root/.bashrc
+[2026-08-17T08:37:18.843Z] 2026-08-17T08:37:16Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/imagebuild/minimal/minimal-desktop-ubuntu-24.04.raw.gz
+[2026-08-17T08:37:19.098Z] 2026-08-17T08:37:19Z [entrypoint]   image:  /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/imagebuild/minimal/spdx_manifest_deb_minimal-desktop-ubuntu_20260817_082824.json
+[2026-08-17T08:37:19.098Z] 2026-08-17T08:37:19Z [entrypoint]   log:    /workspace/image-composer-tool/image-composer-tool.log
+[2026-08-17T08:37:19.098Z] 2026-08-17T08:37:19Z [entrypoint]   chrootpkgs: /workspace/image-composer-tool/cache/pkgCache/ubuntu-ubuntu24-x86_64/chrootenv/chrootpkgs.dot -> /upload/chrootpkgs-pkgCache.dot
+[2026-08-17T08:37:31.252Z] 2026-08-17T08:37:29Z [entrypoint] UPLOAD-MANIFEST.txt written (51 lines)
+[2026-08-17T08:37:31.252Z] 2026-08-17T08:37:29Z [entrypoint] stage=handoff
+[2026-08-17T08:37:31.252Z] 2026-08-17T08:37:29Z [entrypoint] entrypoint.sh complete; exiting 0 (trap handles reclaim + chown)
+[2026-08-17T08:37:31.252Z] 2026-08-17T08:37:29Z [entrypoint] finalize: build_rc=0 trap_rc=0 stage=handoff
+[2026-08-17T08:37:31.252Z] 2026-08-17T08:37:29Z [entrypoint] reclaim: host-kernel state
+[2026-08-17T08:37:31.252Z] 2026-08-17T08:37:29Z [entrypoint]   losetup -d /dev/loop1 (backing /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/imagebuild/minimal/minimal-desktop-ubuntu-24.04.raw)
+[2026-08-17T08:37:31.252Z] 2026-08-17T08:37:29Z [entrypoint]   losetup -d /dev/loop4 (backing /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/imagebuild/minimal/minimal-desktop-ubuntu-24.04.raw)
+[2026-08-17T08:37:31.252Z] 2026-08-17T08:37:29Z [entrypoint]   losetup -d /dev/loop2 (backing /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/imagebuild/minimal/minimal-desktop-ubuntu-24.04.raw)
+[2026-08-17T08:37:31.252Z] 2026-08-17T08:37:29Z [entrypoint]   losetup -d /dev/loop0 (backing /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/imagebuild/minimal-desktop-ubuntu/minimal-desktop-ubuntu.raw)
+[2026-08-17T08:37:31.252Z] 2026-08-17T08:37:29Z [entrypoint]   losetup -d /dev/loop3 (backing /workspace/image-composer-tool/workspace/ubuntu-ubuntu24-x86_64/imagebuild/minimal/minimal-desktop-ubuntu.raw)
+[2026-08-17T08:37:31.252Z] 2026-08-17T08:37:29Z [entrypoint] chown -R 1001:1001 /upload
+[8mha:////4NvlVoidgRAfZYp3pHRmnRzPAt/6GGcUxjNTZe9DUxyoAAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIiIVIhqrRWGl5gYmOcWHfGdkgqXsTX+AMWkajYYrWzzbzesI4BThwM9poGS7Gz6N1o8sKJw3B1PGHPF+yYIjuNrZ5aVrpZsOWkYUlRwkrARlPnOFoyCbailw9ZOUmmOqeQv6OA0qo7PKEQ2ZxkSF+YA+xuo4pMP89fAczeJyjrfa5D/QFrInCivgAAAA==[0m[Pipeline] }
+[8mha:////4JvZgwNgEZVe2T0AOGtixDjdSmF/b8bd0vYToOIUIhPsAAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPMIpCBWiSmul4QUmPowT687YDknFi/gaf8AiEhVbrHa2mdcb1jHAiYMRPdJgKXZWeDeavMTEYbg6nkTPF9ExRXYoWpxa1tgs2HJCWFKUsJKwQeocR0smwVb26qEqp8hU5xTyd5RQWn2HJxQym5MK6QtzgN1t1JHp5/krgNn7BOVhn6uuP1jBKx6+AAAA[0m[Pipeline] // script
+[8mha:////4DrXGzLFxU/zVVUa0Uhio4QWAN3lY6j56ZH9Oo0xuAaNAAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPMIpCBWiSmul4QUmPowT687YDknFi/gaf8AiEhVbrHa2mdcb1jHAiYMRPdJgKXZWeDeavMTEYbg6nkTPF9ExRXYoWpxa1tgs2HJCWFKUsJKwQeocR0smwVb26qEqp8hU5xTyd5RQWn2HJxQym5MK6QtzgN1t1JHp5/krgNn7BOWhzlXvP0NkSp2+AAAA[0m[Pipeline] }
+[8mha:////4E/iau+QL9l/2za4J4teCRxh75bmcVj6zRDewHLO5ZKNAAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIiIVIhqrRWGl5gYmOcWHfGdkgqXsTX+AMWkajYYrWzzbzesI4BThwM9poGS7Gz6N1o8sKJw3B1PGHPF+yYIjuNrZ5aVrpZsOWkYUlRwkrARlPnOFoyCbailw9ZOUmmOqeQv6OA0qo7PKEQ2ZxkSF+YA+xuo4pMP89fAczeJyjrOtdh/wFwhxEhvgAAAA==[0m[Pipeline] // stage
+[8mha:////4BpXzX1tnd2h2wh6qb8VmSRY7Efhg2gHYo9t0BbTEbbFAAAAqB+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohUDGVBTF2jLJwgJCGkjf4vSUo7cSKuxh0IVGLCg2Vbst7zBVUMcKRgWWewdxiVY4MfbU5sotBfPE2sozNThJG8YcJMgrRplyooGVhUlLDisDaoPEWHNsGGd/Iuay/R1qcU8nbgUDp9gwcUPJOTDOlb5gDb66gj4Y/zFwDzkKDcNdma/edZvQHoGa1EwgAAAA==[0m[Pipeline] stage
+[8mha:////4HImAu3DICr79jQPe45Io5qQzaJ5mTy8AHnQQbd9L4uBAAAApx+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycoh0AgbE1DXKwglCE0La6P/yk9JOnIircQdaKjHhwbItWe/1hiIynIidaCy2HmPtRRd6NyUxELfXQINo6CJqwkjBCmUHRcZWS1WULCzKclhJWFusA0WPLsFGNvqhy6DRlefE03aUkHtzhydkciInzelbRobtrTeR8Mf5C4CxS5Dv9rMd5mfxATOXFRXCAAAA[0m[Pipeline] { (PUBLISH)
+[8mha:////4DC5sFIzx3soJZZAEWgZKt01lX+xuNxRcpoqnS7OGmVFAAAApx+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycoh0QiAhpq5RFk4QmhDSRv+Xn5R24kRcjTvQUokJD5ZtyXqvNxSR4UTsRGOx9RhrL7rQuymJgbi9BhpEQxdRE0YKVig7KDK2WqqiZGFRlsNKwtpiHSh6dAk2stEPXQaNrjwnnrajhNybOzwhkxM5aU7fMjJsb72JhD/OXwCMXYJ8t5/tMD+LDyb6zSXCAAAA[0m[Pipeline] script
+[8mha:////4A/vJV4v/tKpV7ynBjSMSKJOvhDeJk0S6itgm28FcQ6mAAAApx+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycoh0QgIhpq5RFk4QmhDSRv+Xn5R24kRcjTvQUokJD5ZtyXqvNxSR4UTsRGOx9RhrL7rQuymJgbi9BhpEQxdRE0YKVig7KDK2WqqiZGFRlsNKwtpiHSh6dAk2stEPXQaNrjwnnrajhNybOzwhkxM5aU7fMjJsb72JhD/OXwCMXYJ8t5/tMD+LD0XdaX3CAAAA[0m[Pipeline] {
+[8mha:////4B0lFS7bvCwLuJ2cz2Yqn25zULvJqDI7rWv5tKeKrKLzAAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOJCAxJCqWgtN7zAJMY4se6C7eBUvIiv8QcsIlGxxWpnm3m9YRk81OwNdpp6S6GxOLjR5IWJfX91nLDjCzZMgZ1GqZPkVp9mlBw1zClKWAhYaWocB0smwlp06qEqp8hU5+jzdxRQ2vYOTyhENkfl4xcmD5vb2Aamn+evAKZhiFDut7l2hw+X5P3OvgAAAA==[0m[Pipeline] }
+[8mha:////4IAm4sIQxZVyNXrq/+Qef6FujtfrGSroJcG94ZUTB06oAAAAph+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIiChASSkVrueEFJjHGiXUXbAen4kV8jT9gEYmKLVY728zrDcvgoWZvsNPUWwqNxcGNJi9M7Pur44QdX7BhCuw0Sp0kt/o0o+SoYU5RwkLASlPjOFgyEdaiUw9VOUWmOkefv6OA0rZ3eEIhsjkqH78wedjcxjYw/Tx/BTANQ4Ryv821O3wApAemcr4AAAA=[0m[Pipeline] // script
+[8mha:////4IaYA3EB8XogwFfs+mHX74pPB1/+GgecgX0Bi2QV9JT1AAAAqB+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohUQgIG1Ik16sIJQhNC0uj/kqSkEyfiatyBQCUmPFi2Jes9X1AFDw15zazC3mDoDBvcqHNiiXx/cZSYpTPrCAM5xVqVWpLqONeWooJZRQkLDkuFnaNgUEdYcSvuonYCdX2KPm8HDqWRN3hAwTM5Ch+/ZfKwvo4yEP44fwEwDRHK7T7bbvN5Vm/dw761wgAAAA==[0m[Pipeline] withCredentials
+[2026-08-17T08:37:33.014Z] Masking supported pattern matches of $ART_USER or $ART_PASS
+[8mha:////4G0RsvzTHM+NEENu1ao9eh86//GZbp1PwAOd0jTuwKz4AAAAqB+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohUAokFMXWNsnCC0ISQNvq//KS0EyfiatyBlkpMeLBsS9Z7vaGIDCdiJxqLrcdYe9GF3k1JDMTtNdAgGrqImjBSsELZQZGx1VIVJQuLshxWEtYW60DRo0uwkY1+6DJodOU58bQdJeTe3OEJmZzISXP6lpFhe+tNJPxx/gJg7BLkh91s+/lZfADKbit4wgAAAA==[0m[Pipeline] {
+[8mha:////4Nf2fb80dLz/MwtKWFYIUrNNByPHQfmSD7/bDvdzkj5gAAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOJSgGgQVVrLDS8wsTFOrDtjOyQVL+Jr/IFAJCq2WO1sM88XLFOEI0eLraHOUWocBt/baeHAsbt4HrDlMzZMib1BaQbJ2tQzSs4G5hQlLASsDDWekyObYS1adVeVV2SrU47TdxBQOn2DBxRiMmcV8xfGCJtrrxPTz/NXAGPIUO63n9qFN5arJPu+AAAA[0m[Pipeline] sh
+[2026-08-17T08:37:33.326Z] + set -eu
+[2026-08-17T08:37:33.326Z] + chmod +x cac/cac/gen/lin/core-os/ict-qa-templatized/default-parameters/artifactory-upload.sh
+[2026-08-17T08:37:33.326Z] + ART_USER=****
+[2026-08-17T08:37:33.326Z] + ART_PASS=****
+[2026-08-17T08:37:33.326Z] + ARTIFACTORY_SERVER=artifacts.example.com
+[2026-08-17T08:37:33.326Z] + DEPLOY_PATH=images-local/worker-04/20260817-1612
+[2026-08-17T08:37:33.326Z] + WORKSPACE=/build/workspace/worker-04
+[2026-08-17T08:37:33.326Z] + bash cac/cac/gen/lin/core-os/ict-qa-templatized/default-parameters/artifactory-upload.sh
+[2026-08-17T08:37:33.326Z] ==> Publishing 44 file(s) from /build/workspace/worker-04/upload
+[2026-08-17T08:37:33.326Z] ==> Target:      https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/
+[2026-08-17T08:37:33.326Z]   + UPLOAD-MANIFEST.txt (3879 bytes, sha256=6d0da92e2bffe416b46e8c442a9145daccda2ccd80eb736f19c3c19c87b28c51)
+[2026-08-17T08:37:33.584Z] {
+[2026-08-17T08:37:33.584Z]   "repo" : "images-local",
+[2026-08-17T08:37:33.584Z]   "path" : "/worker-04/20260817-1612/UPLOAD-MANIFEST.txt",
+[2026-08-17T08:37:33.584Z]   "created" : "2026-08-17T16:37:33.330+08:00",
+[2026-08-17T08:37:33.584Z]   "createdBy" : "****",
+[2026-08-17T08:37:33.584Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/UPLOAD-MANIFEST.txt",
+[2026-08-17T08:37:33.584Z]   "mimeType" : "text/plain",
+[2026-08-17T08:37:33.584Z]   "size" : "3879",
+[2026-08-17T08:37:33.584Z]   "checksums" : {
+[2026-08-17T08:37:33.584Z]     "sha1" : "e6f692718d4a9104ac1d616f658bb3d8d22f65c3",
+[2026-08-17T08:37:33.584Z]     "md5" : "e5f0c5bf17964972343b19b3442a5a18",
+[2026-08-17T08:37:33.584Z]     "sha256" : "6d0da92e2bffe416b46e8c442a9145daccda2ccd80eb736f19c3c19c87b28c51"
+[2026-08-17T08:37:33.584Z]   },
+[2026-08-17T08:37:33.584Z]   "originalChecksums" : {
+[2026-08-17T08:37:33.584Z]     "sha256" : "6d0da92e2bffe416b46e8c442a9145daccda2ccd80eb736f19c3c19c87b28c51"
+[2026-08-17T08:37:33.584Z]   },
+[2026-08-17T08:37:33.584Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/UPLOAD-MANIFEST.txt"
+[2026-08-17T08:37:33.584Z] }
+[2026-08-17T08:37:33.584Z]   + bash.bashrc (2319 bytes, sha256=29128d49b590338131373ec431a59c0b5318330050aac9ac61d5098517ac9a25)
+[2026-08-17T08:37:33.584Z] {
+[2026-08-17T08:37:33.584Z]   "repo" : "images-local",
+[2026-08-17T08:37:33.584Z]   "path" : "/worker-04/20260817-1612/bash.bashrc",
+[2026-08-17T08:37:33.584Z]   "created" : "2026-08-17T16:37:33.442+08:00",
+[2026-08-17T08:37:33.584Z]   "createdBy" : "****",
+[2026-08-17T08:37:33.584Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/bash.bashrc",
+[2026-08-17T08:37:33.584Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:33.584Z]   "size" : "2319",
+[2026-08-17T08:37:33.584Z]   "checksums" : {
+[2026-08-17T08:37:33.584Z]     "sha1" : "cbd89fb1fa310fc4bc46866081454d5747922cd2",
+[2026-08-17T08:37:33.584Z]     "md5" : "3aa8b92d1dd6ddf4daaedc019662f1dc",
+[2026-08-17T08:37:33.584Z]     "sha256" : "29128d49b590338131373ec431a59c0b5318330050aac9ac61d5098517ac9a25"
+[2026-08-17T08:37:33.584Z]   },
+[2026-08-17T08:37:33.584Z]   "originalChecksums" : {
+[2026-08-17T08:37:33.584Z]     "sha256" : "29128d49b590338131373ec431a59c0b5318330050aac9ac61d5098517ac9a25"
+[2026-08-17T08:37:33.584Z]   },
+[2026-08-17T08:37:33.584Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/bash.bashrc"
+[2026-08-17T08:37:33.584Z] }
+[2026-08-17T08:37:33.584Z]   + bindresvport.blacklist (367 bytes, sha256=63229551ffc257f56e3df60ca97e1f2963f3ab2128ce27a0f398b4418fa454d0)
+[2026-08-17T08:37:33.585Z] {
+[2026-08-17T08:37:33.585Z]   "repo" : "images-local",
+[2026-08-17T08:37:33.585Z]   "path" : "/worker-04/20260817-1612/bindresvport.blacklist",
+[2026-08-17T08:37:33.585Z]   "created" : "2026-08-17T16:37:33.517+08:00",
+[2026-08-17T08:37:33.585Z]   "createdBy" : "****",
+[2026-08-17T08:37:33.585Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/bindresvport.blacklist",
+[2026-08-17T08:37:33.585Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:33.585Z]   "size" : "367",
+[2026-08-17T08:37:33.585Z]   "checksums" : {
+[2026-08-17T08:37:33.585Z]     "sha1" : "fc9fced97aa5db3c66342ebd24d92b075e1e5d9d",
+[2026-08-17T08:37:33.585Z]     "md5" : "4c09213317e4e3dd3c71d74404e503c5",
+[2026-08-17T08:37:33.585Z]     "sha256" : "63229551ffc257f56e3df60ca97e1f2963f3ab2128ce27a0f398b4418fa454d0"
+[2026-08-17T08:37:33.585Z]   },
+[2026-08-17T08:37:33.585Z]   "originalChecksums" : {
+[2026-08-17T08:37:33.585Z]     "sha256" : "63229551ffc257f56e3df60ca97e1f2963f3ab2128ce27a0f398b4418fa454d0"
+[2026-08-17T08:37:33.585Z]   },
+[2026-08-17T08:37:33.585Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/bindresvport.blacklist"
+[2026-08-17T08:37:33.585Z] }
+[2026-08-17T08:37:33.585Z]   + chrootpkgs-pkgCache.dot (11274 bytes, sha256=886774839f61925551dfd1bad02f493d7f0b358835d9aa65141bdda5040c8e63)
+[2026-08-17T08:37:33.842Z] {
+[2026-08-17T08:37:33.842Z]   "repo" : "images-local",
+[2026-08-17T08:37:33.842Z]   "path" : "/worker-04/20260817-1612/chrootpkgs-pkgCache.dot",
+[2026-08-17T08:37:33.842Z]   "created" : "2026-08-17T16:37:33.571+08:00",
+[2026-08-17T08:37:33.842Z]   "createdBy" : "****",
+[2026-08-17T08:37:33.842Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/chrootpkgs-pkgCache.dot",
+[2026-08-17T08:37:33.842Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:33.842Z]   "size" : "11274",
+[2026-08-17T08:37:33.842Z]   "checksums" : {
+[2026-08-17T08:37:33.842Z]     "sha1" : "d46936540c7d49075ee697deb8ef39008ea6ba06",
+[2026-08-17T08:37:33.842Z]     "md5" : "5eef0364422781c1eea235d93e80e842",
+[2026-08-17T08:37:33.842Z]     "sha256" : "886774839f61925551dfd1bad02f493d7f0b358835d9aa65141bdda5040c8e63"
+[2026-08-17T08:37:33.842Z]   },
+[2026-08-17T08:37:33.842Z]   "originalChecksums" : {
+[2026-08-17T08:37:33.842Z]     "sha256" : "886774839f61925551dfd1bad02f493d7f0b358835d9aa65141bdda5040c8e63"
+[2026-08-17T08:37:33.842Z]   },
+[2026-08-17T08:37:33.842Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/chrootpkgs-pkgCache.dot"
+[2026-08-17T08:37:33.842Z] }
+[2026-08-17T08:37:33.842Z]   + clone-attempt.err (49 bytes, sha256=c55afe0de9ad512e5c9bee7258034b119da6213143efc2aafb5cf96675c66892)
+[2026-08-17T08:37:33.842Z] {
+[2026-08-17T08:37:33.842Z]   "repo" : "images-local",
+[2026-08-17T08:37:33.842Z]   "path" : "/worker-04/20260817-1612/clone-attempt.err",
+[2026-08-17T08:37:33.842Z]   "created" : "2026-08-17T16:37:33.644+08:00",
+[2026-08-17T08:37:33.842Z]   "createdBy" : "****",
+[2026-08-17T08:37:33.842Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/clone-attempt.err",
+[2026-08-17T08:37:33.842Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:33.842Z]   "size" : "49",
+[2026-08-17T08:37:33.842Z]   "checksums" : {
+[2026-08-17T08:37:33.842Z]     "sha1" : "d78bf8c69e21603de137e4c5ac67799b3b8e7c0d",
+[2026-08-17T08:37:33.842Z]     "md5" : "b728ee3ac4c4551d38ac609b9141dc6f",
+[2026-08-17T08:37:33.842Z]     "sha256" : "c55afe0de9ad512e5c9bee7258034b119da6213143efc2aafb5cf96675c66892"
+[2026-08-17T08:37:33.842Z]   },
+[2026-08-17T08:37:33.842Z]   "originalChecksums" : {
+[2026-08-17T08:37:33.842Z]     "sha256" : "c55afe0de9ad512e5c9bee7258034b119da6213143efc2aafb5cf96675c66892"
+[2026-08-17T08:37:33.842Z]   },
+[2026-08-17T08:37:33.842Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/clone-attempt.err"
+[2026-08-17T08:37:33.842Z] }
+[2026-08-17T08:37:33.842Z]   + debconf.conf (2967 bytes, sha256=0d0e7109df366b0e963add08e218d62afb516218deeb3b5aa9259b821efb569c)
+[2026-08-17T08:37:33.842Z] {
+[2026-08-17T08:37:33.842Z]   "repo" : "images-local",
+[2026-08-17T08:37:33.842Z]   "path" : "/worker-04/20260817-1612/debconf.conf",
+[2026-08-17T08:37:33.842Z]   "created" : "2026-08-17T16:37:33.729+08:00",
+[2026-08-17T08:37:33.842Z]   "createdBy" : "****",
+[2026-08-17T08:37:33.842Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/debconf.conf",
+[2026-08-17T08:37:33.842Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:33.842Z]   "size" : "2967",
+[2026-08-17T08:37:33.842Z]   "checksums" : {
+[2026-08-17T08:37:33.842Z]     "sha1" : "f105daf8ca4519599da4c670a92757cdc0631595",
+[2026-08-17T08:37:33.842Z]     "md5" : "1cd82ead5651f0753b1ff6d9b31bd235",
+[2026-08-17T08:37:33.842Z]     "sha256" : "0d0e7109df366b0e963add08e218d62afb516218deeb3b5aa9259b821efb569c"
+[2026-08-17T08:37:33.842Z]   },
+[2026-08-17T08:37:33.842Z]   "originalChecksums" : {
+[2026-08-17T08:37:33.842Z]     "sha256" : "0d0e7109df366b0e963add08e218d62afb516218deeb3b5aa9259b821efb569c"
+[2026-08-17T08:37:33.842Z]   },
+[2026-08-17T08:37:33.842Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/debconf.conf"
+[2026-08-17T08:37:33.843Z] }
+[2026-08-17T08:37:33.843Z]   + debian_version (11 bytes, sha256=2697ab64a99349ddc186811c17cc891780c0497e03f2eeeedc1cd16e156b386d)
+[2026-08-17T08:37:34.099Z] {
+[2026-08-17T08:37:34.099Z]   "repo" : "images-local",
+[2026-08-17T08:37:34.099Z]   "path" : "/worker-04/20260817-1612/debian_version",
+[2026-08-17T08:37:34.099Z]   "created" : "2026-08-17T16:37:33.799+08:00",
+[2026-08-17T08:37:34.099Z]   "createdBy" : "****",
+[2026-08-17T08:37:34.100Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/debian_version",
+[2026-08-17T08:37:34.100Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:34.100Z]   "size" : "11",
+[2026-08-17T08:37:34.100Z]   "checksums" : {
+[2026-08-17T08:37:34.100Z]     "sha1" : "7f344ed66fc2e177cadd173555fe06da74223b4f",
+[2026-08-17T08:37:34.100Z]     "md5" : "418bf63c34339f803ffaab19df71f611",
+[2026-08-17T08:37:34.100Z]     "sha256" : "2697ab64a99349ddc186811c17cc891780c0497e03f2eeeedc1cd16e156b386d"
+[2026-08-17T08:37:34.100Z]   },
+[2026-08-17T08:37:34.100Z]   "originalChecksums" : {
+[2026-08-17T08:37:34.100Z]     "sha256" : "2697ab64a99349ddc186811c17cc891780c0497e03f2eeeedc1cd16e156b386d"
+[2026-08-17T08:37:34.100Z]   },
+[2026-08-17T08:37:34.100Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/debian_version"
+[2026-08-17T08:37:34.100Z] }
+[2026-08-17T08:37:34.100Z]   + environment (106 bytes, sha256=3d88795b8d42b87bbbf91f8d30dae43b6db9ecd4b1eb93a883062352c902ff5d)
+[2026-08-17T08:37:34.100Z] {
+[2026-08-17T08:37:34.100Z]   "repo" : "images-local",
+[2026-08-17T08:37:34.100Z]   "path" : "/worker-04/20260817-1612/environment",
+[2026-08-17T08:37:34.100Z]   "created" : "2026-08-17T16:37:33.940+08:00",
+[2026-08-17T08:37:34.100Z]   "createdBy" : "****",
+[2026-08-17T08:37:34.100Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/environment",
+[2026-08-17T08:37:34.100Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:34.100Z]   "size" : "106",
+[2026-08-17T08:37:34.100Z]   "checksums" : {
+[2026-08-17T08:37:34.100Z]     "sha1" : "19b12bf7e647f08e5ef55cf266d29b1815294cda",
+[2026-08-17T08:37:34.100Z]     "md5" : "f3377ed52072acbbf4cbb59af03c7fdb",
+[2026-08-17T08:37:34.100Z]     "sha256" : "3d88795b8d42b87bbbf91f8d30dae43b6db9ecd4b1eb93a883062352c902ff5d"
+[2026-08-17T08:37:34.100Z]   },
+[2026-08-17T08:37:34.100Z]   "originalChecksums" : {
+[2026-08-17T08:37:34.100Z]     "sha256" : "3d88795b8d42b87bbbf91f8d30dae43b6db9ecd4b1eb93a883062352c902ff5d"
+[2026-08-17T08:37:34.100Z]   },
+[2026-08-17T08:37:34.100Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/environment"
+[2026-08-17T08:37:34.100Z] }
+[2026-08-17T08:37:34.100Z]   + ethertypes (1853 bytes, sha256=1e2811b43ba1fbaf0a04cf4ee794b8078c2ecc65caa1e99308feae127c761c1a)
+[2026-08-17T08:37:34.356Z] {
+[2026-08-17T08:37:34.356Z]   "repo" : "images-local",
+[2026-08-17T08:37:34.356Z]   "path" : "/worker-04/20260817-1612/ethertypes",
+[2026-08-17T08:37:34.356Z]   "created" : "2026-08-17T16:37:34.121+08:00",
+[2026-08-17T08:37:34.356Z]   "createdBy" : "****",
+[2026-08-17T08:37:34.356Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/ethertypes",
+[2026-08-17T08:37:34.356Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:34.356Z]   "size" : "1853",
+[2026-08-17T08:37:34.356Z]   "checksums" : {
+[2026-08-17T08:37:34.356Z]     "sha1" : "9595ba07aca1512054d29e5ba0b4c2edc4365111",
+[2026-08-17T08:37:34.356Z]     "md5" : "cd7fa874d85f7587e2ed11174d58cf83",
+[2026-08-17T08:37:34.356Z]     "sha256" : "1e2811b43ba1fbaf0a04cf4ee794b8078c2ecc65caa1e99308feae127c761c1a"
+[2026-08-17T08:37:34.356Z]   },
+[2026-08-17T08:37:34.356Z]   "originalChecksums" : {
+[2026-08-17T08:37:34.356Z]     "sha256" : "1e2811b43ba1fbaf0a04cf4ee794b8078c2ecc65caa1e99308feae127c761c1a"
+[2026-08-17T08:37:34.356Z]   },
+[2026-08-17T08:37:34.356Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/ethertypes"
+[2026-08-17T08:37:34.356Z] }
+[2026-08-17T08:37:34.356Z]   + fstab (37 bytes, sha256=a6b093c9916c6c54e5d634d3689f1a0132e14cce0b8e50ff445da8e85acfbd17)
+[2026-08-17T08:37:34.356Z] {
+[2026-08-17T08:37:34.356Z]   "repo" : "images-local",
+[2026-08-17T08:37:34.356Z]   "path" : "/worker-04/20260817-1612/fstab",
+[2026-08-17T08:37:34.356Z]   "created" : "2026-08-17T16:37:34.190+08:00",
+[2026-08-17T08:37:34.356Z]   "createdBy" : "****",
+[2026-08-17T08:37:34.356Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/fstab",
+[2026-08-17T08:37:34.356Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:34.356Z]   "size" : "37",
+[2026-08-17T08:37:34.356Z]   "checksums" : {
+[2026-08-17T08:37:34.356Z]     "sha1" : "f193bbf6259f8cfb149994e928b6aa6f30b58d39",
+[2026-08-17T08:37:34.356Z]     "md5" : "4215f4b77571603bee82ef427ea0ef84",
+[2026-08-17T08:37:34.356Z]     "sha256" : "a6b093c9916c6c54e5d634d3689f1a0132e14cce0b8e50ff445da8e85acfbd17"
+[2026-08-17T08:37:34.356Z]   },
+[2026-08-17T08:37:34.356Z]   "originalChecksums" : {
+[2026-08-17T08:37:34.356Z]     "sha256" : "a6b093c9916c6c54e5d634d3689f1a0132e14cce0b8e50ff445da8e85acfbd17"
+[2026-08-17T08:37:34.356Z]   },
+[2026-08-17T08:37:34.357Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/fstab"
+[2026-08-17T08:37:34.357Z] }
+[2026-08-17T08:37:34.357Z]   + gai.conf (2584 bytes, sha256=76a5771adee7b9f36c7ae66eae78d72f325557500269107f2d98a7e3560a1808)
+[2026-08-17T08:37:34.357Z] {
+[2026-08-17T08:37:34.357Z]   "repo" : "images-local",
+[2026-08-17T08:37:34.357Z]   "path" : "/worker-04/20260817-1612/gai.conf",
+[2026-08-17T08:37:34.357Z]   "created" : "2026-08-17T16:37:34.285+08:00",
+[2026-08-17T08:37:34.357Z]   "createdBy" : "****",
+[2026-08-17T08:37:34.357Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/gai.conf",
+[2026-08-17T08:37:34.357Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:34.357Z]   "size" : "2584",
+[2026-08-17T08:37:34.357Z]   "checksums" : {
+[2026-08-17T08:37:34.357Z]     "sha1" : "37be61f791e145d69bba57a2c402268f4de6db69",
+[2026-08-17T08:37:34.357Z]     "md5" : "28fa76ff5a9e0566eaa1e11f1ce51f09",
+[2026-08-17T08:37:34.357Z]     "sha256" : "76a5771adee7b9f36c7ae66eae78d72f325557500269107f2d98a7e3560a1808"
+[2026-08-17T08:37:34.357Z]   },
+[2026-08-17T08:37:34.357Z]   "originalChecksums" : {
+[2026-08-17T08:37:34.357Z]     "sha256" : "76a5771adee7b9f36c7ae66eae78d72f325557500269107f2d98a7e3560a1808"
+[2026-08-17T08:37:34.357Z]   },
+[2026-08-17T08:37:34.357Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/gai.conf"
+[2026-08-17T08:37:34.357Z] }
+[2026-08-17T08:37:34.357Z]   + group (434 bytes, sha256=0cc1a09e6a22f2c31ef0279e880f5e53bfb9fc86eb4a57fa8bfcbcd6ad72fc41)
+[2026-08-17T08:37:34.614Z] {
+[2026-08-17T08:37:34.614Z]   "repo" : "images-local",
+[2026-08-17T08:37:34.614Z]   "path" : "/worker-04/20260817-1612/group",
+[2026-08-17T08:37:34.614Z]   "created" : "2026-08-17T16:37:34.352+08:00",
+[2026-08-17T08:37:34.614Z]   "createdBy" : "****",
+[2026-08-17T08:37:34.614Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/group",
+[2026-08-17T08:37:34.614Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:34.614Z]   "size" : "434",
+[2026-08-17T08:37:34.614Z]   "checksums" : {
+[2026-08-17T08:37:34.614Z]     "sha1" : "8797be21d2b4c2d0292757638b474659966879ca",
+[2026-08-17T08:37:34.614Z]     "md5" : "f9b817368a2bbca3256e1302c1dda6ce",
+[2026-08-17T08:37:34.614Z]     "sha256" : "0cc1a09e6a22f2c31ef0279e880f5e53bfb9fc86eb4a57fa8bfcbcd6ad72fc41"
+[2026-08-17T08:37:34.614Z]   },
+[2026-08-17T08:37:34.614Z]   "originalChecksums" : {
+[2026-08-17T08:37:34.614Z]     "sha256" : "0cc1a09e6a22f2c31ef0279e880f5e53bfb9fc86eb4a57fa8bfcbcd6ad72fc41"
+[2026-08-17T08:37:34.614Z]   },
+[2026-08-17T08:37:34.614Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/group"
+[2026-08-17T08:37:34.614Z] }
+[2026-08-17T08:37:34.614Z]   + host.conf (92 bytes, sha256=02a6e65b457fb589ef212bb09b2a985b7181987b3e8782fd9be81abead1c776d)
+[2026-08-17T08:37:34.614Z] {
+[2026-08-17T08:37:34.614Z]   "repo" : "images-local",
+[2026-08-17T08:37:34.614Z]   "path" : "/worker-04/20260817-1612/host.conf",
+[2026-08-17T08:37:34.614Z]   "created" : "2026-08-17T16:37:34.417+08:00",
+[2026-08-17T08:37:34.614Z]   "createdBy" : "****",
+[2026-08-17T08:37:34.615Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/host.conf",
+[2026-08-17T08:37:34.615Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:34.615Z]   "size" : "92",
+[2026-08-17T08:37:34.615Z]   "checksums" : {
+[2026-08-17T08:37:34.615Z]     "sha1" : "7be0c4f402d2c0e120e1be86ffb86c8490b091a4",
+[2026-08-17T08:37:34.615Z]     "md5" : "89408008f2585c957c031716600d5a80",
+[2026-08-17T08:37:34.615Z]     "sha256" : "02a6e65b457fb589ef212bb09b2a985b7181987b3e8782fd9be81abead1c776d"
+[2026-08-17T08:37:34.615Z]   },
+[2026-08-17T08:37:34.615Z]   "originalChecksums" : {
+[2026-08-17T08:37:34.615Z]     "sha256" : "02a6e65b457fb589ef212bb09b2a985b7181987b3e8782fd9be81abead1c776d"
+[2026-08-17T08:37:34.615Z]   },
+[2026-08-17T08:37:34.615Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/host.conf"
+[2026-08-17T08:37:34.615Z] }
+[2026-08-17T08:37:34.615Z]   + hostname (14 bytes, sha256=22cfc79116c51745402f5290fa7e8195622e58889bf6c2e5a7ef9b208e7c956c)
+[2026-08-17T08:37:34.615Z] {
+[2026-08-17T08:37:34.615Z]   "repo" : "images-local",
+[2026-08-17T08:37:34.615Z]   "path" : "/worker-04/20260817-1612/hostname",
+[2026-08-17T08:37:34.615Z]   "created" : "2026-08-17T16:37:34.489+08:00",
+[2026-08-17T08:37:34.615Z]   "createdBy" : "****",
+[2026-08-17T08:37:34.615Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/hostname",
+[2026-08-17T08:37:34.615Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:34.615Z]   "size" : "14",
+[2026-08-17T08:37:34.615Z]   "checksums" : {
+[2026-08-17T08:37:34.615Z]     "sha1" : "d03e4a324d2e451e81fe5bda14671c3c95eb4bdd",
+[2026-08-17T08:37:34.615Z]     "md5" : "43a0b21b28dcff40173c4dbf677fb76d",
+[2026-08-17T08:37:34.615Z]     "sha256" : "22cfc79116c51745402f5290fa7e8195622e58889bf6c2e5a7ef9b208e7c956c"
+[2026-08-17T08:37:34.615Z]   },
+[2026-08-17T08:37:34.615Z]   "originalChecksums" : {
+[2026-08-17T08:37:34.615Z]     "sha256" : "22cfc79116c51745402f5290fa7e8195622e58889bf6c2e5a7ef9b208e7c956c"
+[2026-08-17T08:37:34.615Z]   },
+[2026-08-17T08:37:34.615Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/hostname"
+[2026-08-17T08:37:34.615Z] }
+[2026-08-17T08:37:34.615Z]   + hosts (109 bytes, sha256=9adb29b748caaeec3f9086e01443e5520e7d9c00ea6a5bacd73249c4c504628a)
+[2026-08-17T08:37:34.873Z] {
+[2026-08-17T08:37:34.873Z]   "repo" : "images-local",
+[2026-08-17T08:37:34.873Z]   "path" : "/worker-04/20260817-1612/hosts",
+[2026-08-17T08:37:34.873Z]   "created" : "2026-08-17T16:37:34.603+08:00",
+[2026-08-17T08:37:34.873Z]   "createdBy" : "****",
+[2026-08-17T08:37:34.873Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/hosts",
+[2026-08-17T08:37:34.873Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:34.873Z]   "size" : "109",
+[2026-08-17T08:37:34.873Z]   "checksums" : {
+[2026-08-17T08:37:34.874Z]     "sha1" : "b0890bf27c8af839e9fd4fde721538b5548a41aa",
+[2026-08-17T08:37:34.874Z]     "md5" : "7c5c6678160fc706533dc46b95f06675",
+[2026-08-17T08:37:34.874Z]     "sha256" : "9adb29b748caaeec3f9086e01443e5520e7d9c00ea6a5bacd73249c4c504628a"
+[2026-08-17T08:37:34.874Z]   },
+[2026-08-17T08:37:34.874Z]   "originalChecksums" : {
+[2026-08-17T08:37:34.874Z]     "sha256" : "9adb29b748caaeec3f9086e01443e5520e7d9c00ea6a5bacd73249c4c504628a"
+[2026-08-17T08:37:34.874Z]   },
+[2026-08-17T08:37:34.874Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/hosts"
+[2026-08-17T08:37:34.874Z] }
+[2026-08-17T08:37:34.874Z]   + image-composer-tool.log (553866 bytes, sha256=2b16514fea4573042c7e9db25845845dd3e627a20f078a0d95e011b37c85135e)
+[2026-08-17T08:37:34.874Z] {
+[2026-08-17T08:37:34.874Z]   "repo" : "images-local",
+[2026-08-17T08:37:34.874Z]   "path" : "/worker-04/20260817-1612/image-composer-tool.log",
+[2026-08-17T08:37:34.874Z]   "created" : "2026-08-17T16:37:34.671+08:00",
+[2026-08-17T08:37:34.874Z]   "createdBy" : "****",
+[2026-08-17T08:37:34.874Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/image-composer-tool.log",
+[2026-08-17T08:37:34.874Z]   "mimeType" : "text/plain",
+[2026-08-17T08:37:34.874Z]   "size" : "553866",
+[2026-08-17T08:37:34.874Z]   "checksums" : {
+[2026-08-17T08:37:34.874Z]     "sha1" : "de1da16bbc5768bd0fac2dec6808256c993c7bd3",
+[2026-08-17T08:37:34.874Z]     "md5" : "c429c121250b25e713511371ef499856",
+[2026-08-17T08:37:34.874Z]     "sha256" : "2b16514fea4573042c7e9db25845845dd3e627a20f078a0d95e011b37c85135e"
+[2026-08-17T08:37:34.874Z]   },
+[2026-08-17T08:37:34.874Z]   "originalChecksums" : {
+[2026-08-17T08:37:34.874Z]     "sha256" : "2b16514fea4573042c7e9db25845845dd3e627a20f078a0d95e011b37c85135e"
+[2026-08-17T08:37:34.874Z]   },
+[2026-08-17T08:37:34.874Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/image-composer-tool.log"
+[2026-08-17T08:37:34.874Z] }
+[2026-08-17T08:37:34.874Z]   + inputrc (1875 bytes, sha256=efd629d8b3569cf2bdeac6586ffde95e6e277df85142753dc3a1629c657b87b1)
+[2026-08-17T08:37:34.874Z] {
+[2026-08-17T08:37:34.874Z]   "repo" : "images-local",
+[2026-08-17T08:37:34.874Z]   "path" : "/worker-04/20260817-1612/inputrc",
+[2026-08-17T08:37:34.874Z]   "created" : "2026-08-17T16:37:34.810+08:00",
+[2026-08-17T08:37:34.874Z]   "createdBy" : "****",
+[2026-08-17T08:37:34.874Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/inputrc",
+[2026-08-17T08:37:34.874Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:34.874Z]   "size" : "1875",
+[2026-08-17T08:37:34.874Z]   "checksums" : {
+[2026-08-17T08:37:34.874Z]     "sha1" : "d0d5900fa45b4c842ce9791fc26c67b4f3984729",
+[2026-08-17T08:37:34.874Z]     "md5" : "e7d81f20943fc812b66b3ee56f5f68ce",
+[2026-08-17T08:37:34.874Z]     "sha256" : "efd629d8b3569cf2bdeac6586ffde95e6e277df85142753dc3a1629c657b87b1"
+[2026-08-17T08:37:34.874Z]   },
+[2026-08-17T08:37:34.874Z]   "originalChecksums" : {
+[2026-08-17T08:37:34.874Z]     "sha256" : "efd629d8b3569cf2bdeac6586ffde95e6e277df85142753dc3a1629c657b87b1"
+[2026-08-17T08:37:34.874Z]   },
+[2026-08-17T08:37:34.874Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/inputrc"
+[2026-08-17T08:37:34.874Z] }
+[2026-08-17T08:37:34.874Z]   + issue (26 bytes, sha256=a4e70e73acb7c0ccfe624b9428d516118a21b71e74337c9fdea2246fbf0a4de3)
+[2026-08-17T08:37:35.132Z] {
+[2026-08-17T08:37:35.132Z]   "repo" : "images-local",
+[2026-08-17T08:37:35.132Z]   "path" : "/worker-04/20260817-1612/issue",
+[2026-08-17T08:37:35.132Z]   "created" : "2026-08-17T16:37:34.868+08:00",
+[2026-08-17T08:37:35.132Z]   "createdBy" : "****",
+[2026-08-17T08:37:35.132Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/issue",
+[2026-08-17T08:37:35.132Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:35.132Z]   "size" : "26",
+[2026-08-17T08:37:35.132Z]   "checksums" : {
+[2026-08-17T08:37:35.132Z]     "sha1" : "dc9507a62cc21a5e3c29a59bdcce4fb0cb1d4491",
+[2026-08-17T08:37:35.132Z]     "md5" : "5d0d240fb6f305303afbe168d941cd19",
+[2026-08-17T08:37:35.132Z]     "sha256" : "a4e70e73acb7c0ccfe624b9428d516118a21b71e74337c9fdea2246fbf0a4de3"
+[2026-08-17T08:37:35.132Z]   },
+[2026-08-17T08:37:35.132Z]   "originalChecksums" : {
+[2026-08-17T08:37:35.132Z]     "sha256" : "a4e70e73acb7c0ccfe624b9428d516118a21b71e74337c9fdea2246fbf0a4de3"
+[2026-08-17T08:37:35.132Z]   },
+[2026-08-17T08:37:35.132Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/issue"
+[2026-08-17T08:37:35.132Z] }
+[2026-08-17T08:37:35.132Z]   + issue.net (19 bytes, sha256=6a893800674b0697230c0845e91be901c57bcc03d6878b9f1062c11e8000863b)
+[2026-08-17T08:37:35.133Z] {
+[2026-08-17T08:37:35.133Z]   "repo" : "images-local",
+[2026-08-17T08:37:35.133Z]   "path" : "/worker-04/20260817-1612/issue.net",
+[2026-08-17T08:37:35.133Z]   "created" : "2026-08-17T16:37:34.953+08:00",
+[2026-08-17T08:37:35.133Z]   "createdBy" : "****",
+[2026-08-17T08:37:35.133Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/issue.net",
+[2026-08-17T08:37:35.133Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:35.133Z]   "size" : "19",
+[2026-08-17T08:37:35.133Z]   "checksums" : {
+[2026-08-17T08:37:35.133Z]     "sha1" : "2f432efcf9cb6daf41cad5bce920dd10f4bcb33d",
+[2026-08-17T08:37:35.133Z]     "md5" : "d5ba68e8a13793e68d025c4404f38ecb",
+[2026-08-17T08:37:35.133Z]     "sha256" : "6a893800674b0697230c0845e91be901c57bcc03d6878b9f1062c11e8000863b"
+[2026-08-17T08:37:35.133Z]   },
+[2026-08-17T08:37:35.133Z]   "originalChecksums" : {
+[2026-08-17T08:37:35.133Z]     "sha256" : "6a893800674b0697230c0845e91be901c57bcc03d6878b9f1062c11e8000863b"
+[2026-08-17T08:37:35.133Z]   },
+[2026-08-17T08:37:35.133Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/issue.net"
+[2026-08-17T08:37:35.133Z] }
+[2026-08-17T08:37:35.133Z]   + ld.so.cache (5831 bytes, sha256=6b41636b1236a253dc952fc102c3d9a693ec354fd39a307ebf08a29ec5bcbadc)
+[2026-08-17T08:37:35.133Z] {
+[2026-08-17T08:37:35.133Z]   "repo" : "images-local",
+[2026-08-17T08:37:35.133Z]   "path" : "/worker-04/20260817-1612/ld.so.cache",
+[2026-08-17T08:37:35.133Z]   "created" : "2026-08-17T16:37:35.066+08:00",
+[2026-08-17T08:37:35.133Z]   "createdBy" : "****",
+[2026-08-17T08:37:35.133Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/ld.so.cache",
+[2026-08-17T08:37:35.133Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:35.133Z]   "size" : "5831",
+[2026-08-17T08:37:35.133Z]   "checksums" : {
+[2026-08-17T08:37:35.133Z]     "sha1" : "fcc2c0dab8ba9e2726a737362b054211133ae2b0",
+[2026-08-17T08:37:35.133Z]     "md5" : "c29c7b7ddd1a4a13cccea2e65add9b5e",
+[2026-08-17T08:37:35.133Z]     "sha256" : "6b41636b1236a253dc952fc102c3d9a693ec354fd39a307ebf08a29ec5bcbadc"
+[2026-08-17T08:37:35.133Z]   },
+[2026-08-17T08:37:35.133Z]   "originalChecksums" : {
+[2026-08-17T08:37:35.133Z]     "sha256" : "6b41636b1236a253dc952fc102c3d9a693ec354fd39a307ebf08a29ec5bcbadc"
+[2026-08-17T08:37:35.133Z]   },
+[2026-08-17T08:37:35.133Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/ld.so.cache"
+[2026-08-17T08:37:35.133Z] }
+[2026-08-17T08:37:35.133Z]   + ld.so.conf (34 bytes, sha256=d4b198c463418b493208485def26a6f4c57279467b9dfa491b70433cedb602e8)
+[2026-08-17T08:37:35.390Z] {
+[2026-08-17T08:37:35.390Z]   "repo" : "images-local",
+[2026-08-17T08:37:35.390Z]   "path" : "/worker-04/20260817-1612/ld.so.conf",
+[2026-08-17T08:37:35.390Z]   "created" : "2026-08-17T16:37:35.129+08:00",
+[2026-08-17T08:37:35.390Z]   "createdBy" : "****",
+[2026-08-17T08:37:35.390Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/ld.so.conf",
+[2026-08-17T08:37:35.390Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:35.390Z]   "size" : "34",
+[2026-08-17T08:37:35.390Z]   "checksums" : {
+[2026-08-17T08:37:35.391Z]     "sha1" : "addee0472ac552e7c43db27234ee260282b9b988",
+[2026-08-17T08:37:35.391Z]     "md5" : "4317c6de8564b68d628c21efa96b37e4",
+[2026-08-17T08:37:35.391Z]     "sha256" : "d4b198c463418b493208485def26a6f4c57279467b9dfa491b70433cedb602e8"
+[2026-08-17T08:37:35.391Z]   },
+[2026-08-17T08:37:35.391Z]   "originalChecksums" : {
+[2026-08-17T08:37:35.391Z]     "sha256" : "d4b198c463418b493208485def26a6f4c57279467b9dfa491b70433cedb602e8"
+[2026-08-17T08:37:35.391Z]   },
+[2026-08-17T08:37:35.391Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/ld.so.conf"
+[2026-08-17T08:37:35.391Z] }
+[2026-08-17T08:37:35.391Z]   + legal (267 bytes, sha256=9fa4ad4d7c2a346540c64c4c3619e389db894116f99a0fbbcc75a58bf2851262)
+[2026-08-17T08:37:35.391Z] {
+[2026-08-17T08:37:35.391Z]   "repo" : "images-local",
+[2026-08-17T08:37:35.391Z]   "path" : "/worker-04/20260817-1612/legal",
+[2026-08-17T08:37:35.391Z]   "created" : "2026-08-17T16:37:35.200+08:00",
+[2026-08-17T08:37:35.391Z]   "createdBy" : "****",
+[2026-08-17T08:37:35.391Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/legal",
+[2026-08-17T08:37:35.391Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:35.391Z]   "size" : "267",
+[2026-08-17T08:37:35.391Z]   "checksums" : {
+[2026-08-17T08:37:35.391Z]     "sha1" : "d40eeab1a432b05f7c83f28ab0e954a25a7a895b",
+[2026-08-17T08:37:35.391Z]     "md5" : "0110925f6e068836ef2e09356e3651d9",
+[2026-08-17T08:37:35.391Z]     "sha256" : "9fa4ad4d7c2a346540c64c4c3619e389db894116f99a0fbbcc75a58bf2851262"
+[2026-08-17T08:37:35.391Z]   },
+[2026-08-17T08:37:35.391Z]   "originalChecksums" : {
+[2026-08-17T08:37:35.391Z]     "sha256" : "9fa4ad4d7c2a346540c64c4c3619e389db894116f99a0fbbcc75a58bf2851262"
+[2026-08-17T08:37:35.391Z]   },
+[2026-08-17T08:37:35.391Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/legal"
+[2026-08-17T08:37:35.391Z] }
+[2026-08-17T08:37:35.391Z]   + libaudit.conf (191 bytes, sha256=d48318c90620fde96cb6a8e6eb1eb64663b21200f9d1d053f9e3b4fce24a2543)
+[2026-08-17T08:37:35.391Z] {
+[2026-08-17T08:37:35.391Z]   "repo" : "images-local",
+[2026-08-17T08:37:35.391Z]   "path" : "/worker-04/20260817-1612/libaudit.conf",
+[2026-08-17T08:37:35.391Z]   "created" : "2026-08-17T16:37:35.253+08:00",
+[2026-08-17T08:37:35.391Z]   "createdBy" : "****",
+[2026-08-17T08:37:35.391Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/libaudit.conf",
+[2026-08-17T08:37:35.391Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:35.391Z]   "size" : "191",
+[2026-08-17T08:37:35.391Z]   "checksums" : {
+[2026-08-17T08:37:35.391Z]     "sha1" : "f86b14eb6371b0d99b968dabc1b853b99530cb8a",
+[2026-08-17T08:37:35.391Z]     "md5" : "cdc703f9d27f0d980271a9e95d0f18b2",
+[2026-08-17T08:37:35.391Z]     "sha256" : "d48318c90620fde96cb6a8e6eb1eb64663b21200f9d1d053f9e3b4fce24a2543"
+[2026-08-17T08:37:35.391Z]   },
+[2026-08-17T08:37:35.391Z]   "originalChecksums" : {
+[2026-08-17T08:37:35.391Z]     "sha256" : "d48318c90620fde96cb6a8e6eb1eb64663b21200f9d1d053f9e3b4fce24a2543"
+[2026-08-17T08:37:35.391Z]   },
+[2026-08-17T08:37:35.391Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/libaudit.conf"
+[2026-08-17T08:37:35.391Z] }
+[2026-08-17T08:37:35.391Z]   + login.defs (12345 bytes, sha256=26091fa084e8b4184c22cd877baae611427832fa5c03b668649c3bb168d8f1e2)
+[2026-08-17T08:37:35.647Z] {
+[2026-08-17T08:37:35.647Z]   "repo" : "images-local",
+[2026-08-17T08:37:35.647Z]   "path" : "/worker-04/20260817-1612/login.defs",
+[2026-08-17T08:37:35.647Z]   "created" : "2026-08-17T16:37:35.332+08:00",
+[2026-08-17T08:37:35.647Z]   "createdBy" : "****",
+[2026-08-17T08:37:35.647Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/login.defs",
+[2026-08-17T08:37:35.647Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:35.647Z]   "size" : "12345",
+[2026-08-17T08:37:35.647Z]   "checksums" : {
+[2026-08-17T08:37:35.647Z]     "sha1" : "508b1a73568307651c371d063ad9eca0b8e5eb23",
+[2026-08-17T08:37:35.648Z]     "md5" : "6577ffcffe56502b0e9a79ee8e5bb8c6",
+[2026-08-17T08:37:35.648Z]     "sha256" : "26091fa084e8b4184c22cd877baae611427832fa5c03b668649c3bb168d8f1e2"
+[2026-08-17T08:37:35.648Z]   },
+[2026-08-17T08:37:35.648Z]   "originalChecksums" : {
+[2026-08-17T08:37:35.648Z]     "sha256" : "26091fa084e8b4184c22cd877baae611427832fa5c03b668649c3bb168d8f1e2"
+[2026-08-17T08:37:35.648Z]   },
+[2026-08-17T08:37:35.648Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/login.defs"
+[2026-08-17T08:37:35.648Z] }
+[2026-08-17T08:37:35.648Z]   + lsb-release (104 bytes, sha256=dab4b0e898a57e161ebcf9cbe40246640187fdd40297bdb6b54a1ae115ddf4fa)
+[2026-08-17T08:37:35.648Z] {
+[2026-08-17T08:37:35.648Z]   "repo" : "images-local",
+[2026-08-17T08:37:35.648Z]   "path" : "/worker-04/20260817-1612/lsb-release",
+[2026-08-17T08:37:35.648Z]   "created" : "2026-08-17T16:37:35.428+08:00",
+[2026-08-17T08:37:35.648Z]   "createdBy" : "****",
+[2026-08-17T08:37:35.648Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/lsb-release",
+[2026-08-17T08:37:35.648Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:35.648Z]   "size" : "104",
+[2026-08-17T08:37:35.648Z]   "checksums" : {
+[2026-08-17T08:37:35.648Z]     "sha1" : "b4b95bae940fb528d8a503bab87d3e9a7d529fb1",
+[2026-08-17T08:37:35.648Z]     "md5" : "e47eb02f71c725cc91b34d4d15c3302e",
+[2026-08-17T08:37:35.648Z]     "sha256" : "dab4b0e898a57e161ebcf9cbe40246640187fdd40297bdb6b54a1ae115ddf4fa"
+[2026-08-17T08:37:35.648Z]   },
+[2026-08-17T08:37:35.648Z]   "originalChecksums" : {
+[2026-08-17T08:37:35.648Z]     "sha256" : "dab4b0e898a57e161ebcf9cbe40246640187fdd40297bdb6b54a1ae115ddf4fa"
+[2026-08-17T08:37:35.648Z]   },
+[2026-08-17T08:37:35.648Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/lsb-release"
+[2026-08-17T08:37:35.648Z] }
+[2026-08-17T08:37:35.648Z]   + mime.types (75113 bytes, sha256=ff550bea7258b481ed07b7301a658d253bbbfd6c8ed2faca73ba7152a68406f9)
+[2026-08-17T08:37:35.648Z] {
+[2026-08-17T08:37:35.648Z]   "repo" : "images-local",
+[2026-08-17T08:37:35.648Z]   "path" : "/worker-04/20260817-1612/mime.types",
+[2026-08-17T08:37:35.648Z]   "created" : "2026-08-17T16:37:35.489+08:00",
+[2026-08-17T08:37:35.648Z]   "createdBy" : "****",
+[2026-08-17T08:37:35.648Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/mime.types",
+[2026-08-17T08:37:35.648Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:37:35.648Z]   "size" : "75113",
+[2026-08-17T08:37:35.648Z]   "checksums" : {
+[2026-08-17T08:37:35.648Z]     "sha1" : "3a01b7e90f6277cc5e339f7d5aacb38e610bbe0c",
+[2026-08-17T08:37:35.648Z]     "md5" : "e06b55a5d7cb8e9835e1caad087d1636",
+[2026-08-17T08:37:35.648Z]     "sha256" : "ff550bea7258b481ed07b7301a658d253bbbfd6c8ed2faca73ba7152a68406f9"
+[2026-08-17T08:37:35.648Z]   },
+[2026-08-17T08:37:35.648Z]   "originalChecksums" : {
+[2026-08-17T08:37:35.648Z]     "sha256" : "ff550bea7258b481ed07b7301a658d253bbbfd6c8ed2faca73ba7152a68406f9"
+[2026-08-17T08:37:35.648Z]   },
+[2026-08-17T08:37:35.648Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/mime.types"
+[2026-08-17T08:37:35.648Z] }
+[2026-08-17T08:37:57.534Z]   + minimal-desktop-ubuntu-24.04.raw.gz (3714479259 bytes, sha256=b74cab6cf844d3a11ccfab5e2aa1e49cf094619c61e77801ad8022c56728228d)
+[2026-08-17T08:38:53.705Z] {
+[2026-08-17T08:38:53.705Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.705Z]   "path" : "/worker-04/20260817-1612/minimal-desktop-ubuntu-24.04.raw.gz",
+[2026-08-17T08:38:53.705Z]   "created" : "2026-08-17T16:37:55.515+08:00",
+[2026-08-17T08:38:53.705Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.705Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/minimal-desktop-ubuntu-24.04.raw.gz",
+[2026-08-17T08:38:53.705Z]   "mimeType" : "application/x-gzip",
+[2026-08-17T08:38:53.705Z]   "size" : "3714479259",
+[2026-08-17T08:38:53.705Z]   "checksums" : {
+[2026-08-17T08:38:53.705Z]     "sha1" : "ae69637dab4ad9021387825553bd9b66c20a21a9",
+[2026-08-17T08:38:53.705Z]     "md5" : "702b929e54ab9146b374cb6b52ac7909",
+[2026-08-17T08:38:53.705Z]     "sha256" : "b74cab6cf844d3a11ccfab5e2aa1e49cf094619c61e77801ad8022c56728228d"
+[2026-08-17T08:38:53.705Z]   },
+[2026-08-17T08:38:53.705Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.705Z]     "sha256" : "b74cab6cf844d3a11ccfab5e2aa1e49cf094619c61e77801ad8022c56728228d"
+[2026-08-17T08:38:53.705Z]   },
+[2026-08-17T08:38:53.705Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/minimal-desktop-ubuntu-24.04.raw.gz"
+[2026-08-17T08:38:53.705Z] }
+[2026-08-17T08:38:53.705Z]   + networks (60 bytes, sha256=5d4e51c4918360ab63023f13fb30d59640555e9c2c8cd110f389343980a40f04)
+[2026-08-17T08:38:53.705Z] {
+[2026-08-17T08:38:53.705Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.705Z]   "path" : "/worker-04/20260817-1612/networks",
+[2026-08-17T08:38:53.705Z]   "created" : "2026-08-17T16:38:44.811+08:00",
+[2026-08-17T08:38:53.705Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.705Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/networks",
+[2026-08-17T08:38:53.705Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:38:53.705Z]   "size" : "60",
+[2026-08-17T08:38:53.705Z]   "checksums" : {
+[2026-08-17T08:38:53.705Z]     "sha1" : "6705ff1669f4e47cb1e61e922fa7138482df4760",
+[2026-08-17T08:38:53.705Z]     "md5" : "d013c6de91b961753d4ba901347aa6c8",
+[2026-08-17T08:38:53.705Z]     "sha256" : "5d4e51c4918360ab63023f13fb30d59640555e9c2c8cd110f389343980a40f04"
+[2026-08-17T08:38:53.705Z]   },
+[2026-08-17T08:38:53.705Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.705Z]     "sha256" : "5d4e51c4918360ab63023f13fb30d59640555e9c2c8cd110f389343980a40f04"
+[2026-08-17T08:38:53.705Z]   },
+[2026-08-17T08:38:53.705Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/networks"
+[2026-08-17T08:38:53.705Z] }
+[2026-08-17T08:38:53.705Z]   + nsswitch.conf (494 bytes, sha256=eec30745bade42a3f3f792e4d4192e57d2bcfe8e472433b1de426fe39a39cddb)
+[2026-08-17T08:38:53.705Z] {
+[2026-08-17T08:38:53.705Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.705Z]   "path" : "/worker-04/20260817-1612/nsswitch.conf",
+[2026-08-17T08:38:53.705Z]   "created" : "2026-08-17T16:38:44.934+08:00",
+[2026-08-17T08:38:53.705Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.705Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/nsswitch.conf",
+[2026-08-17T08:38:53.705Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:38:53.705Z]   "size" : "494",
+[2026-08-17T08:38:53.705Z]   "checksums" : {
+[2026-08-17T08:38:53.705Z]     "sha1" : "6dffef69c10367a91b048d9180a4424eede80b74",
+[2026-08-17T08:38:53.705Z]     "md5" : "5e81a875064719ea46f9c300d89bd6fd",
+[2026-08-17T08:38:53.705Z]     "sha256" : "eec30745bade42a3f3f792e4d4192e57d2bcfe8e472433b1de426fe39a39cddb"
+[2026-08-17T08:38:53.705Z]   },
+[2026-08-17T08:38:53.705Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.705Z]     "sha256" : "eec30745bade42a3f3f792e4d4192e57d2bcfe8e472433b1de426fe39a39cddb"
+[2026-08-17T08:38:53.705Z]   },
+[2026-08-17T08:38:53.705Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/nsswitch.conf"
+[2026-08-17T08:38:53.705Z] }
+[2026-08-17T08:38:53.705Z]   + pam.conf (552 bytes, sha256=8aa7f3472ec88a24a572d6ffd9748ce3da223fba3b2545098eaaae768b6408c4)
+[2026-08-17T08:38:53.705Z] {
+[2026-08-17T08:38:53.705Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.705Z]   "path" : "/worker-04/20260817-1612/pam.conf",
+[2026-08-17T08:38:53.705Z]   "created" : "2026-08-17T16:38:45.014+08:00",
+[2026-08-17T08:38:53.705Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.705Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/pam.conf",
+[2026-08-17T08:38:53.705Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:38:53.705Z]   "size" : "552",
+[2026-08-17T08:38:53.705Z]   "checksums" : {
+[2026-08-17T08:38:53.706Z]     "sha1" : "f3a131387778ba216d9095823f4e30c545dde167",
+[2026-08-17T08:38:53.706Z]     "md5" : "87fc76f18e98ee7d3848f6b81b3391e5",
+[2026-08-17T08:38:53.706Z]     "sha256" : "8aa7f3472ec88a24a572d6ffd9748ce3da223fba3b2545098eaaae768b6408c4"
+[2026-08-17T08:38:53.706Z]   },
+[2026-08-17T08:38:53.706Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.706Z]     "sha256" : "8aa7f3472ec88a24a572d6ffd9748ce3da223fba3b2545098eaaae768b6408c4"
+[2026-08-17T08:38:53.706Z]   },
+[2026-08-17T08:38:53.706Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/pam.conf"
+[2026-08-17T08:38:53.706Z] }
+[2026-08-17T08:38:53.706Z]   + passwd (839 bytes, sha256=461a76b6b52e84fe0b2939fb0a1e7f95eb146a5802ae6993faf8bcdac7233a9b)
+[2026-08-17T08:38:53.706Z] {
+[2026-08-17T08:38:53.706Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.706Z]   "path" : "/worker-04/20260817-1612/passwd",
+[2026-08-17T08:38:53.706Z]   "created" : "2026-08-17T16:38:45.078+08:00",
+[2026-08-17T08:38:53.706Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.706Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/passwd",
+[2026-08-17T08:38:53.706Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:38:53.706Z]   "size" : "839",
+[2026-08-17T08:38:53.706Z]   "checksums" : {
+[2026-08-17T08:38:53.706Z]     "sha1" : "079e0a504b21fd74c4704a706b01c0b09f7bbc71",
+[2026-08-17T08:38:53.706Z]     "md5" : "04769f5756a03dfc0dc7efb96c6c9202",
+[2026-08-17T08:38:53.706Z]     "sha256" : "461a76b6b52e84fe0b2939fb0a1e7f95eb146a5802ae6993faf8bcdac7233a9b"
+[2026-08-17T08:38:53.706Z]   },
+[2026-08-17T08:38:53.706Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.706Z]     "sha256" : "461a76b6b52e84fe0b2939fb0a1e7f95eb146a5802ae6993faf8bcdac7233a9b"
+[2026-08-17T08:38:53.706Z]   },
+[2026-08-17T08:38:53.706Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/passwd"
+[2026-08-17T08:38:53.706Z] }
+[2026-08-17T08:38:53.706Z]   + profile (582 bytes, sha256=66f4510566d71c4a49717f54a29d8c4268fd332a49595dbe78c072e06e5ca60f)
+[2026-08-17T08:38:53.706Z] {
+[2026-08-17T08:38:53.706Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.706Z]   "path" : "/worker-04/20260817-1612/profile",
+[2026-08-17T08:38:53.706Z]   "created" : "2026-08-17T16:38:45.294+08:00",
+[2026-08-17T08:38:53.706Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.706Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/profile",
+[2026-08-17T08:38:53.706Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:38:53.706Z]   "size" : "582",
+[2026-08-17T08:38:53.706Z]   "checksums" : {
+[2026-08-17T08:38:53.706Z]     "sha1" : "ab6fe68f44be75ca3c6e9f54103235e80573e07c",
+[2026-08-17T08:38:53.706Z]     "md5" : "9926b56bc6e576d4ad206dd82d38deff",
+[2026-08-17T08:38:53.706Z]     "sha256" : "66f4510566d71c4a49717f54a29d8c4268fd332a49595dbe78c072e06e5ca60f"
+[2026-08-17T08:38:53.706Z]   },
+[2026-08-17T08:38:53.706Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.706Z]     "sha256" : "66f4510566d71c4a49717f54a29d8c4268fd332a49595dbe78c072e06e5ca60f"
+[2026-08-17T08:38:53.706Z]   },
+[2026-08-17T08:38:53.706Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/profile"
+[2026-08-17T08:38:53.706Z] }
+[2026-08-17T08:38:53.706Z]   + protocols (3144 bytes, sha256=4959498abbadaa1e50894a266f8d0d94500101cfe5b5f09dcad82e9d5bdfab46)
+[2026-08-17T08:38:53.706Z] {
+[2026-08-17T08:38:53.706Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.706Z]   "path" : "/worker-04/20260817-1612/protocols",
+[2026-08-17T08:38:53.706Z]   "created" : "2026-08-17T16:38:45.352+08:00",
+[2026-08-17T08:38:53.706Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.706Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/protocols",
+[2026-08-17T08:38:53.706Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:38:53.706Z]   "size" : "3144",
+[2026-08-17T08:38:53.706Z]   "checksums" : {
+[2026-08-17T08:38:53.706Z]     "sha1" : "d5f9654539089b96f1b1956848d783527da6fb47",
+[2026-08-17T08:38:53.706Z]     "md5" : "0c247591a720f534fe543401bd4844d6",
+[2026-08-17T08:38:53.706Z]     "sha256" : "4959498abbadaa1e50894a266f8d0d94500101cfe5b5f09dcad82e9d5bdfab46"
+[2026-08-17T08:38:53.706Z]   },
+[2026-08-17T08:38:53.706Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.706Z]     "sha256" : "4959498abbadaa1e50894a266f8d0d94500101cfe5b5f09dcad82e9d5bdfab46"
+[2026-08-17T08:38:53.706Z]   },
+[2026-08-17T08:38:53.706Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/protocols"
+[2026-08-17T08:38:53.706Z] }
+[2026-08-17T08:38:53.706Z]   + resolv.conf (300 bytes, sha256=1fc620066599becdb6409ebb8fc48e51aff843b1008d611a4cc71e5225eaa847)
+[2026-08-17T08:38:53.706Z] {
+[2026-08-17T08:38:53.706Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.706Z]   "path" : "/worker-04/20260817-1612/resolv.conf",
+[2026-08-17T08:38:53.706Z]   "created" : "2026-08-17T16:38:45.429+08:00",
+[2026-08-17T08:38:53.706Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.706Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/resolv.conf",
+[2026-08-17T08:38:53.706Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:38:53.706Z]   "size" : "300",
+[2026-08-17T08:38:53.706Z]   "checksums" : {
+[2026-08-17T08:38:53.706Z]     "sha1" : "f03087e72d0f6be687e76913887c4c3e25efd621",
+[2026-08-17T08:38:53.706Z]     "md5" : "71e37bf75afaba7805665db7793657f7",
+[2026-08-17T08:38:53.706Z]     "sha256" : "1fc620066599becdb6409ebb8fc48e51aff843b1008d611a4cc71e5225eaa847"
+[2026-08-17T08:38:53.706Z]   },
+[2026-08-17T08:38:53.706Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.706Z]     "sha256" : "1fc620066599becdb6409ebb8fc48e51aff843b1008d611a4cc71e5225eaa847"
+[2026-08-17T08:38:53.706Z]   },
+[2026-08-17T08:38:53.706Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/resolv.conf"
+[2026-08-17T08:38:53.706Z] }
+[2026-08-17T08:38:53.706Z]   + rpc (911 bytes, sha256=21947aae2ea47a87606a95250a973e4a19414bab928c88765d2972d5a49d310e)
+[2026-08-17T08:38:53.706Z] {
+[2026-08-17T08:38:53.706Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.706Z]   "path" : "/worker-04/20260817-1612/rpc",
+[2026-08-17T08:38:53.706Z]   "created" : "2026-08-17T16:38:45.483+08:00",
+[2026-08-17T08:38:53.706Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.706Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/rpc",
+[2026-08-17T08:38:53.706Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:38:53.706Z]   "size" : "911",
+[2026-08-17T08:38:53.706Z]   "checksums" : {
+[2026-08-17T08:38:53.706Z]     "sha1" : "79c492793e2a83a79215f05f14578859ed685efc",
+[2026-08-17T08:38:53.707Z]     "md5" : "2d7748cd0feba2e43ee52d4d7f834188",
+[2026-08-17T08:38:53.707Z]     "sha256" : "21947aae2ea47a87606a95250a973e4a19414bab928c88765d2972d5a49d310e"
+[2026-08-17T08:38:53.707Z]   },
+[2026-08-17T08:38:53.707Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.707Z]     "sha256" : "21947aae2ea47a87606a95250a973e4a19414bab928c88765d2972d5a49d310e"
+[2026-08-17T08:38:53.707Z]   },
+[2026-08-17T08:38:53.707Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/rpc"
+[2026-08-17T08:38:53.707Z] }
+[2026-08-17T08:38:53.707Z]   + services (12813 bytes, sha256=f6183055fd949f9c53d49ee620f85d0150123ea691d25ed1bba0c641b4ee2f48)
+[2026-08-17T08:38:53.707Z] {
+[2026-08-17T08:38:53.707Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.707Z]   "path" : "/worker-04/20260817-1612/services",
+[2026-08-17T08:38:53.707Z]   "created" : "2026-08-17T16:38:45.555+08:00",
+[2026-08-17T08:38:53.707Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.707Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/services",
+[2026-08-17T08:38:53.707Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:38:53.707Z]   "size" : "12813",
+[2026-08-17T08:38:53.707Z]   "checksums" : {
+[2026-08-17T08:38:53.707Z]     "sha1" : "a0d7a229bf049f7fe17e8445226236e4024535d0",
+[2026-08-17T08:38:53.707Z]     "md5" : "3975f0d8c4e1ecb25f035edfb1ba27ac",
+[2026-08-17T08:38:53.707Z]     "sha256" : "f6183055fd949f9c53d49ee620f85d0150123ea691d25ed1bba0c641b4ee2f48"
+[2026-08-17T08:38:53.707Z]   },
+[2026-08-17T08:38:53.707Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.707Z]     "sha256" : "f6183055fd949f9c53d49ee620f85d0150123ea691d25ed1bba0c641b4ee2f48"
+[2026-08-17T08:38:53.707Z]   },
+[2026-08-17T08:38:53.707Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/services"
+[2026-08-17T08:38:53.707Z] }
+[2026-08-17T08:38:53.707Z]   + shells (118 bytes, sha256=7c3c5b8e005446bad0b8f5ba8a121a9a0501c8dc417510871a0097d2ca329755)
+[2026-08-17T08:38:53.707Z] {
+[2026-08-17T08:38:53.707Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.707Z]   "path" : "/worker-04/20260817-1612/shells",
+[2026-08-17T08:38:53.707Z]   "created" : "2026-08-17T16:38:45.634+08:00",
+[2026-08-17T08:38:53.707Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.707Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/shells",
+[2026-08-17T08:38:53.707Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:38:53.707Z]   "size" : "118",
+[2026-08-17T08:38:53.707Z]   "checksums" : {
+[2026-08-17T08:38:53.707Z]     "sha1" : "6d6b6129474c0b9fc8d2d9cbed82e7c08631acc0",
+[2026-08-17T08:38:53.707Z]     "md5" : "79e808c219ace2c0a808a5ad5dce5d6f",
+[2026-08-17T08:38:53.707Z]     "sha256" : "7c3c5b8e005446bad0b8f5ba8a121a9a0501c8dc417510871a0097d2ca329755"
+[2026-08-17T08:38:53.707Z]   },
+[2026-08-17T08:38:53.707Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.707Z]     "sha256" : "7c3c5b8e005446bad0b8f5ba8a121a9a0501c8dc417510871a0097d2ca329755"
+[2026-08-17T08:38:53.707Z]   },
+[2026-08-17T08:38:53.707Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/shells"
+[2026-08-17T08:38:53.707Z] }
+[2026-08-17T08:38:53.707Z]   + spdx_manifest_deb_minimal-desktop-ubuntu_20260817_082824.json (1743747 bytes, sha256=0882384e11c977773da5d1dfd2396a9268c7e418379583df5374c9b0594615e1)
+[2026-08-17T08:38:53.707Z] {
+[2026-08-17T08:38:53.707Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.707Z]   "path" : "/worker-04/20260817-1612/spdx_manifest_deb_minimal-desktop-ubuntu_20260817_082824.json",
+[2026-08-17T08:38:53.707Z]   "created" : "2026-08-17T16:38:45.713+08:00",
+[2026-08-17T08:38:53.707Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.707Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/spdx_manifest_deb_minimal-desktop-ubuntu_20260817_082824.json",
+[2026-08-17T08:38:53.707Z]   "mimeType" : "application/json",
+[2026-08-17T08:38:53.707Z]   "size" : "1743747",
+[2026-08-17T08:38:53.707Z]   "checksums" : {
+[2026-08-17T08:38:53.707Z]     "sha1" : "37e09bc6b7b8a1b7a18d1e65e8cddc6fc23de3bf",
+[2026-08-17T08:38:53.707Z]     "md5" : "b43d9bd1019c075a5c151e1dcbf0be44",
+[2026-08-17T08:38:53.707Z]     "sha256" : "0882384e11c977773da5d1dfd2396a9268c7e418379583df5374c9b0594615e1"
+[2026-08-17T08:38:53.707Z]   },
+[2026-08-17T08:38:53.707Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.707Z]     "sha256" : "0882384e11c977773da5d1dfd2396a9268c7e418379583df5374c9b0594615e1"
+[2026-08-17T08:38:53.707Z]   },
+[2026-08-17T08:38:53.707Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/spdx_manifest_deb_minimal-desktop-ubuntu_20260817_082824.json"
+[2026-08-17T08:38:53.707Z] }
+[2026-08-17T08:38:53.707Z]   + subgid (0 bytes, sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855)
+[2026-08-17T08:38:53.707Z] {
+[2026-08-17T08:38:53.707Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.707Z]   "path" : "/worker-04/20260817-1612/subgid",
+[2026-08-17T08:38:53.707Z]   "created" : "2026-08-17T16:38:46.076+08:00",
+[2026-08-17T08:38:53.707Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.707Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/subgid",
+[2026-08-17T08:38:53.707Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:38:53.707Z]   "size" : "0",
+[2026-08-17T08:38:53.707Z]   "checksums" : {
+[2026-08-17T08:38:53.707Z]     "sha1" : "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+[2026-08-17T08:38:53.707Z]     "md5" : "d41d8cd98f00b204e9800998ecf8427e",
+[2026-08-17T08:38:53.707Z]     "sha256" : "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+[2026-08-17T08:38:53.707Z]   },
+[2026-08-17T08:38:53.707Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.707Z]     "sha256" : "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+[2026-08-17T08:38:53.707Z]   },
+[2026-08-17T08:38:53.707Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/subgid"
+[2026-08-17T08:38:53.707Z] }
+[2026-08-17T08:38:53.707Z]   + subuid (0 bytes, sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855)
+[2026-08-17T08:38:53.707Z] {
+[2026-08-17T08:38:53.707Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.707Z]   "path" : "/worker-04/20260817-1612/subuid",
+[2026-08-17T08:38:53.707Z]   "created" : "2026-08-17T16:38:46.143+08:00",
+[2026-08-17T08:38:53.707Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.707Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/subuid",
+[2026-08-17T08:38:53.707Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:38:53.707Z]   "size" : "0",
+[2026-08-17T08:38:53.708Z]   "checksums" : {
+[2026-08-17T08:38:53.708Z]     "sha1" : "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+[2026-08-17T08:38:53.708Z]     "md5" : "d41d8cd98f00b204e9800998ecf8427e",
+[2026-08-17T08:38:53.708Z]     "sha256" : "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+[2026-08-17T08:38:53.708Z]   },
+[2026-08-17T08:38:53.708Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.708Z]     "sha256" : "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+[2026-08-17T08:38:53.708Z]   },
+[2026-08-17T08:38:53.708Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/subuid"
+[2026-08-17T08:38:53.708Z] }
+[2026-08-17T08:38:53.708Z]   + timezone (8 bytes, sha256=f0dcac7b1d721d2f68937a71f0229b4c4f88564fd711339951528889913cd85d)
+[2026-08-17T08:38:53.708Z] {
+[2026-08-17T08:38:53.708Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.708Z]   "path" : "/worker-04/20260817-1612/timezone",
+[2026-08-17T08:38:53.708Z]   "created" : "2026-08-17T16:38:46.197+08:00",
+[2026-08-17T08:38:53.708Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.708Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/timezone",
+[2026-08-17T08:38:53.708Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:38:53.708Z]   "size" : "8",
+[2026-08-17T08:38:53.708Z]   "checksums" : {
+[2026-08-17T08:38:53.708Z]     "sha1" : "0b86af7529a55fafa040e7965eb66d2795d1daa4",
+[2026-08-17T08:38:53.708Z]     "md5" : "4f24b133ba38d8fd565168742c9aedeb",
+[2026-08-17T08:38:53.708Z]     "sha256" : "f0dcac7b1d721d2f68937a71f0229b4c4f88564fd711339951528889913cd85d"
+[2026-08-17T08:38:53.708Z]   },
+[2026-08-17T08:38:53.708Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.708Z]     "sha256" : "f0dcac7b1d721d2f68937a71f0229b4c4f88564fd711339951528889913cd85d"
+[2026-08-17T08:38:53.708Z]   },
+[2026-08-17T08:38:53.708Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/timezone"
+[2026-08-17T08:38:53.708Z] }
+[2026-08-17T08:38:53.708Z]   + xattr.conf (681 bytes, sha256=0fc794a9826011c88b118c5ff4e30dfcbebd73518e64b0cda7aaec3ad7e578bd)
+[2026-08-17T08:38:53.708Z] {
+[2026-08-17T08:38:53.708Z]   "repo" : "images-local",
+[2026-08-17T08:38:53.708Z]   "path" : "/worker-04/20260817-1612/xattr.conf",
+[2026-08-17T08:38:53.708Z]   "created" : "2026-08-17T16:38:46.278+08:00",
+[2026-08-17T08:38:53.708Z]   "createdBy" : "****",
+[2026-08-17T08:38:53.708Z]   "downloadUri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/xattr.conf",
+[2026-08-17T08:38:53.708Z]   "mimeType" : "application/octet-stream",
+[2026-08-17T08:38:53.708Z]   "size" : "681",
+[2026-08-17T08:38:53.708Z]   "checksums" : {
+[2026-08-17T08:38:53.708Z]     "sha1" : "3ef16e4b61827e04b57d86919eee29a7d0972c87",
+[2026-08-17T08:38:53.708Z]     "md5" : "743ca3f83ea263f1f56ad1f63f907bdb",
+[2026-08-17T08:38:53.708Z]     "sha256" : "0fc794a9826011c88b118c5ff4e30dfcbebd73518e64b0cda7aaec3ad7e578bd"
+[2026-08-17T08:38:53.708Z]   },
+[2026-08-17T08:38:53.708Z]   "originalChecksums" : {
+[2026-08-17T08:38:53.708Z]     "sha256" : "0fc794a9826011c88b118c5ff4e30dfcbebd73518e64b0cda7aaec3ad7e578bd"
+[2026-08-17T08:38:53.708Z]   },
+[2026-08-17T08:38:53.708Z]   "uri" : "https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/xattr.conf"
+[2026-08-17T08:38:53.708Z] }
+[2026-08-17T08:38:53.708Z] ==> Publish complete.
+[2026-08-17T08:38:53.708Z] ==> Browse: https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/
+[8mha:////4FUySJio6vC7mPUrmoTimuiZcSOjLzrpf1vO95SqdkIJAAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOJSIGgQVVrLDS8wsTFOrDtjOyQVL+Jr/IFAJCq2WO1sM88XLFOEI0eLraHOUWocBt/baeHAsbt4HrDlMzZMib1BaQbJ2tQzSs4G5hQlLASsDDWekyObYS1adVeVV2SrU47TdxBQOn2DBxRiMmcV8xfGCJtrrxPTz/NXAGMIGcr97lPbN/nPyFW+AAAA[0m[Pipeline] }
+[8mha:////4J3Uq7AnxJ6E3qunaK33GF4FAplup8lTe3dfy9e5rgW0AAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIiUaRBVLRWGl5gEmPsWHeO7eBUvIiv8QcCkajYYrWzzTxfsI4Bjhw0WkW9odga9G7U88LMob86zmj5gi1TZKewUbnhTp0WbDgpWFKUsBKwUdQ6joZ0gq2w8i4rJ0lX5xTm7yCgNN0ADyjEbE4ypC9MAXa3sYtMP89fAUzeJyjr+lP7N8GNW6S+AAAA[0m[Pipeline] // withCredentials
+[8mha:////4PcqmXcswBGXynB6JRkfICZOdHBhN2P1b+KanlP78a8/AAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOJSQQpEldZKwwtMbIwT687YDknFi/gaf8AiEhVbrHa2mdcb1jHAiYPBXtNgKXYWvRtNXjhxGK6OJ+z5gh1TZKex1VPLSjcLtpw0LClKWAnYaOocR0smwVb08iErJ8lU5xTydxRQWnWHJxQim5MM6QtzgN1tVJHp5/krgNknKPd1rkPtP6Xbyaq+AAAA[0m[Pipeline] echo
+[2026-08-17T08:38:53.772Z] Artefacts published to: https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/
+[8mha:////4NjLSQO0ianYIkiU9dMe4xLD4bW8PwtybAm1MAhhWmGPAAAApR+LCAAAAAAAAP9tjTsOwjAQRDdBFLSUHGJT8ZFQKlrLDScwiTFOrN1gOzgVJ+Jq3AGLSFRMMZo3zXu9YRk81OwNdpp6S6GxOLjR5IWJfX91nLDjCzZMgZ1GqZPkVp9mlBw1zClKWAhYaWocB0smwlp06qEqp8hU5+jzdxRQ2vYOTyhENkfl4xcmD5vb2Aamn+evAKZhiFDuDrm2+w/9SxbFvgAAAA==[0m[Pipeline] }
+[8mha:////4BPZV7/ZVJofyk1WVlG95uboPQbNuVc9LgRcnoEti7xwAAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPMKpiIQQVVorDS8w8WGcWHfGdkgqXsTX+AMWkajYYrWzzbzesI4BThyM6JEGS7GzwrvR5CUmDsPV8SR6voiOKbJD0eLUssZmwZYTwpKihJWEDVLnOFoyCbayVw9VOUWmOqeQv6OE0uo7PKGQ2ZxUSF+YA+xuo45MP89fAczeJyjrQ659/QHOqE15vgAAAA==[0m[Pipeline] // stage
+[8mha:////4GVBftf+8UQxD4lREdgBiVnAUPjLfB52D6l2j8oTYRmMAAAAqB+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycogUBsSAOrFGXThBaEJIGv1fkpR04kRcjTsQqMSEB8u2ZL3nC6rgoSGvmVXYGwydYYMbdU4ske8vjhKzdGYdYSCnWKtSS1Id59pSVDCrKGHBYamwcxQM6ggrbsVd1E6grk/R5+3AoTTyBg8oeCZH4eO3TB7W11EGwh/nLwCmIUK53WXbbz7P6g3c62sFwgAAAA==[0m[Pipeline] stage
+[8mha:////4GlnvGDlT5oLJQp1rDmJbGAtyVTCVeRByGM9ohBGe7JYAAAApx+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycogUJgbE1DXKwglCE0La6P/yk9JOnIircQdaKjHhwbItWe/1hiIynIidaCy2HmPtRRd6NyUxELfXQINo6CJqwkjBCmUHRcZWS1WULCzKclhJWFusA0WPLsFGNvqhy6DRlefE03aUkHtzhydkciInzelbRobtrTeR8Mf5C4CxS5AfdrPt52fxAdsxXVDCAAAA[0m[Pipeline] { (Declarative: Post Actions)
+[8mha:////4FH17yz1v/Dxs+WeZI3eQwdGn4Ngf6PGYq1c/+45JEbHAAAApx+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohUsDAgpq5RFk4QmhDSRv+Xn5R24kRcjTvQUokJD5ZtyXqvNxSR4UTsRGOx9RhrL7rQuymJgbi9BhpEQxdRE0YKVig7KDK2WqqiZGFRlsNKwtpiHSh6dAk2stEPXQaNrjwnnrajhNybOzwhkxM5aU7fMjJsb72JhD/OXwCMXYL8sJttPz+LD7WcRxfCAAAA[0m[Pipeline] script
+[8mha:////4NAvR/k8YWYBFURIIWXDsedD0Ra1D/YOnT3lOLe4/NJoAAAAqB+LCAAAAAAAAP9tjTEOwjAUQ3+LOrAycohUgoEBMXWNsnCC0ISQNvq//KS0EyfiatyBlkpMeLBsS9Z7vaGIDCdiJxqLrcdYe9GF3k1JDMTtNdAgGrqImjBSsELZQZGx1VIVJQuLshxWEtYW60DRo0uwkY1+6DJodOU58bQdJeTe3OEJmZzISXP6lpFhe+tNJPxx/gJg7BLkh91s+/lZfAARKflFwgAAAA==[0m[Pipeline] {
+[8mha:////4L0Rtv/34vLcA+qotqm4fwG9CvLsKuaUqEtnd5ow9fTsAAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOJSgESBqNJabniBiY1xYt0Z2yGpeBFf4w8EIlGxxWpnm3m+YJkiHDlabA11jlLjMPjeTgsHjt3F84Atn7FhSuwNSjNI1qaeUXI2MKcoYSFgZajxnBzZDGvRqruqvCJbnXKcvoOA0ukbPKAQkzmrmL8wRthce52Yfp6/AhhDhnK//dQuvAE/wUw2vgAAAA==[0m[Pipeline] archiveArtifacts
+[2026-08-17T08:38:53.929Z] Archiving artifacts
+[8mha:////4Av5cUU9pfzashjAvADfIqgiPEuWWApePdXftacIre+7AAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOJSIESBqNJabniBiY1xYt0Z2yGpeBFf4w8EIlGxxWpnm3m+YJkiHDlabA11jlLjMPjeTgsHjt3F84Atn7FhSuwNSjNI1qaeUXI2MKcoYSFgZajxnBzZDGvRqruqvCJbnXKcvoOA0ukbPKAQkzmrmL8wRthce52Yfp6/AhhDhnK//dQuvAF+8FcvvgAAAA==[0m[Pipeline] archiveArtifacts
+[2026-08-17T08:38:53.978Z] Archiving artifacts
+[8mha:////4Ng2gUZzzhqvTFNfZAaWCM64wH4lBF6kLVPXxswpN9y1AAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOJSIEGBqNJabniBiY1xYt0Z2yGpeBFf4w8EIlGxxWpnm3m+YJkiHDlabA11jlLjMPjeTgsHjt3F84Atn7FhSuwNSjNI1qaeUXI2MKcoYSFgZajxnBzZDGvRqruqvCJbnXKcvoOA0ukbPKAQkzmrmL8wRthce52Yfp6/AhhDyFDud5/avgGihzBsvgAAAA==[0m[Pipeline] }
+[8mha:////4FMZPv0tHEXswMgi7pKCB+Z3/lNb9CoL/4E/eJ5n4IyaAAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIi0aRAVLRWGl5gEmPsWHeO7eBUvIiv8QcCkajYYrWzzTxfsI4Bjhw0WkW9odga9G7U88LMob86zmj5gi1TZKewUbnhTp0WbDgpWFKUsBKwUdQ6joZ0gq2w8i4rJ0lX5xTm7yCgNN0ADyjEbE4ypC9MAXa3sYtMP89fAUzeJyjr+lP7N5Fka9C+AAAA[0m[Pipeline] // script
+[8mha:////4EbFPz1QhWEHsTAeu2EVCYGYYiwdMho3IZ+26VRCnozbAAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIiKpAQVVrLDS8wsTFOrDtjOyQVL+Jr/IFAJCq2WO1sM88XLFOEI0eLraHOUWocBt/baeHAsbt4HrDlMzZMib1BaQbJ2tQzSs4G5hQlLASsDDWekyObYS1adVeVV2SrU47TdxBQOn2DBxRiMmcV8xfGCJtrrxPTz/NXAGMIGcrd/lPbN/6HNLi+AAAA[0m[Pipeline] }
+[8mha:////4C5JrXfiORkfy7UMRPMD6dyAKbnTWARYGxvKegoUX5JHAAAApB+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOJChxCiSmu54QUmNsaJdWdsh6TiRXyNPxCIRMUWq51t5vmCZYpw5GixNdQ5So3D4Hs7LRw4dhfPA7Z8xoYpsTcozSBZm3pGydnAnKKEhYCVocZzcmQzrEWr7qryimx1ynH6DgJKp2/wgEJM5qxi/sIYYXPtdWL6ef4KYAwhQ7nbf2r7Bs1kbwS+AAAA[0m[Pipeline] // stage
+[8mha:////4Px7zveTboL6Z5YXmn+ioqqyd6J4+NRvF/l8u+P1f7l0AAAAph+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOICBRISSkVrueEFJjHGiXUXbAen4kV8jT9gEYmKLVY728zrDcvgoWZvsNPUWwqNxcGNJi9M7Pur44QdX7BhCuw0Sp0kt/o0o+SoYU5RwkLASlPjOFgyEdaiUw9VOUWmOkefv6OA0rZ3eEIhsjkqH78wedjcxjYw/Tx/BTANQ4TysM21238A5RYY874AAAA=[0m[Pipeline] }
+[8mha:////4B3DpFyOhXbw/5d06tHCLiAWA4jNmZS0WPWL0C+8y6O3AAAAph+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOKiSBRIiCqtlYYXmNgYJ9adsR2SihfxNf6ARSQqtljtbDOvN6xjgBMHg72mwVLsLHo3mrxw4jBcHU/Y8wU7pshOY6unlpVuFmw5aVhSlLASsNHUOY6WTIKt6OVDVk6Sqc4p5O8ooLTqDk8oRDYnGdIX5gC726gi08/zVwCz9wnKQ52r3n8A1vVDT74AAAA=[0m[Pipeline] // timestamps
+[8mha:////4C29E7sTngnqCuRx+9pqgAL+guLgDlZVGkFbuqr1GHJUAAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIioEFCqWgtN7zAJMY4se6C7eBUvIiv8QcsIlGxxWpnm3m9YRk81OwNdpp6S6GxOLjR5IWJfX91nLDjCzZMgZ1GqZPkVp9mlBw1zClKWAhYaWocB0smwlp06qEqp8hU5+jzdxRQ2vYOTyhENkfl4xcmD5vb2Aamn+evAKZhiFAedrm2+w/bErNXvgAAAA==[0m[Pipeline] }
+[8mha:////4JIxXS/9RDZbJWQZ7/CKW/b3lBxTtX1HBepIva5A/DIDAAAApR+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOIioEFCqWgtN7zAJMY4se6C7eBUvIiv8QcsIlGxxWpnm3m9YRk81OwNdpp6S6GxOLjR5IWJfX91nLDjCzZMgZ1GqZPkVp9mlBw1zClKWAhYaWocB0smwlp06qEqp8hU5+jzdxRQ2vYOTyhENkfl4xcmD5vb2Aamn+evAKZhiFAe9rm2uw/o8ejrvgAAAA==[0m[Pipeline] // withEnv
+[8mha:////4Ho9G63epiCT5AJRDlbWTs1h4zCDi4hKNHZTC/qde8hTAAAAph+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOKiSBRIiCqtlYYXmNgYJ9adsR2SihfxNf6ARSQqtljtbDOvN6xjgBMHg72mwVLsLHo3mrxw4jBcHU/Y8wU7pshOY6unlpVuFmw5aVhSlLASsNHUOY6WTIKt6OVDVk6Sqc4p5O8ooLTqDk8oRDYnGdIX5gC726gi08/zVwCz9wnKwz5XXX8A6pDkb74AAAA=[0m[Pipeline] }
+[8mha:////4DwitaFqGBJonP5lJwwh5msqRXsybOZgycLtJGpMm3r1AAAAph+LCAAAAAAAAP9tjTEOwjAQBC9BFLSUPOICBRISSkVrueEFJjHGiXUXbAen4kV8jT9gEYmKLVY728zrDcvgoWZvsNPUWwqNxcGNJi9M7Pur44QdX7BhCuw0Sp0kt/o0o+SoYU5RwkLASlPjOFgyEdaiUw9VOUWmOkefv6OA0rZ3eEIhsjkqH78wedjcxjYw/Tx/BTANQ4TysM+1234A2XO/074AAAA=[0m[Pipeline] // ws
+[8mha:////4LMCqBSrFtOVEthz+Kj7u3bW37YDO4AbywoJTbVHiLZ9AAAAox+LCAAAAAAAAP9tjTEOwjAQBDdBFLSUPMLpEAhR0VppeIFJjHFi3QX7QlLxIr7GH4iIRMVWO9PM641lijhydKqx1HpKlVdd6N301MCxvQYeVMMXVTElDlaVdii5tqcZSxaLeVmOhcbKUhU4eXKCtW7MwxTBkCvOEid30Mh9fccTmZ7KYqJ8YYzY3Po6Mf06fwMYu06Q77aCbP8BUPO7BL0AAAA=[0m[Pipeline] }
+[8mha:////4O394tfyF7yrGDV/dxAmTZxY6/6AxbZOmnaS284lZqr5AAAAoh+LCAAAAAAAAP9tjbEOgjAURS8YB1dHP6KMkhgn14bFL6hQa6F5D9uHMPlF/pr/IJHEyTvdc5bzemOdIo4cnWotdZ5S7VUfBjc/NXLsroFH1fJF1UyJg1WVHStu7GnBisViWZZjpbGxVAdOnpxgq1vzMEUw5IqzxNkdNHLf3PFEpueymChfmCJ2t6FJTL/O3wCmvhfk5V6QlR926txOvQAAAA==[0m[Pipeline] // node
+[8mha:////4MPZegmIsyqk8HZlPQ1TTwdTghvQONtMBdBUg8HH0/MaAAAAox+LCAAAAAAAAP9tjbEOgjAURS8YB1dHP6IkTiTGybVh8Qsq1Fpo3sP2IUx+kb/mP0gkcfJO95zlvN5Yp4gjR6daS52nVHvVh8HNT40cu2vgUbV8UTVT4mBVZceKG3tasGKxWJblWGlsLNWBkycn2OrWPEwRDLniLHF2B43cN3c8kem5LCbKF6aI3W1oEtOv8zeAqe8FeVkKsv0HuZRZLL0AAAA=[0m[Pipeline] End of Pipeline
+Finished: SUCCESS
+[dispatcher] published image: https://artifacts.example.com/artifactory/images-local/worker-04/20260817-1612/minimal-desktop-ubuntu-24.04.raw.gz

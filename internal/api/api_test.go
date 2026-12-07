@@ -6,6 +6,7 @@ package api
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,8 +17,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/open-edge-platform/image-composer-tool/internal/api/auth"
 	httpapi "github.com/open-edge-platform/image-composer-tool/internal/api/http"
 	"github.com/open-edge-platform/image-composer-tool/internal/api/service"
+	"github.com/open-edge-platform/image-composer-tool/internal/config/version"
 )
 
 // minimalTemplate is a schema-valid user template; see the service tests for the
@@ -54,6 +57,22 @@ echo "	INFO	display/display.go:79	    • image.raw.gz (1.13 GB)"
 echo "	INFO	display/display.go:80	      $out"
 exit 0
 `
+
+// testDevUser is the identity the dev authenticator hands out, and therefore the
+// owner every seeded build has to carry for the ownership gates to admit it.
+const testDevUser = "tester"
+
+// devAuth returns an authenticator with SSO off, which attributes every request
+// to testDevUser. Handler tests still traverse the real middleware and the real
+// ownership checks; only token validation is bypassed.
+func devAuth(t *testing.T) *auth.Authenticator {
+	t.Helper()
+	a, err := auth.New(context.Background(), auth.Config{DevUser: testDevUser})
+	if err != nil {
+		t.Fatalf("auth.New: %v", err)
+	}
+	return a
+}
 
 // newTestServer builds a Server backed by a real service with a temp templates
 // dir, manifest file, and a fake ICT binary, so handler tests exercise the full
@@ -95,6 +114,7 @@ targets:
 		ICTBinary:    ictBin,
 		WorkDir:      t.TempDir(),
 		ManifestPath: mpath,
+		Auth:         devAuth(t),
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -103,9 +123,11 @@ targets:
 }
 
 // do routes a request through the full mux + middleware and returns the recorder.
+// Auth is included deliberately: leaving it out would test a stack that never
+// runs in production, and every ownership check would see an anonymous caller.
 func (s *Server) do(req *http.Request) *httptest.ResponseRecorder {
 	rr := httptest.NewRecorder()
-	withMiddleware(s.routes()).ServeHTTP(rr, req)
+	withMiddleware(authenticateAPI(s.auth, s.routes())).ServeHTTP(rr, req)
 	return rr
 }
 
@@ -115,9 +137,12 @@ func (s *Server) do(req *http.Request) *httptest.ResponseRecorder {
 // handlers.
 func (s *Server) seedBuild(t *testing.T) string {
 	t.Helper()
-	acc, err := s.svc.StartBuild(service.BuildRequest{Compose: &service.Selection{
-		Vertical: "robotics", SKU: "amr", Platform: "wcl", OS: "ubuntu24", ImageType: "iso",
-	}})
+	acc, err := s.svc.StartBuild(service.BuildRequest{
+		Compose: &service.Selection{
+			Vertical: "robotics", SKU: "amr", Platform: "wcl", OS: "ubuntu24", ImageType: "iso",
+		},
+		Owner: testDevUser,
+	})
 	if err != nil {
 		t.Fatalf("StartBuild: %v", err)
 	}
@@ -147,6 +172,34 @@ func TestHandleGetManifest(t *testing.T) {
 	// Wire-format check: optional sku present, required camelCase fields.
 	if m.Combinations[0].Sku == nil || *m.Combinations[0].Sku != "amr" {
 		t.Errorf("combination sku not serialized: %+v", m.Combinations[0])
+	}
+}
+
+// --- version ---
+
+// Not parallel: it overrides the package-level build metadata, which is what
+// -ldflags stamps at release time.
+func TestHandleGetVersion(t *testing.T) {
+	saved := []string{version.Version, version.CommitSHA, version.BuildDate}
+	t.Cleanup(func() { version.Version, version.CommitSHA, version.BuildDate = saved[0], saved[1], saved[2] })
+	version.Version, version.CommitSHA, version.BuildDate = "2026.3.0", "a1b2c3d", "2026-11-02"
+
+	s, _ := newTestServer(t)
+	rr := s.do(httptest.NewRequest(http.MethodGet, "/api/v1/version", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	// Decode into a map, not httpapi.VersionInfo, so the camelCase wire names
+	// the UI reads are checked too.
+	var got map[string]string
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	want := map[string]string{"version": "2026.3.0", "commit": "a1b2c3d", "buildDate": "2026-11-02"}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
 	}
 }
 
@@ -332,7 +385,7 @@ func TestHandleSearchPackages(t *testing.T) {
 		t.Fatalf("write manifest: %v", err)
 	}
 
-	srv, err := New(Config{TemplatesDir: t.TempDir(), ManifestPath: mpath, PackageReposPath: reposPath})
+	srv, err := New(Config{TemplatesDir: t.TempDir(), ManifestPath: mpath, PackageReposPath: reposPath, Auth: devAuth(t)})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -379,7 +432,7 @@ func TestHandleSearchPackagesByNames(t *testing.T) {
 	if err := os.WriteFile(mpath, []byte(manifest), 0o644); err != nil {
 		t.Fatalf("write manifest: %v", err)
 	}
-	srv, err := New(Config{TemplatesDir: t.TempDir(), ManifestPath: mpath, PackageReposPath: reposPath})
+	srv, err := New(Config{TemplatesDir: t.TempDir(), ManifestPath: mpath, PackageReposPath: reposPath, Auth: devAuth(t)})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -459,6 +512,7 @@ func TestHandleGetEdgePack(t *testing.T) {
 		ManifestPath:     manifestPath,
 		PackageReposPath: reposPath,
 		EdgePackPath:     packPath,
+		Auth:             devAuth(t),
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -576,6 +630,7 @@ func edgePackTestServer(t *testing.T) *Server {
 		ManifestPath:     filepath.Join(dir, "manifest.yaml"),
 		PackageReposPath: filepath.Join(dir, "package-repos.yaml"),
 		EdgePackPath:     filepath.Join(dir, "edge-pack.yaml"),
+		Auth:             devAuth(t),
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)

@@ -5,6 +5,7 @@ package service
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -72,7 +73,11 @@ type build struct {
 	Command      string          // exact command run, for the UI's troubleshoot panel
 	Summary      *ComposeSummary // image configuration summary, nil for YAML builds
 	CreatedAt    time.Time       // when the compose was started
-	LogFile      string          // on-disk log file path, written at finish
+	Owner        string          // authenticated caller this build is attributed to
+	// recordTerminal mirrors the build into the history store when it finishes.
+	// Nil on records reconstructed from disk, which are already final.
+	recordTerminal func(*build)
+	LogFile        string // on-disk log file path, written at finish
 	// DeltaPath is set only for a build started from an Advanced-mode override:
 	// the path of the generated extends delta this build actually runs against
 	// (TemplatePath, above). finish() re-resolves it into a self-contained
@@ -88,9 +93,12 @@ type build struct {
 	// reconstructed from disk history (an older record predates this field).
 	retry *retryInput
 	// tokenFile is the private file holding the GitHub token entered for this
-	// build, removed when the build process exits; "" when none was entered.
-	// Never persisted.
+	// build when it runs as a local child, removed when the process exits; ""
+	// when none was entered. oepToken holds the same token in memory for a
+	// build an Executor runs, read through ExecutorHandle.OEPInstallerToken and
+	// cleared when Run returns. Neither is persisted.
 	tokenFile string
+	oepToken  string
 	done      chan struct{} // closed when the build finishes
 
 	doneOnce sync.Once // guards close(done): both runBuild and the cancel watchdog can finish a build
@@ -121,6 +129,33 @@ type build struct {
 	// failed (cancellation-failure) or ICT reported leftover mounts/loop devices
 	// during its own cleanup (cleanup-failure). Surfaced to the API/UI.
 	residual *ResidualIssue
+	// meta carries backend-specific detail from an Executor (Jenkins worker and
+	// job URL, builder container name) through to GET /builds/{id}/details.
+	meta map[string]string
+}
+
+// putMeta records one backend-specific detail about this build.
+func (b *build) putMeta(key, value string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.meta == nil {
+		b.meta = make(map[string]string)
+	}
+	b.meta[key] = value
+}
+
+// snapshotMeta returns a copy of the executor metadata.
+func (b *build) snapshotMeta() map[string]string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.meta) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(b.meta))
+	for k, v := range b.meta {
+		out[k] = v
+	}
+	return out
 }
 
 // ResidualKind classifies why teardown may have left residue.
@@ -266,6 +301,17 @@ func (b *build) setPgidCheckCancel(pgid int) (recorded int, pending bool) {
 	return pgid, b.cancelRequested && b.status == StatusCancelling
 }
 
+// markRunning moves a build out of not-started. The local path does this inside
+// setPgidCheckCancel when it records the child's process group; an executor has
+// no process group here, so it needs its own way in.
+func (b *build) markRunning() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.status == StatusNotStarted {
+		b.status = StatusRunning
+	}
+}
+
 // currentPgid returns the recorded process-group id under lock (0 before the
 // child is spawned). Used by the cancel watchdog, which may re-signal after the
 // start race has resolved.
@@ -305,10 +351,14 @@ func (b *build) setResidual(kind ResidualKind, detail string) {
 type BuildRequest struct {
 	Compose *Selection
 	YAML    string
+	// Owner is the authenticated caller's key. Builds are attributed to it and
+	// history is filtered by it, so an empty owner means the build is invisible
+	// in history rather than visible to everyone.
+	Owner string
 	// OEPInstallerToken is a GitHub token entered for this build only, for a
 	// template whose systemConfig.oepInstaller files are in a private
 	// repository. It is never stored: not in the build record, so RetryBuild
-	// cannot resubmit it, and not in a log or template.
+	// cannot resubmit it, and not in a log, the template, or the database.
 	OEPInstallerToken string
 }
 
@@ -416,6 +466,10 @@ func (s *Service) StartBuild(req BuildRequest) (*BuildAccepted, error) {
 	if req.Compose != nil && mergeErr == nil {
 		sum := buildComposeSummary(*req.Compose, merged)
 		summary = &sum
+		// What compose returned for this selection (and the UI logged), so the download matches it.
+		if err := writeResolvedTemplate(buildRoot, merged); err != nil {
+			logger.Logger().Warnf("build %s: writing resolved template: %v", id, err)
+		}
 	}
 
 	// A compose selection carrying an override resolved to a generated delta
@@ -432,19 +486,26 @@ func (s *Service) StartBuild(req BuildRequest) (*BuildAccepted, error) {
 	// to the UI, and the forwarded proxy URLs may carry credentials. Only the
 	// raw cmdArgs reach exec.
 	name, cmdArgs := s.buildCommand(templatePath, workDir, cacheDir, overlay)
-	// A token entered for this build reaches it as the path of a private file,
-	// so only the path is on the command line that b.Command logs. A template
-	// that downloads nothing from the OEP Installer does not get it.
-	var tokenFile string
+
+	// A token entered for this build never touches the template or the record.
+	// A farm executor reads it from the handle while Run is in progress; the
+	// local child reads it from a private file, so only the path is on the
+	// command line that b.Command logs. A template that downloads nothing from
+	// the OEP Installer does not get it.
+	var tokenFile, token string
 	if req.OEPInstallerToken != "" && mergeErr == nil && s.oepInstallerInfo(merged).Uses {
-		tokenFile, err = s.writeOEPToken(req.OEPInstallerToken)
-		if err != nil {
-			s.releaseBuildSlot(id) // no child spawned; free the slot for the next start
-			logger.Logger().Errorf("build %s: %v", id, err)
-			return nil, newError(http.StatusInternalServerError, "WORKDIR",
-				"cannot store the GitHub token for the build")
+		if s.cfg.Executor != nil {
+			token = req.OEPInstallerToken
+		} else {
+			tokenFile, err = s.writeOEPToken(req.OEPInstallerToken)
+			if err != nil {
+				s.releaseBuildSlot(id) // no child spawned; free the slot for the next start
+				logger.Logger().Errorf("build %s: %v", id, err)
+				return nil, newError(http.StatusInternalServerError, "WORKDIR",
+					"cannot store the GitHub token for the build")
+			}
+			cmdArgs = append(cmdArgs, oepinstaller.TokenFileFlag, tokenFile)
 		}
-		cmdArgs = append(cmdArgs, oepinstaller.TokenFileFlag, tokenFile)
 	}
 	b := &build{
 		ID: id,
@@ -461,9 +522,13 @@ func (s *Service) StartBuild(req BuildRequest) (*BuildAccepted, error) {
 		Command:      redactedCommand(name, cmdArgs),
 		Summary:      summary,
 		CreatedAt:    createdAt,
+		Owner:        req.Owner,
 		retry:        retry,
 		tokenFile:    tokenFile,
-		done:         make(chan struct{}),
+		oepToken:     token,
+
+		recordTerminal: s.recordFinished,
+		done:           make(chan struct{}),
 	}
 
 	// Repoint TemplatePath at the merged, redacted archive before the build is
@@ -481,6 +546,7 @@ func (s *Service) StartBuild(req BuildRequest) (*BuildAccepted, error) {
 	if err := b.writeMeta(); err != nil {
 		logger.Logger().Warnf("build %s: writing initial meta: %v", id, err)
 	}
+	s.record(b)
 
 	go s.runBuild(b, name, cmdArgs)
 
@@ -521,7 +587,7 @@ func (s *Service) RetryBuild(id string) (*BuildAccepted, error) {
 				"template; neither is accepted any more, so retrying it would build something else. "+
 				"Start a new compose instead")
 	}
-	req := BuildRequest{YAML: b.retry.YAML}
+	req := BuildRequest{YAML: b.retry.YAML, Owner: b.Owner}
 	if b.retry.Compose != nil {
 		sel := *b.retry.Compose
 		req.Compose = &sel
@@ -576,6 +642,22 @@ func (s *Service) CancelBuild(id string) (*CancelAccepted, error) {
 			"build is not running (already finished or cancelling)")
 	}
 	b.appendLog("• cancel requested — signalling build to stop and clean up")
+
+	// An executor build has no local process group: ask the executor to stop it
+	// (Jenkins /stop, or `docker stop` with a grace period) and cancel the context
+	// its Run is blocked on.
+	if s.cfg.Executor != nil {
+		if err := s.cfg.Executor.Cancel(context.Background(), executorHandle{b: b, s: s}); err != nil {
+			detail := fmt.Sprintf("failed to cancel %s build: %v", s.cfg.Executor.Name(), err)
+			b.setResidual(residualCancellation, detail)
+			b.appendLog("ERROR " + detail)
+			logger.Logger().Warnf("build %s: %s", b.ID, detail)
+		}
+		if cancel := s.executorCancel(b.ID); cancel != nil {
+			cancel()
+		}
+		return &CancelAccepted{BuildID: b.ID, Status: StatusCancelling}, nil
+	}
 
 	// pgid 0 means cmd.Start hasn't recorded the group yet; runBuild delivers the
 	// signal itself as soon as it can (setPgidCheckCancel reports it as pending),
@@ -746,6 +828,11 @@ func (s *Service) WaitForInFlightBuilds(timeout time.Duration) {
 func (s *Service) CancelInFlightBuilds(setupGrace time.Duration) {
 	log := logger.Logger()
 	s.waitForBuildSetup(setupGrace)
+	// A farm or builder-container build is not a child of this process and holds
+	// none of this host's mounts, so shutdown leaves it running.
+	if s.cfg.Executor != nil {
+		return
+	}
 	for _, b := range s.tracker.all() {
 		transitioned, pgid := b.beginCancel()
 		if !transitioned {
@@ -1036,8 +1123,18 @@ func (s *Service) checkTemplateCredentials(templatePath string) error {
 	if err != nil {
 		return nil
 	}
-	if cerr := config.ValidateUserCredentials(merged.SystemConfig.Users); cerr != nil {
-		return fmt.Errorf("%w: %v", errCredentialRequired, cerr)
+	return missingCredentialError(merged.SystemConfig.Users)
+}
+
+// missingCredentialError names the first account left without a login, with
+// advice an API or Web UI client can act on. config.ValidateUserCredentials
+// applies the same rule but points at CLI flags these clients cannot pass.
+func missingCredentialError(users []config.UserConfig) error {
+	for _, u := range users {
+		if u.NeedsCredential() {
+			return fmt.Errorf("%w: user %s has no password or SSH public key; provide one with the build "+
+				"(the Web UI asks for it in the credentials dialog)", errCredentialRequired, u.Name)
+		}
 	}
 	return nil
 }
@@ -1226,6 +1323,16 @@ func (s *Service) runBuild(b *build, name string, cmdArgs []string) {
 	// reported done.
 	defer removeOEPToken(b.tokenFile)
 
+	// A configured Executor replaces the local ICT spawn entirely: the build runs
+	// on a Jenkins worker or in a builder container instead. Everything after
+	// this point — the log buffer, SSE, artifacts, history — is unchanged, which
+	// is the point of the seam.
+	if s.cfg.Executor != nil {
+		defer b.clearOEPToken()
+		s.runViaExecutor(b)
+		return
+	}
+
 	// ICT builds require root (chroot, mounts), so the build runs under sudo, and
 	// from the repo root since ICT resolves config/osv/... relative to cwd. The
 	// per-build --work-dir/--cache-dir keep outputs isolated.
@@ -1379,6 +1486,11 @@ func (b *build) finish(status BuildStatus, arts []Artifact, errMsg string) bool 
 	// persists concurrently (the shutdown cancel path in particular) can
 	// overwrite this with an earlier view of the build — see persist.
 	b.persist()
+	// Both runBuild's wait path and the cancel watchdog end up here, so this is
+	// the one point guaranteed to see a build reach its terminal state.
+	if b.recordTerminal != nil {
+		b.recordTerminal(b)
+	}
 	return true
 }
 
@@ -1408,25 +1520,14 @@ func (b *build) archiveMergedTemplate() {
 		logger.Logger().Warnf("build %s: re-resolving delta template for archive failed", b.ID)
 		return
 	}
-	data, err := config.MarshalTemplateYAML(config.RedactSensitiveData(merged))
-	if err != nil {
-		logger.Logger().Warnf("build %s: marshaling archived template: %v", b.ID, err)
-		return
-	}
-	// Publish atomically. The archive is written more than once per build — once
-	// up front, then again when the build concludes (or when the cancel watchdog
-	// gives up) — and the download handler reads the published path without any
-	// coordination with those writes. Writing in place would truncate the file
-	// first, so a download landing mid-rewrite would be served empty or partial
-	// YAML under a 200. A rename over the path is atomic, so a reader sees either
-	// the previous archive or the new one, never a half-written file.
-	archivePath := filepath.Join(b.RootDir, "template.yml")
-	if err := writeFileAtomic(archivePath, data, 0o600); err != nil {
+	// Published atomically: the archive is rewritten at start and again at the
+	// end, and the download handler reads it without coordinating with either.
+	if err := writeResolvedTemplate(b.RootDir, merged); err != nil {
 		logger.Logger().Warnf("build %s: writing archived template: %v", b.ID, err)
 		return
 	}
 	b.mu.Lock()
-	b.TemplatePath = archivePath
+	b.TemplatePath = resolvedTemplatePath(b.RootDir)
 	terminal := isTerminal(b.status)
 	b.mu.Unlock()
 	if terminal {
@@ -1434,6 +1535,21 @@ func (b *build) archiveMergedTemplate() {
 			logger.Logger().Warnf("build %s: writing archived template metadata: %v", b.ID, err)
 		}
 	}
+}
+
+// resolvedTemplatePath is where a build keeps its resolved, redacted template.
+func resolvedTemplatePath(rootDir string) string {
+	return filepath.Join(rootDir, "template.yml")
+}
+
+// writeResolvedTemplate renders merged exactly as compose returns it: redacted
+// and marshalled the same way.
+func writeResolvedTemplate(rootDir string, merged *config.ImageTemplate) error {
+	data, err := config.MarshalTemplateYAML(config.RedactSensitiveData(merged))
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(resolvedTemplatePath(rootDir), data, 0o600)
 }
 
 // writeFileAtomic writes data to path by staging it in a temporary file in the

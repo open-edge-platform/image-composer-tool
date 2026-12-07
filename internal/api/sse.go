@@ -12,6 +12,13 @@ import (
 	"github.com/open-edge-platform/image-composer-tool/internal/api/service"
 )
 
+// sseKeepAlive is how long the log stream may stay silent before it sends a
+// comment line. A build can go minutes without output (publishing artifacts,
+// say), and a proxy or NAT that sees no traffic for that long may drop the
+// connection without telling either end. The comment keeps it alive, and lets
+// the browser tell a quiet build from a dead connection. A var for tests.
+var sseKeepAlive = 15 * time.Second
+
 // handleBuildLogs streams a build's logs as Server-Sent Events. It replays any
 // buffered lines, follows new ones until the build finishes, then emits a
 // terminal `complete` or `error` event.
@@ -21,6 +28,9 @@ import (
 // hand-written handler (registered on the mux in routes()).
 func (s *Server) handleBuildLogs(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !s.requireOwner(w, r, id) {
+		return
+	}
 	b, ok := s.svc.Build(id)
 	if !ok {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "build not found")
@@ -38,8 +48,13 @@ func (s *Server) handleBuildLogs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 
 	sent := 0
+	lastWrite := time.Now()
 	lastPhase := ""
 	lastInstall := ""
+	// One filter per connection: it is stateful and the replay below starts from
+	// line 0 every time. It runs here rather than at ingest because DetectPhase and
+	// InstallProgress read the unfiltered buffer -- see logfilter.go.
+	filter := &logDisplayFilter{}
 	emit := func() {
 		lines := b.SnapshotLogs()
 		if len(lines) == sent {
@@ -51,7 +66,9 @@ func (s *Server) handleBuildLogs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for ; sent < len(lines); sent++ {
-			sendEvent(w, "log", map[string]string{"message": lines[sent]})
+			for _, display := range filter.apply(lines[sent]) {
+				sendEvent(w, "log", map[string]string{"message": display})
+			}
 		}
 		// Derive and emit the current build phase (+ install progress) when it
 		// changes, so the UI stepper can advance. Best-effort, log-derived.
@@ -67,6 +84,7 @@ func (s *Server) handleBuildLogs(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 		flusher.Flush()
+		lastWrite = time.Now()
 	}
 
 	emit()          // replay buffered history
@@ -80,9 +98,19 @@ func (s *Server) handleBuildLogs(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-ticker.C:
 			emit()
+			if time.Since(lastWrite) >= sseKeepAlive {
+				fmt.Fprint(w, ": keep-alive\n\n")
+				flusher.Flush()
+				lastWrite = time.Now()
+			}
 		case <-b.Done():
 			emit() // drain remaining lines
 			res := b.Result()
+			// A build that died before ICT ever started would otherwise show
+			// "setting up infra" followed by silence.
+			for _, display := range filter.finish(res.Status != service.StatusSuccess) {
+				sendEvent(w, "log", map[string]string{"message": display})
+			}
 			if res.Status == service.StatusSuccess {
 				// Ensure the stepper shows completion.
 				sendEvent(w, "phase", map[string]any{"phase": "done"})
@@ -97,7 +125,7 @@ func (s *Server) handleBuildLogs(w http.ResponseWriter, r *http.Request) {
 				// warning so the UI can point the user at manual remediation.
 				payload := map[string]any{
 					"status":    string(res.Status),
-					"message":   res.ErrMsg,
+					"message":   sanitiseErr(res.ErrMsg),
 					"artifacts": fromArtifacts(res.Artifacts),
 				}
 				if r := fromResidual(res.Residual); r != nil {

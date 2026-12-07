@@ -46,18 +46,23 @@ func (h *BuildHandle) Done() <-chan struct{} { return h.b.done }
 // and log-file path.
 func (h *BuildHandle) Result() Result { return h.b.snapshot() }
 
-// TemplateFile returns the on-disk path and display name of the resolved
-// template that was built, for the template-download handler. Returns a 404
-// *Error when no template was recorded for the build.
+// TemplateFile returns the on-disk path and display name of the build's template
+// for the download handler: the resolved copy written at start (the YAML compose
+// returned for the selection) when there is one, else the file that was built.
+// Returns a 404 *Error when neither is recorded.
 func (h *BuildHandle) TemplateFile() (path, name string, err error) {
-	if h.b.TemplatePath == "" {
+	path = h.b.TemplatePath
+	if h.b.RootDir != "" && fileExists(resolvedTemplatePath(h.b.RootDir)) {
+		path = resolvedTemplatePath(h.b.RootDir)
+	}
+	if path == "" {
 		return "", "", newError(http.StatusNotFound, "NOT_FOUND", "no template recorded for this build")
 	}
 	name = h.b.Template
 	if name == "" {
-		name = filepath.Base(h.b.TemplatePath)
+		name = filepath.Base(path)
 	}
-	return h.b.TemplatePath, name, nil
+	return path, name, nil
 }
 
 // LogFilePath returns the persisted compose-log path and whether it exists on

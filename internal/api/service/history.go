@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/open-edge-platform/image-composer-tool/internal/api/store"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/logger"
 )
 
@@ -21,23 +22,24 @@ import (
 // completion; meta.json records its path in LogFile so past builds can offer it
 // for download alongside their configuration summary and artifacts.
 type buildMeta struct {
-	ID       string `json:"id"`
-	Status   string `json:"status"`
-	Template string `json:"template"`
-	// TemplatePath is the on-disk template the build ran against. Persisted so a
-	// build reconstructed after a restart can still serve it for download and
-	// report its location — without it TemplateFile() had nothing to resolve, and
-	// the template download 404'd for every past build.
-	TemplatePath string          `json:"templatePath,omitempty"`
-	Command      string          `json:"command"`
-	CreatedAt    time.Time       `json:"createdAt"`
-	Summary      *ComposeSummary `json:"summary,omitempty"`
-	Artifacts    []Artifact      `json:"artifacts,omitempty"`
-	ErrMsg       string          `json:"errMsg,omitempty"`
-	LogFile      string          `json:"logFile,omitempty"`
+	ID        string          `json:"id"`
+	Status    string          `json:"status"`
+	Template  string          `json:"template"`
+	Command   string          `json:"command"`
+	CreatedAt time.Time       `json:"createdAt"`
+	Summary   *ComposeSummary `json:"summary,omitempty"`
+	// Owner is the identity that started the build. Persisted so a restart can
+	// still tell whose build this was; a record without one is shown to nobody.
+	Owner     string     `json:"owner,omitempty"`
+	Artifacts []Artifact `json:"artifacts,omitempty"`
+	ErrMsg    string     `json:"errMsg,omitempty"`
+	LogFile   string     `json:"logFile,omitempty"`
 	// Residual outlives the process on purpose: leftover mounts and loop devices
 	// survive a server restart, so the remediation hint must too.
 	Residual *ResidualIssue `json:"residual,omitempty"`
+	// Executor is persisted for the same reason: after a restart the history list
+	// should still say which worker ran a build, and the tracker is in memory.
+	Executor map[string]string `json:"executor,omitempty"`
 	// Retry is what this build was resolved from (credentials/new-user passwords
 	// already hashed), persisted so RetryBuild still works on a build reconstructed
 	// after a restart instead of reporting it as predating retry support. Written
@@ -124,18 +126,19 @@ func (b *build) writeMetaLocked() error {
 	}
 	res := b.snapshot()
 	m := buildMeta{
-		ID:           b.ID,
-		Status:       string(res.Status),
-		Template:     b.Template,
-		TemplatePath: res.TemplatePath,
-		Command:      b.Command,
-		CreatedAt:    b.CreatedAt,
-		Summary:      b.Summary,
-		Artifacts:    res.Artifacts,
-		ErrMsg:       res.ErrMsg,
-		LogFile:      res.LogFile,
-		Residual:     res.Residual,
-		Retry:        b.retry,
+		ID:        b.ID,
+		Status:    string(res.Status),
+		Template:  b.Template,
+		Command:   b.Command,
+		CreatedAt: b.CreatedAt,
+		Summary:   b.Summary,
+		Owner:     b.Owner,
+		Artifacts: res.Artifacts,
+		ErrMsg:    res.ErrMsg,
+		LogFile:   res.LogFile,
+		Residual:  res.Residual,
+		Executor:  b.snapshotMeta(),
+		Retry:     b.retry,
 	}
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
@@ -193,43 +196,25 @@ func buildFromMeta(rootDir string, m buildMeta) *build {
 	close(done)
 	status, errMsg := reconcileInterrupted(BuildStatus(m.Status), m.ErrMsg)
 	b := &build{
-		ID:           m.ID,
-		RootDir:      rootDir,
-		WorkDir:      filepath.Join(rootDir, "work"),
-		CacheDir:     filepath.Join(rootDir, "cache"),
-		Template:     m.Template,
-		TemplatePath: templatePathFromMeta(rootDir, m),
-		Command:      m.Command,
-		Summary:      m.Summary,
-		CreatedAt:    m.CreatedAt,
-		LogFile:      m.LogFile,
-		done:         done,
-		status:       status,
-		artifacts:    m.Artifacts,
-		errMsg:       errMsg,
-		residual:     m.Residual,
-		retry:        m.Retry,
+		ID:        m.ID,
+		RootDir:   rootDir,
+		WorkDir:   filepath.Join(rootDir, "work"),
+		CacheDir:  filepath.Join(rootDir, "cache"),
+		Template:  m.Template,
+		Command:   m.Command,
+		Summary:   m.Summary,
+		CreatedAt: m.CreatedAt,
+		Owner:     m.Owner,
+		LogFile:   m.LogFile,
+		done:      done,
+		status:    status,
+		artifacts: m.Artifacts,
+		errMsg:    errMsg,
+		residual:  m.Residual,
+		retry:     m.Retry,
+		meta:      m.Executor,
 	}
 	return b
-}
-
-// templatePathFromMeta resolves the template path for a reconstructed build.
-//
-// meta.json records it directly for anything written since that field existed.
-// An older record has it empty, so fall back to the archived copy an
-// override build leaves at <root>/template.yml. A build against a curated
-// template has no archive and keeps an empty path, which TemplateFile() then
-// reports as "no template recorded" — the honest answer, since the curated file
-// it ran against may since have moved or changed.
-func templatePathFromMeta(rootDir string, m buildMeta) string {
-	if m.TemplatePath != "" {
-		return m.TemplatePath
-	}
-	archived := filepath.Join(rootDir, "template.yml")
-	if fileExists(archived) {
-		return archived
-	}
-	return ""
 }
 
 // reconcileInterrupted maps a persisted non-terminal status to a terminal one.
@@ -295,45 +280,69 @@ type HistoryItem struct {
 	Template  string
 	CreatedAt time.Time
 	Summary   *ComposeSummary
+	// Worker names the Jenkins worker that ran the build, so a history row can
+	// be labelled without fetching its details. Empty for non-farm builds.
+	Worker string
 }
 
 // ListBuilds returns the compose history newest-first. It merges live in-memory
 // builds (authoritative for status) with meta.json records on disk (so history
 // survives restarts).
-func (s *Service) ListBuilds() []HistoryItem {
+// ListBuilds returns one owner's compose history, newest-first. It merges the
+// persisted index with live in-memory builds, which are authoritative for status.
+//
+// owner is required rather than optional: an unfiltered listing is not something
+// this API should be able to express, so there is no argument value that returns
+// everybody's builds. An empty owner returns nothing.
+func (s *Service) ListBuilds(owner string) []HistoryItem {
+	if owner == "" {
+		return []HistoryItem{}
+	}
 	seen := make(map[string]HistoryItem)
 
-	// Disk records first (may be stale), then overlay live in-memory builds.
-	entries, _ := os.ReadDir(s.buildsRoot())
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		rootDir := filepath.Join(s.buildsRoot(), e.Name())
-		data, err := os.ReadFile(metaPath(rootDir))
-		if err != nil {
-			continue // no meta.json (e.g. a build dir from before this feature)
-		}
-		var m buildMeta
-		if err := json.Unmarshal(data, &m); err != nil || m.ID == "" {
-			continue
-		}
-		// A disk record still marked non-terminal belongs to a build the previous
-		// server was running; report it as interrupted rather than live. Live builds
-		// are overlaid below, so a genuinely running build is not affected by this.
-		// Without it the UI adopts a dead record as the in-flight compose.
-		status, _ := reconcileInterrupted(BuildStatus(m.Status), m.ErrMsg)
-		seen[m.ID] = HistoryItem{
-			ID:        m.ID,
-			Status:    status,
-			Template:  m.Template,
-			CreatedAt: m.CreatedAt,
-			Summary:   m.Summary,
+	for _, it := range s.historyFromStore(owner) {
+		seen[it.ID] = it
+	}
+
+	// Without a store, fall back to scanning meta.json. Records written before
+	// builds carried an owner have none, and stay hidden rather than being shown
+	// to whoever asks first.
+	if s.cfg.Store == nil {
+		entries, _ := os.ReadDir(s.buildsRoot())
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			rootDir := filepath.Join(s.buildsRoot(), e.Name())
+			data, err := os.ReadFile(metaPath(rootDir))
+			if err != nil {
+				continue // no meta.json (e.g. a build dir from before this feature)
+			}
+			var m buildMeta
+			if err := json.Unmarshal(data, &m); err != nil || m.ID == "" || m.Owner != owner {
+				continue
+			}
+			// A disk record still marked non-terminal belongs to a build the previous
+			// server was running; report it as interrupted rather than live. Live builds
+			// are overlaid below, so a genuinely running build is not affected by this.
+			// Without it the UI adopts a dead record as the in-flight compose.
+			status, _ := reconcileInterrupted(BuildStatus(m.Status), m.ErrMsg)
+			seen[m.ID] = HistoryItem{
+				ID:        m.ID,
+				Status:    status,
+				Template:  m.Template,
+				CreatedAt: m.CreatedAt,
+				Summary:   m.Summary,
+				Worker:    m.Executor["worker"],
+			}
 		}
 	}
 
 	// Overlay live builds — their status/artifacts are authoritative.
 	for _, b := range s.tracker.all() {
+		if b.Owner != owner {
+			continue
+		}
 		res := b.snapshot()
 		seen[b.ID] = HistoryItem{
 			ID:        b.ID,
@@ -341,6 +350,7 @@ func (s *Service) ListBuilds() []HistoryItem {
 			Template:  b.Template,
 			CreatedAt: b.CreatedAt,
 			Summary:   b.Summary,
+			Worker:    b.snapshotMeta()["worker"],
 		}
 	}
 
@@ -351,6 +361,10 @@ func (s *Service) ListBuilds() []HistoryItem {
 	sort.Slice(items, func(i, j int) bool {
 		return items[i].CreatedAt.After(items[j].CreatedAt)
 	})
+	// The live overlay can add builds beyond the store's most recent, so trim to the same limit.
+	if len(items) > store.ListLimit {
+		items = items[:store.ListLimit]
+	}
 	return items
 }
 
@@ -358,44 +372,56 @@ func (s *Service) ListBuilds() []HistoryItem {
 // in its collapsible "Build details" panel: the exact command, the resolved
 // template, and the per-build work/cache directories.
 type BuildDetails struct {
-	BuildID      string
-	Status       BuildStatus
-	Command      string
-	Template     string
-	TemplateURL  string
-	TemplatePath string // on-disk path of the template this build ran against
-	WorkDir      string
-	CacheDir     string
-	Summary      *ComposeSummary
-	HasLogFile   bool // a downloadable log file exists on disk
-	ErrMsg       string
-	Artifacts    []Artifact     // partial outputs on fail/cancel (with on-disk path)
-	Residual     *ResidualIssue // teardown-residue warning for manual remediation
+	BuildID     string
+	Status      BuildStatus
+	Command     string
+	Template    string
+	TemplateURL string
+	WorkDir     string
+	CacheDir    string
+	Summary     *ComposeSummary
+	HasLogFile  bool // a downloadable log file exists on disk
+	ErrMsg      string
+	Artifacts   []Artifact     // partial outputs on fail/cancel (with on-disk path)
+	Residual    *ResidualIssue // teardown-residue warning for manual remediation
+	// Executor records where the build ran when a build backend was configured.
+	// Nil for a build against this machine's own ICT binary.
+	Executor  map[string]string
+	CreatedAt time.Time
 }
 
 // BuildDetails returns the command and paths for a build so the UI can show
 // exactly what ran and offer the template for download. Returns a 404 *Error
 // when the build is unknown.
-func (s *Service) BuildDetails(id string) (*BuildDetails, error) {
+func (s *Service) BuildDetails(id, owner string) (*BuildDetails, error) {
+	if !s.owns(id, owner) {
+		// Deliberately the same error a genuinely missing build produces: telling a
+		// caller that somebody else's build exists is itself a disclosure.
+		return nil, newError(http.StatusNotFound, "NOT_FOUND", "build not found")
+	}
 	b, ok := s.getBuild(id)
+	if !ok {
+		b, ok = s.buildFromHistory(id, owner)
+	}
 	if !ok {
 		return nil, newError(http.StatusNotFound, "NOT_FOUND", "build not found")
 	}
 	res := b.snapshot()
 	return &BuildDetails{
-		BuildID:      id,
-		Status:       res.Status,
-		Command:      b.Command,
-		Template:     b.Template,
-		TemplateURL:  "/api/v1/builds/" + id + "/template",
-		TemplatePath: res.TemplatePath,
-		WorkDir:      b.WorkDir,
-		CacheDir:     b.CacheDir,
-		Summary:      b.Summary,
-		HasLogFile:   res.LogFile != "" && fileExists(res.LogFile),
-		ErrMsg:       res.ErrMsg,
-		Artifacts:    res.Artifacts,
-		Residual:     res.Residual,
+		BuildID:     id,
+		Status:      res.Status,
+		Command:     b.Command,
+		Template:    b.Template,
+		TemplateURL: "/api/v1/builds/" + id + "/template",
+		WorkDir:     b.WorkDir,
+		CacheDir:    b.CacheDir,
+		Summary:     b.Summary,
+		HasLogFile:  res.LogFile != "" && fileExists(res.LogFile),
+		ErrMsg:      res.ErrMsg,
+		Artifacts:   res.Artifacts,
+		Residual:    res.Residual,
+		Executor:    b.snapshotMeta(),
+		CreatedAt:   b.CreatedAt,
 	}, nil
 }
 
@@ -408,8 +434,14 @@ type ArtifactList struct {
 
 // BuildArtifacts returns the output artifacts for a build. Returns a 404 *Error
 // when the build is unknown. The artifact slice is always non-nil.
-func (s *Service) BuildArtifacts(id string) (*ArtifactList, error) {
+func (s *Service) BuildArtifacts(id, owner string) (*ArtifactList, error) {
+	if !s.owns(id, owner) {
+		return nil, newError(http.StatusNotFound, "NOT_FOUND", "build not found")
+	}
 	b, ok := s.getBuild(id)
+	if !ok {
+		b, ok = s.buildFromHistory(id, owner)
+	}
 	if !ok {
 		return nil, newError(http.StatusNotFound, "NOT_FOUND", "build not found")
 	}
