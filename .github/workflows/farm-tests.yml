@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+# Runs the build farm's script tests whenever farm/ changes: farm/tests/run.sh
+# (scripts/*.sh against stub docker, curl and sudo) and shellcheck. The tests
+# that need genuinely root-owned files use the runner's docker and ubuntu:24.04.
+name: Farm Tests
+
+on:
+  pull_request:
+    paths:
+      - 'farm/**'
+      - '.github/workflows/farm-tests.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'farm/**'
+      - '.github/workflows/farm-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  farm-tests:
+    name: Farm script tests and shellcheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pull the image the root-owned-file tests use
+        run: docker pull ubuntu:24.04
+
+      - name: Run farm/tests/run.sh
+        run: farm/tests/run.sh
+
+      - name: Shellcheck
+        run: |
+          shellcheck --version
+          shellcheck farm/scripts/*.sh farm/tests/run.sh

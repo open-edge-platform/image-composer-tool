@@ -1,0 +1,205 @@
+#!groovy
+//
+// Seed for the ICT worker farm: (re)generates WORKER_COUNT identical jobs
+//   <BASE_FOLDER>/workers/worker-01 ... worker-<WORKER_COUNT>
+// each running farm/pipelines/worker/Jenkinsfile from this repository. Re-run
+// it after changing WORKER_COUNT, BUILDER_IMAGE or config/farm.yaml.
+//
+// BUILDER_IMAGE is the ICT image the farm builds with: every run stamps it
+// into each worker as the default of the worker's own BUILDER_IMAGE.
+//
+// Set it up as a "Pipeline script from SCM" job on this repository with Script
+// Path farm/pipelines/worker-seed/Jenkinsfile, inside the folder that should
+// hold the farm: BASE_FOLDER defaults to the seed's own folder.
+//
+// No shared library is loaded; configuration comes from this repository via
+// readTrusted, as in pipelines/worker/Jenkinsfile.
+
+// The farm's directory in this repository. readTrusted paths and the workers'
+// Script Path start at the repository root; keep it in step with farmDir in
+// pipelines/worker/Jenkinsfile.
+def farmDir      = 'farm'
+def farm         = readYaml(text: readTrusted("${farmDir}/config/farm.yaml"))
+// What BUILDER_IMAGE starts out as, and what an empty one means.
+def defaultImage = readTrusted("${farmDir}/config/ict-builder-image.txt").trim()
+
+def jobName    = env.JOB_NAME
+def seedFolder = jobName.contains('/') ? jobName.substring(0, jobName.lastIndexOf('/')) : ''
+
+// Filled by GENERATE WORKERS, read by TRIGGER PARAMS BUILDS.
+def plan = []
+
+pipeline {
+    agent { node { label farm.worker.nodeLabel } }
+    options {
+        timestamps()
+        buildDiscarder(logRotator(numToKeepStr: '30'))
+        skipDefaultCheckout()
+    }
+    parameters {
+        string(name: 'BASE_FOLDER', defaultValue: seedFolder, trim: true,
+               description: 'Existing Jenkins folder to create the workers/ sub-folder in. Defaults to the folder holding this seed job; empty means the Jenkins root. Changing it on a later run DELETEs the workers generated under the previous folder.')
+        string(name: 'WORKER_COUNT', defaultValue: farm.seed.workerCount, trim: true,
+               description: 'How many worker jobs to (re)generate, 1 to 99. Lowering it DELETEs the trimmed workers.')
+        string(name: 'FARM_BRANCH', defaultValue: farm.seed.branch, trim: true,
+               description: "Branch of ${farm.seed.repoUrl} the generated workers load ${farmDir}/pipelines/worker/Jenkinsfile from.")
+        // Unlike the others, BUILDER_IMAGE defaults to the previous run's value:
+        // it is this farm's setting, and a re-run for another reason (a new
+        // WORKER_COUNT, say) must not silently move every worker off it.
+        string(name: 'BUILDER_IMAGE', defaultValue: params.BUILDER_IMAGE ?: defaultImage, trim: true,
+               description: "ICT image this farm builds with: the seed makes it the default BUILDER_IMAGE of every worker, which a single build can still override. Every build pulls it afresh, so a moving tag such as :latest is followed. Keeps the previous run's value; empty means ${defaultImage} (${farmDir}/config/ict-builder-image.txt).")
+        booleanParam(name: 'DRY_RUN', defaultValue: false,
+               description: 'Print the planned Job DSL without applying it.')
+        booleanParam(name: 'TRIGGER_PARAMS_BUILD', defaultValue: true,
+               description: 'After (re)generating jobs, queue a PARAMS_ONLY=true build of each so the worker Jenkinsfile re-applies its parameter defaults. Also proves every worker can load its pipeline.')
+    }
+
+    stages {
+        stage('GENERATE WORKERS') {
+            steps {
+                script {
+                    // `?:` because params are empty on a job's very first build.
+                    def workerCount = 0
+                    try {
+                        workerCount = Integer.parseInt(params.WORKER_COUNT ?: farm.seed.workerCount)
+                    } catch (NumberFormatException e) {
+                        // falls through to the range check
+                    }
+                    // Two-digit names throughout, so growing or shrinking the
+                    // farm never renames (DELETE + recreate) existing workers.
+                    if (workerCount < 1 || workerCount > 99) {
+                        error("WORKER_COUNT must be an integer from 1 to 99, got '${params.WORKER_COUNT}'")
+                    }
+
+                    def baseFolder   = (params.BASE_FOLDER == null ? seedFolder : params.BASE_FOLDER).replaceAll(/^\/+|\/+$/, '')
+                    def workerFolder = baseFolder ? "${baseFolder}/${farm.seed.workerFolder}" : farm.seed.workerFolder
+                    def farmBranch   = params.FARM_BRANCH ?: farm.seed.branch
+                    def builderImage = params.BUILDER_IMAGE ?: defaultImage
+                    // It lands on every worker's docker command line, where a
+                    // leading - would be read as an option.
+                    if (!(builderImage ==~ /[^\s-]\S*/)) {
+                        error("BUILDER_IMAGE must be one image reference such as ${defaultImage}, got '${builderImage}'")
+                    }
+
+                    (1..workerCount).each { i ->
+                        def name = "${farm.seed.jobPrefix}${String.format('%02d', i)}"
+                        plan << [path: "${workerFolder}/${name}", workspace: workerWorkspace(farm, name)]
+                    }
+                    echo "Planning ${plan.size()} worker job(s) on ${farm.seed.repoUrl}@${farmBranch}, " +
+                         "with BUILDER_IMAGE defaulting to ${builderImage}:\n  - " +
+                         plan.collect { it.path }.join('\n  - ')
+
+                    def dsl = renderJobDsl(farm, farmDir, farmBranch, workerFolder, plan)
+                    if (params.DRY_RUN) {
+                        echo "DRY_RUN=true -> not applying Job DSL. Preview, run with builderImage = '${builderImage}':\n${dsl}"
+                        // Job DSL decides what to DELETE by diffing against
+                        // the last *successful* seed build. A dry run that
+                        // ended SUCCESS would hide that build's record, and
+                        // the next real run would orphan any workers it
+                        // drops instead of deleting them.
+                        currentBuild.result = 'NOT_BUILT'
+                        return
+                    }
+                    jobDsl(
+                        scriptText:        dsl,
+                        // A variable of the script, not part of its text: script
+                        // approval is by text, so a new BUILDER_IMAGE needs no
+                        // new approval.
+                        additionalParameters: [builderImage: builderImage],
+                        // DELETE workers dropped from the plan, so lowering
+                        // WORKER_COUNT actually shrinks the farm.
+                        removedJobAction:  'DELETE',
+                        removedViewAction: 'IGNORE',
+                        lookupStrategy:    'JENKINS_ROOT',
+                        ignoreExisting:    false,
+                    )
+                    echo "Generated/updated ${plan.size()} worker job(s)."
+                }
+            }
+        }
+
+        stage('TRIGGER PARAMS BUILDS') {
+            when { expression { !params.DRY_RUN && params.TRIGGER_PARAMS_BUILD != false } }
+            steps {
+                script {
+                    plan.each { item ->
+                        echo "  -> ${item.path}"
+                        build(
+                            job:        "/${item.path}",
+                            parameters: [booleanParam(name: 'PARAMS_ONLY', value: true)],
+                            wait:       false,
+                            propagate:  false,
+                        )
+                    }
+                    echo "Queued a PARAMS_ONLY build of ${plan.size()} worker(s) (fire-and-forget)."
+                }
+            }
+        }
+    }
+}
+
+// Default CUSTOM_WORKSPACE of a worker. pipelines/worker/Jenkinsfile derives
+// the same path from its own job name; keep the two in step.
+def workerWorkspace(Map farm, String workerName) {
+    return "${farm.workspace.root}/${farm.workspace.prefix}${workerName.replaceAll(/[^A-Za-z0-9]/, '_')}/"
+}
+
+// The Job DSL script, built as plain text so the build log shows exactly what
+// gets applied; only builderImage is left to the variable jobDsl() binds.
+// Only <BASE_FOLDER>/workers and its jobs are generated, never BASE_FOLDER
+// itself: Job DSL deletes whatever a seed stops generating, so owning
+// BASE_FOLDER would put every other job in it at risk the day BASE_FOLDER
+// changes.
+//
+// The worker Jenkinsfile re-declares every parameter here on each build, so
+// these definitions only last until the worker's next build. BUILDER_IMAGE
+// alone is defined here and nowhere else: Declarative leaves a parameter it
+// did not declare, default and all, as it is, so the default stamped here is
+// the one every worker keeps.
+def renderJobDsl(Map farm, String farmDir, String farmBranch, String workerFolder, List plan) {
+    def builderImageHelp = 'ICT image this build pulls and builds in. Its default is the BUILDER_IMAGE of the ' +
+                           'worker seed, which every seed run stamps here; change it to try another image on ' +
+                           'one build. Pulled afresh for every build, so a moving tag such as :latest is ' +
+                           "followed. Empty means the image in ${farmDir}/config/ict-builder-image.txt."
+    def lines = ["folder(${dslString(workerFolder)})"]
+    plan.each { item ->
+        def description = "Generated by the ICT worker farm's seed. Identical to every other worker except " +
+                          "CUSTOM_WORKSPACE=${item.workspace}. Paste TEMPLATE_YAML and build; " +
+                          "changes made here are overwritten by the next seed run."
+        lines << """
+pipelineJob(${dslString(item.path)}) {
+    description(${dslString(description)})
+    parameters {
+        stringParam('NODE_LABEL', ${dslString(farm.worker.nodeLabel)}, '')
+        stringParam('CUSTOM_WORKSPACE', ${dslString(item.workspace)}, '')
+        booleanParam('CLEANWS', true, '')
+        booleanParam('PARAMS_ONLY', false, '')
+        textParam('TEMPLATE_YAML', '', '')
+        textParam('ICT_BUILD_CMD', ${dslString(farm.worker.ictBuildCmd)}, '')
+        stringParam('BUILDER_IMAGE', builderImage, ${dslString(builderImageHelp)})
+    }
+    definition {
+        cpsScm {
+            lightweight(true)
+            scriptPath(${dslString("${farmDir}/pipelines/worker/Jenkinsfile")})
+            scm {
+                git {
+                    remote {
+                        url(${dslString(farm.seed.repoUrl)})
+                        credentials(${dslString(farm.seed.credentialsId)})
+                    }
+                    branch(${dslString(farmBranch)})
+                }
+            }
+        }
+    }
+}"""
+    }
+    return lines.join('\n')
+}
+
+// A Groovy string literal for the Job DSL script: triple single quotes, so
+// newlines and $ pass through verbatim, with backslashes and quotes escaped.
+def dslString(value) {
+    return "'''" + "${value ?: ''}".replace('\\', '\\\\').replace("'", "\\'") + "'''"
+}

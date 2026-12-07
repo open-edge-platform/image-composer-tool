@@ -117,13 +117,16 @@ image or corrupt generated configuration:
   or to the template carried on the ISO.
 * A token entered in the Web UI for one build travels in the build request,
   beside the selection rather than in it, so it is not stored with the build
-  for **Retry**. The server keeps it in memory, writes it to a mode `0600` file
-  under the work directory's `.oep-installer-tokens/<server PID>/` for that
-  build's `--oep-installer-token-file`, and deletes the file when the build
-  process exits. At start, a server deletes the files of servers that are no
-  longer running (left by one that stopped mid-build), but not those of another
-  server still running on the same work directory. The token is not in the build's command line, log, history record, or
-  archived template, and the browser sends it once and does not keep it.
+  for **Retry**. `ict-server` keeps it in memory until the build ends and
+  passes it to the farm worker as the job's `OEP_INSTALLER_TOKEN` password
+  parameter. The worker writes it to a mode `0600` file, mounts that read-only
+  into the build container as `ICT_OEP_INSTALLER_TOKEN_FILE`, and deletes the
+  file when the build ends. Jenkins masks the parameter on the build's page but,
+  as with every password parameter, keeps its value encrypted in the build's
+  record on the controller, so whoever administers that Jenkins can read it
+  while the record exists. The token is not in the build's command line, log,
+  history record, or archived template, and the browser sends it once and does
+  not keep it.
 * The template carried on the ISO references provisioning inputs through
   their on-ISO copies; build-host paths of scripts, cloud-init files, and SSH
   key files are not included.

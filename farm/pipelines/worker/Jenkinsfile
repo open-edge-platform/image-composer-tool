@@ -1,0 +1,136 @@
+#!groovy
+//
+// ICT farm worker: builds one ICT image from a pasted TEMPLATE_YAML and
+// publishes the artefacts to Artifactory.
+//
+// pipelines/worker-seed/Jenkinsfile generates the worker jobs (worker-01,
+// worker-02, ...), and all of them run this file. Workers are identical except
+// for their default CUSTOM_WORKSPACE, so concurrent builds never share a
+// scratch directory. They are meant for ad-hoc runs: paste a template, tweak
+// the parameters, build.
+//
+// The build runs in an ephemeral container of the ICT image named by the
+// BUILDER_IMAGE parameter, pulled afresh for every build (image-composer-tool's
+// build/ict/Dockerfile; see scripts/run-ict-builder.sh). ICT is compiled into
+// the image. Whatever ICT writes as root goes away with the container; only
+// upload/ comes back to the agent, owned by the agent user.
+//
+// No shared library is loaded. Configuration and scripts come from this
+// repository, at the revision this file was loaded from, via readTrusted,
+// which needs neither an agent nor a checkout.
+
+// The farm's directory in this repository. readTrusted paths start at the
+// repository root; keep it in step with farmDir in the seed's Jenkinsfile.
+def farmDir      = 'farm'
+def farm         = readYaml(text: readTrusted("${farmDir}/config/farm.yaml"))
+def defaultImage = readTrusted("${farmDir}/config/ict-builder-image.txt").trim()
+def scripts = [
+    reclaim: readTrusted("${farmDir}/scripts/reclaim-workspace.sh"),
+    build:   readTrusted("${farmDir}/scripts/run-ict-builder.sh"),
+    publish: readTrusted("${farmDir}/scripts/artifactory-upload.sh"),
+]
+
+// Same formula as workerWorkspace() in pipelines/worker-seed/Jenkinsfile, so
+// the default the seed stamped survives the parameters{} refresh below.
+def defaultWorkspace = "${farm.workspace.root}/${farm.workspace.prefix}" +
+                       "${env.JOB_BASE_NAME.replaceAll(/[^A-Za-z0-9]/, '_')}/"
+def buildStamp = new Date().format('yyyyMMdd-HHmm')
+
+// BUILDER_IMAGE is left out of parameters{} below on purpose; do not add it.
+// The seed defines it on this job, with the seed's own BUILDER_IMAGE as its
+// default. Declarative rewrites every parameter declared here, default
+// included, on each build, but keeps one it did not declare as it is, so the
+// seed's default stays. Unlike CUSTOM_WORKSPACE's, that default cannot be
+// worked out again here. A job the seed has not stamped yet, or an empty
+// value, builds with config/ict-builder-image.txt's image.
+def builderImage = params.BUILDER_IMAGE?.trim() ?: defaultImage
+
+pipeline {
+    agent {
+        node {
+            label           "${params.NODE_LABEL       ?: farm.worker.nodeLabel}"
+            customWorkspace "${params.CUSTOM_WORKSPACE ?: defaultWorkspace}"
+        }
+    }
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '90', artifactDaysToKeepStr: '30'))
+        skipDefaultCheckout()
+    }
+    parameters {
+        string(name: 'NODE_LABEL',       defaultValue: farm.worker.nodeLabel, description: 'Jenkins agent label.')
+        string(name: 'CUSTOM_WORKSPACE', defaultValue: defaultWorkspace,      description: "Agent's custom workspace path.")
+
+        booleanParam(name: 'CLEANWS',     defaultValue: true,  description: 'Clean workspace before build.')
+        booleanParam(name: 'PARAMS_ONLY', defaultValue: false, description: 'Evaluate/refresh defaults and exit.')
+
+        text(name:   'TEMPLATE_YAML', defaultValue: '',                      description: 'Full raw content of the ICT template YAML to build. Paste-and-tweak just like a local YAML you would hand to `ict build`.')
+        text(name:   'ICT_BUILD_CMD', defaultValue: farm.worker.ictBuildCmd, description: 'The build command: `image-composer-tool build [FLAGS] image-templates/_ict_qa_active.yml`, where TEMPLATE_YAML is written. Add or remove flags freely (--verbose, --dotfile, --baseline-image, --no-inspect, ...); the rest must stay as it is.')
+        // A password parameter: Jenkins masks it on the build page and in the
+        // API. The build reads it from a private file, never from the console.
+        password(name: 'OEP_INSTALLER_TOKEN', defaultValue: '', description: 'GitHub token for a template whose systemConfig.oepInstaller files are in a private repository. Used by this build only; not stored, not logged.')
+    }
+
+    stages {
+
+        stage('PARAMS_ONLY') {
+            when { expression { params.PARAMS_ONLY == true } }
+            steps { echo 'PARAMS_ONLY=true -> defaults refreshed; skipping build.' }
+        }
+
+        stage('CLEAN') {
+            when { expression { !params.PARAMS_ONLY && params.CLEANWS == true } }
+            steps {
+                withEnv(["RECLAIM_IMAGE=${builderImage}"]) {
+                    sh(label: 'reclaim-workspace.sh', script: scripts.reclaim)
+                }
+            }
+        }
+
+        stage('BUILD') {
+            when { expression { !params.PARAMS_ONLY } }
+            steps {
+                script {
+                    // The template travels as a file, so there is no quoting
+                    // to get wrong on the way into the container.
+                    writeFile(file: 'params/template.yaml', text: params.TEMPLATE_YAML ?: '')
+                    // The token goes to the container as a file, so it is on no
+                    // command line and in no console output.
+                    writeFile(file: 'params/oep-installer-token', text: (params.OEP_INSTALLER_TOKEN ?: '').toString())
+                    withEnv([
+                        "ICT_BUILDER_IMAGE=${builderImage}",
+                        "ICT_BUILD_CMD=${(params.ICT_BUILD_CMD ?: '').trim()}",
+                    ]) {
+                        sh(label: 'run-ict-builder.sh', script: scripts.build)
+                    }
+                }
+            }
+        }
+
+        stage('PUBLISH') {
+            when { expression { !params.PARAMS_ONLY } }
+            steps {
+                withEnv(["ARTIFACTORY_SERVER=${farm.artifactory.server}",
+                         "DEPLOY_PATH=${farm.artifactory.repo}/${env.JOB_BASE_NAME}/${buildStamp}"]) {
+                    withCredentials([usernamePassword(credentialsId: farm.artifactory.credentialsId,
+                                                      usernameVariable: 'ART_USER',
+                                                      passwordVariable: 'ART_PASS')]) {
+                        sh(label: 'artifactory-upload.sh', script: scripts.publish)
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            script {
+                if (!params.PARAMS_ONLY) {
+                    archiveArtifacts artifacts: 'upload/UPLOAD-MANIFEST.txt', allowEmptyArchive: true
+                    archiveArtifacts artifacts: 'upload/image-composer-tool.log', allowEmptyArchive: true
+                }
+            }
+        }
+    }
+}
