@@ -311,10 +311,10 @@ deb:
 
 # ── ICT container image ───────────────────────────────────────────────────────
 # Builds the ICT container image from build/ict/Dockerfile, the only definition
-# of it: the image-composer-tool binary (CLI and web UI), live-installer,
-# config/, image-templates/ and every program a build runs. docker-compose.yml
-# builds the same Dockerfile; these targets add the version and git commit to
-# the binary and the image labels, and run the toolchain check.
+# of it: the image-composer-tool binary, live-installer, config/,
+# image-templates/ and every program a build runs. These targets add the
+# version and git commit to the binary and the image labels, and run the
+# toolchain check.
 #
 #   earthly +ict-image                       # loads ict:dev and ict:latest into Docker
 #   earthly +ict-image --VERSION=1.2.3       # loads ict:1.2.3 and ict:latest
