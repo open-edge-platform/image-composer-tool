@@ -1457,7 +1457,7 @@ on a host running the target OS and kernel. At build time ICT installs the
 Debian packages and apt repositories that output lists; on first boot
 `openedge-cli install` completes the remaining installation. The interface is
 described in the
-[OEP Installer interface specification](../../architecture-decision-record/oep-installer-sbom-interface.md).
+[OEP Installer interface specification](https://github.com/open-edge-platform/image-composer-tool/blob/release/ict-2026.3/docs/architecture-decision-record/oep-installer-sbom-interface.md).
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
@@ -1925,8 +1925,8 @@ and `yaml` (the two merged — what the build runs), which the Review step
 presents as "Your changes", "Base template" and "Resolved". A selection with no
 overrides generates no delta, so only `yaml` is returned.
 
-See [ADR: Advanced mode template modification via
-extends](../../architecture-decision-record/adr-web-ui-advanced-mode-extends.md)
+See
+[ADR: Advanced mode template modification via extends](https://github.com/open-edge-platform/image-composer-tool/blob/release/ict-2026.3/docs/architecture-decision-record/adr-web-ui-advanced-mode-extends.md)
 for the full design rationale, including why an image-type override is not
 supported the same way.
 
@@ -1974,9 +1974,9 @@ manifest combination that makes them reachable.
 
 ### See Also
 
-- [ADR: template `extends`](../../architecture-decision-record/adr-template-extends.md) — design rationale and full validation matrix
-- [ADR: package picker UX](../../architecture-decision-record/adr-package-picker-ux.md) — the Advanced tab's repository and package selection design
-- [ADR: Advanced mode template modification via extends](../../architecture-decision-record/adr-web-ui-advanced-mode-extends.md) — how the web UI applies overrides through a generated delta
+- [ADR: template `extends`](https://github.com/open-edge-platform/image-composer-tool/blob/release/ict-2026.3/docs/architecture-decision-record/adr-template-extends.md) — design rationale and full validation matrix
+- [ADR: package picker UX](https://github.com/open-edge-platform/image-composer-tool/blob/release/ict-2026.3/docs/architecture-decision-record/adr-package-picker-ux.md) — the Advanced tab's repository and package selection design
+- [ADR: Advanced mode template modification via extends](https://github.com/open-edge-platform/image-composer-tool/blob/release/ict-2026.3/docs/architecture-decision-record/adr-web-ui-advanced-mode-extends.md) — how the web UI applies overrides through a generated delta
 - [Resolve Command](./image-composer-tool-cli-specification.md#resolve-command) — CLI reference for `image-composer-tool resolve`
 - [Template Merge Behavior](#template-merge-behavior) — the two-layer user↔default merge rules an extends chain reuses at every level
 
