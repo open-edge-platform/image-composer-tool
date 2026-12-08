@@ -71,7 +71,6 @@ build script or a bug report. See [CONVENTIONS.md](./CONVENTIONS.md).
 | an installer you can boot from USB | any `*-iso.yml` |
 | a hands-free installer that picks its install disk by policy | `ubuntu24/ubuntu24-x86_64-minimal-unattended-iso.yml` |
 | Intel EdgePack platform enablement for Panther Lake or Wildcat Lake | `ubuntu24/ubuntu24-x86_64-edgepack-raw.yml` (desktop) or `-edgepack-server-raw.yml` (server), their `-unattended-iso.yml` installers, and the same set in `ubuntu26/` |
-| a Fed Aero host OS | `ubuntu24/generic-handheld-os-template.yml`, `ubuntu24/generic-companion-os-server-template.yml` |
 | a Fed Aero OEP Installer blueprint (Handheld, Uncrewed Aerial Vehicle, Mission Sensing Service) on an EdgePack installer | `ubuntu24/ubuntu24-x86_64-fedaero-*-blueprint-*-unattended-iso.yml`, and the same set in `ubuntu26/` |
 | a cloud image | `ubuntu24/ubuntu24-server-cloud-amd64.yml`, `elxr12/elxr-cloud-amd64.yml` |
 | AI video analytics | any `*-dlstreamer.yml` |

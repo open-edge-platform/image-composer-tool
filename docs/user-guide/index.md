@@ -5,7 +5,7 @@
   <a class="icon_github" href="https://github.com/open-edge-platform/image-composer-tool">
      GitHub
   </a>
-  <a class="icon_document" href="https://github.com/open-edge-platform/image-composer-tool/blob/main/README.md">
+  <a class="icon_document" href="https://github.com/open-edge-platform/image-composer-tool/blob/release/ict-2026.3/README.md">
      Readme
   </a>
 </div>
@@ -73,12 +73,12 @@ To build from the command line in a Docker container, see the
 ## Contribute
 
 - [Open an issue](https://github.com/open-edge-platform/image-composer-tool/issues)
-- [Report a security vulnerability](https://github.com/open-edge-platform/image-composer-tool/blob/main/SECURITY.md)
+- [Report a security vulnerability](https://github.com/open-edge-platform/image-composer-tool/blob/release/ict-2026.3/SECURITY.md)
 - [Submit a pull request](https://github.com/open-edge-platform/image-composer-tool/pulls)
 
 ## License
 
-[MIT](https://github.com/open-edge-platform/image-composer-tool/blob/main/LICENSE)
+[MIT](https://github.com/open-edge-platform/image-composer-tool/blob/release/ict-2026.3/LICENSE)
 
 <!--hide_directive
 :::{toctree}
