@@ -14,8 +14,8 @@ against; the raw templates still pin 7.0.0-34.
 
 | Variant | Ubuntu 24.04 | Ubuntu 26.04 |
 |---------|--------------|--------------|
-| Desktop | [`ubuntu24-x86_64-edgepack-unattended-iso.yml`](../../../image-templates/ubuntu24/ubuntu24-x86_64-edgepack-unattended-iso.yml) | [`ubuntu26-x86_64-edgepack-unattended-iso.yml`](../../../image-templates/ubuntu26/ubuntu26-x86_64-edgepack-unattended-iso.yml) |
-| Server | [`ubuntu24-x86_64-edgepack-server-unattended-iso.yml`](../../../image-templates/ubuntu24/ubuntu24-x86_64-edgepack-server-unattended-iso.yml) | [`ubuntu26-x86_64-edgepack-server-unattended-iso.yml`](../../../image-templates/ubuntu26/ubuntu26-x86_64-edgepack-server-unattended-iso.yml) |
+| Desktop | [`ubuntu24-x86_64-edgepack-unattended-iso.yml`](https://github.com/open-edge-platform/image-composer-tool/blob/main/image-templates/ubuntu24/ubuntu24-x86_64-edgepack-unattended-iso.yml) | [`ubuntu26-x86_64-edgepack-unattended-iso.yml`](https://github.com/open-edge-platform/image-composer-tool/blob/main/image-templates/ubuntu26/ubuntu26-x86_64-edgepack-unattended-iso.yml) |
+| Server | [`ubuntu24-x86_64-edgepack-server-unattended-iso.yml`](https://github.com/open-edge-platform/image-composer-tool/blob/main/image-templates/ubuntu24/ubuntu24-x86_64-edgepack-server-unattended-iso.yml) | [`ubuntu26-x86_64-edgepack-server-unattended-iso.yml`](https://github.com/open-edge-platform/image-composer-tool/blob/main/image-templates/ubuntu26/ubuntu26-x86_64-edgepack-server-unattended-iso.yml) |
 
 Field details are in the [Image Template Reference](../architecture/image-composer-tool-templates.md).
 

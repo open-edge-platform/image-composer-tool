@@ -875,7 +875,7 @@ image-composer-tool serve --print-sudoers \
 
 See also:
 
-- [`web/README.md`](../../../web/README.md) — building the frontend bundle,
+- [`web/README.md`](https://github.com/open-edge-platform/image-composer-tool/blob/main/web/README.md) — building the frontend bundle,
   embedding it, and the hot-reload development loop.
 
 ## Examples
@@ -1089,7 +1089,7 @@ baseline:
 
 See the [`baseline`](./image-composer-tool-templates.md#baseline) and
 [`overlayPolicy`](./image-composer-tool-templates.md#overlaypolicy) field
-reference, and [Composing templates](../../../image-templates/COMPOSITION.md#overlay-mode)
+reference, and [Composing templates](https://github.com/open-edge-platform/image-composer-tool/blob/main/image-templates/COMPOSITION.md#overlay-mode)
 for a walkthrough.
 
 ### Template Extends
@@ -1125,7 +1125,7 @@ systemConfig:
 
 See [Template Extends (Inheritance)](./image-composer-tool-templates.md#template-extends-inheritance)
 for syntax, rules and merge behavior, and
-[Composing templates](../../../image-templates/COMPOSITION.md#extends).
+[Composing templates](https://github.com/open-edge-platform/image-composer-tool/blob/main/image-templates/COMPOSITION.md#extends).
 
 ## Exit Codes
 
