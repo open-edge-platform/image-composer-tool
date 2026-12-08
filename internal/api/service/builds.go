@@ -1040,6 +1040,9 @@ func (s *Service) resolveBuildTemplate(req *BuildRequest, workDir string) (path,
 func (s *Service) checkTemplateCredentials(templatePath string) error {
 	merged, err := config.LoadAndMergeTemplate(templatePath)
 	if err != nil {
+		if errors.Is(err, config.ErrTemplateFileRead) {
+			return fmt.Errorf("loading template file: %w", err)
+		}
 		return fmt.Errorf("%w: %v", errTemplateInvalid, err)
 	}
 	if cerr := config.ValidateUserCredentials(merged.SystemConfig.Users); cerr != nil {
