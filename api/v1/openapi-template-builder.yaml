@@ -503,6 +503,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "422":
+          description: Invalid merged template validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "409":
           description: |
             A build is already in progress (`BUILD_IN_PROGRESS`). Only one
