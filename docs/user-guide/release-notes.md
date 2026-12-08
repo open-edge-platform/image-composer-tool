@@ -7,6 +7,7 @@
 **New**:
 
 - **Fixed**: `POST /api/v1/builds` now rejects a compose whose merged template fails validation with `422 TEMPLATE_INVALID` before accepting the build. Previously, some invalid disk overrides could be accepted and later cause the build-template download to return `500 TEMPLATE_READ`.
+- **Changed**: the unattended ISO templates under `image-templates/` (Ubuntu 24.04 and 26.04 EdgePack, EdgePack Server, EdgePack standard-only and minimal) now set `disk.selectionPolicy.requireEmpty: false`. The installer also considers disks that already have partitions, so a machine that already has an OS can be reinstalled without wiping the disk first. It still picks the largest non-removable disk, and **everything on the selected disk is erased without confirmation**. Set `requireEmpty: true` in your template to install only onto blank disks. The `image.version` of each of these templates is bumped.
 - **Added**: Ubuntu 26.04 is now a supported build host, alongside Ubuntu 24.04. The `Ubuntu 26.04 Host` workflow runs on every pull request and merge, plus weekly, on a 26.04 runner: it runs the host-sensitive unit tests and builds the minimal raw image of Ubuntu 26.04, Ubuntu 24.04, Debian 13 and eLxr 12. It was previously experimental and did not run on pull requests. `scripts/install-ict.sh` and the Debian package install test already cover 26.04.
 - **Added**: `scripts/install-ict.sh` installs the ICT Debian package and the host tools a build uses on Ubuntu and Debian. `--tag TAG` downloads the package and `SHA256SUMS` from the GitHub release of the tag and verifies the checksum before installing; `--deb FILE` installs a package you already have. `--tag` also accepts a package named `image-composer-tool_<version>_amd64.deb`, and `ICT_GITHUB_REPOSITORY=OWNER/REPO` downloads from another repository's release.
 - **Added**: `build --replace-additional-file FINAL=FILE` replaces the host file of the `systemConfig.additionalFiles` entry installed at `FINAL` for one build, so an input that changes per build (for example a vendor tarball) can be supplied on the command line without editing the template. It does not add files: it fails if no entry has that `final` path or `FILE` is not an existing regular file. Repeatable.
@@ -332,7 +333,7 @@
    hard error — raised at preflight, before any package is installed or
    removed — on a non-GRUB2 baseline (including a UKI baseline).
 
-   See [`image-templates/ubuntu24/ubuntu24-x86_64-overlay-replace-kernel-raw.yml`](https://github.com/open-edge-platform/image-composer-tool/blob/main/image-templates/ubuntu24/ubuntu24-x86_64-overlay-replace-kernel-raw.yml)
+   See [`image-templates/ubuntu24/ubuntu24-x86_64-overlay-replace-kernel-raw.yml`](https://github.com/open-edge-platform/image-composer-tool/blob/ICT_Release_2026.2/image-templates/ubuntu24/ubuntu24-x86_64-overlay-replace-kernel-raw.yml)
    for an example. This supersedes the previous restriction (see 2026.1)
    that in-place kernel-image replacement was always blocked.
 
