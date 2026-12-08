@@ -20,8 +20,6 @@
 | [`ubuntu24-aarch64-minimal-raw.yml`](./ubuntu24-aarch64-minimal-raw.yml) | aarch64 | raw | minimal | yes |
 | [`ubuntu24-aarch64-minimal-uki.yml`](./ubuntu24-aarch64-minimal-uki.yml) | aarch64 | raw | unified kernel image | — |
 | [`ubuntu24-aarch64-server-cloud.yml`](./ubuntu24-aarch64-server-cloud.yml) | aarch64 | raw | cloud server | — |
-| [`generic-handheld-os-template.yml`](./generic-handheld-os-template.yml) <br>*Fed Aero blueprint* | x86_64 | raw | handheld / desktop | — |
-| [`generic-companion-os-server-template.yml`](./generic-companion-os-server-template.yml) <br>*Fed Aero blueprint* | x86_64 | raw | companion OS server | — |
 | [`robotics-demo-ubuntu24-x86_64.yml`](./robotics-demo-ubuntu24-x86_64.yml) | x86_64 | raw | robotics / ROS 2 | — |
 | [`ubuntu-minimal-cloud-amd64.yml`](./ubuntu-minimal-cloud-amd64.yml) | x86_64 | raw | cloud | — |
 | [`ubuntu24-server-cloud-amd64.yml`](./ubuntu24-server-cloud-amd64.yml) | x86_64 | raw | cloud server | — |
@@ -64,29 +62,6 @@ its own.
 
 Run `image-composer-tool resolve <template> --full` to see the merged result.
 
-## Fed Aero blueprints
-
-`generic-handheld-os-template.yml` and `generic-companion-os-server-template.yml`
-are vendored from [`edge-node-infrastructure-blueprint`](https://github.com/open-edge-platform/edge-node-infrastructure-blueprint/tree/release-2026.2.0/infrastructure/host-os/ict)
-at tag `release-2026.2.0`. They differ from upstream in two places:
-
-- The `users:` block. Upstream ships `<USERNAME>`/`<PASSWORD>` placeholders,
-  which are filled here with `user` and an empty password (set at deploy time)
-  so the templates pass schema validation and stay buildable.
-- The Firefox repository. Upstream takes Firefox from the Mozilla Team PPA,
-  whose `InRelease` is signed with an rsa1024 key; here it comes from Mozilla's
-  own repository (`https://packages.mozilla.org/apt`), limited to the `firefox`
-  package with `allowPackages`.
-
-Both target Panther Lake and pull the 6.18 Intel kernel from a pinned snapshot of
-the Intel edge overlay, so re-syncing them from upstream means re-checking
-`internal/api/service/data/package-repos.yaml` for new repositories — see the
-drift guard in `internal/api/service/repos_test.go`.
-
-Both are reachable from the web UI's Basic tab under Fed Aero — see the
-`fed-aero` combinations in
-[`internal/api/service/data/manifest.yaml`](../../internal/api/service/data/manifest.yaml).
-
 ## EdgePack templates
 
 The five `ubuntu24-x86_64-edgepack*` templates enable Intel Panther Lake (PTL)
@@ -127,8 +102,8 @@ is a sample first-boot script; replace it with the provisioning your deployment
 needs.
 
 The unattended ISO templates are reachable from the web UI's Basic tab under
-**Platform Enablement Upstream BKC** as the **EdgePack Minimal Desktop**, **EdgePack Minimal
-Server** and **EdgePack Standard Base Only (Demo)** SKUs.
+**Platform Enablement Upstream BKC** as the **EdgePack Minimal Desktop** and **EdgePack Minimal
+Server** SKUs. The standard-only template is built from the command line.
 
 ## Fed Aero OEP Installer blueprints
 
@@ -144,12 +119,12 @@ token is needed. ICT installs the list's packages at build time, and
 `openedge-cli install` finishes the blueprint as `admin` on first boot. A
 first-boot script, `additionalfiles/base-platform/05-intel-root-ca.sh`, trusts
 Intel's root certificates when the build's proxy is under `intel.com`. They
-inherit the `admin` login requirement described above. Build them from the
-command line; they have no entry in the web UI's Basic tab.
+inherit the `admin` login requirement described above. They are reachable from
+the web UI's Basic tab under **Fed Aero**, for PTL and WCL.
 
 ## CI coverage
 
-6 of 40 templates here are built on every pull request (via `scripts/build_*.sh`). The others are schema-validated only, so build them locally before opening a PR.
+6 of 38 templates here are built on every pull request (via `scripts/build_*.sh`). The others are schema-validated only, so build them locally before opening a PR.
 
 The `build-edgepack.yml` workflow also builds `ubuntu24-x86_64-edgepack-raw.yml`
 and `ubuntu24-x86_64-edgepack-server-raw.yml` when a pull request changes an

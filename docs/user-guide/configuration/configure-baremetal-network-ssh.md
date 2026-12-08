@@ -18,7 +18,7 @@ systemd unit through `systemConfig.additionalFiles`, and pick *who runs it* with
 single-line MODE toggle in `systemConfig.configurations`.
 
 **Full working example:**
-[image-templates/debian13/debian13-x86_64-bb-overlay-initrd-raw.yml](https://github.com/open-edge-platform/image-composer-tool/blob/main/image-templates/debian13/debian13-x86_64-bb-overlay-initrd-raw.yml)
+[image-templates/debian13/debian13-x86_64-bb-overlay-initrd-raw.yml](https://github.com/open-edge-platform/image-composer-tool/blob/release/ict-2026.3/image-templates/debian13/debian13-x86_64-bb-overlay-initrd-raw.yml)
 with `image-templates/additionalfiles/debian13-bb-baremetal/`.
 
 ## What the bring-up script does
@@ -175,7 +175,7 @@ account itself. Password SSH is useless without one, so add a login user — see
 ## Build and verify
 
 Build and compose the image per the
-[README](https://github.com/open-edge-platform/image-composer-tool/blob/main/README.md),
+[README](https://github.com/open-edge-platform/image-composer-tool/blob/release/ict-2026.3/README.md),
 then flash the **raw** artifact to the device.
 
 On the booted device:

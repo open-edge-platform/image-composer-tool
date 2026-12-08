@@ -32,12 +32,15 @@
      it drops, and reads other always-direct hosts from `EXTRA_NO_PROXY`.
    - **Basic tab**: pick a Use Case, SKU, Platform, and Operating System, all
      required, to build a curated template (a Kernel choice appears only when
-     the template list offers kernel variants). Use cases include
-     **Platform Enablement Upstream BKC** (the EdgePack SKUs in item 6),
-     **Platform Enablement - BKC** (the Nova Lake **BKC** SKU in item 7), and
-     **Fed Aero**, which offers the two
-     generic host-OS blueprints on Ubuntu 24.04 for Intel® Core™ Ultra Series 3
-     (formerly codenamed as Panther Lake). Choices
+     the template list offers kernel variants). The shipped
+     template list offers two use cases, both on Ubuntu 24.04 and 26.04 for
+     Intel® Core™ Ultra Series 3 (formerly codenamed as Panther Lake) and
+     Wildcat Lake: **Platform Enablement Upstream BKC** (the EdgePack Minimal
+     Desktop and Minimal Server SKUs in item 6) and **Fed Aero** (the OEP
+     Installer blueprints in item 7). The Retail, Robotics, EdgePack
+     standard-only and Nova Lake BKC templates are not in the shipped list;
+     they still build from the command line, and a deployment that offers
+     them passes its own list with `serve --manifest FILE`. Choices
      without a template yet are shown as *(coming soon)*.
    - **Users and credentials**: **Compose Image** opens a **Users and
      credentials** dialog on both tabs.
@@ -344,8 +347,7 @@
      in an image build.
    - In the Web UI Basic tab, the **Platform Enablement Upstream BKC** use case offers
      **EdgePack Minimal Desktop** and **EdgePack Minimal Server** on Ubuntu
-     24.04 and 26.04, and **EdgePack Standard Base Only (Demo)** on Ubuntu
-     24.04, all for Panther Lake and Wildcat Lake. They
+     24.04 and 26.04, for Panther Lake and Wildcat Lake. They
      build the unattended
      ISOs, and the credentials dialog asks for the `admin` user's login.
    - The new `systemConfig.dkms` section builds and verifies the DKMS
@@ -362,9 +364,8 @@
      `image-templates/ubuntu26/ubuntu26-x86_64-nvl-bkc-overlay-raw.yml` is an
      overlay template that layers onto an installed Ubuntu 26.04 RAW image and
      adds a single package; the full BKC template replaces it under the same
-     name where it is deployed. It backs the Web UI's **BKC** SKU under the
-     **Platform Enablement - BKC** use case, on **NVL (Nova Lake)** with
-     Ubuntu 26.04.
+     name where it is deployed. It is built from the command line; the Web
+     UI's shipped template list does not offer it.
    - Fed Aero OEP Installer blueprint templates compose the OEP Installer's
      Handheld, Uncrewed Aerial Vehicle, and Mission Sensing Service
      blueprints, each with Docker and with K3s, into the EdgePack unattended
@@ -375,8 +376,8 @@
      Installer's public `edge-ai-libraries` repository, pinned to a commit and
      checked with `sbomSha256`, so no GitHub token is needed. A first-boot
      script trusts Intel's root certificates when the build's proxy is under
-     `intel.com`. They are built from the command line; the Web UI does not
-     offer them.
+     `intel.com`. The Web UI Basic tab offers them under **Fed Aero**, for
+     Panther Lake and Wildcat Lake.
    - `debian13-x86_64-bb-dracut-raw.yml` now boots a GNOME-on-Xorg desktop
      with a GDM login, with a dconf setting that works around a Mutter
      click-position bug. It also ships a sample first-boot systemd oneshot
@@ -423,10 +424,8 @@
   `image-composer-tool validate --merged` reports it, instead of being created
   with an empty password. The only exception is a user with a
   `startupScript`. A key file that holds only comments does not count as a
-  key. Four shipped templates define such a user:
-  `ubuntu24-x86_64-minimal-unattended-iso.yml`,
-  `generic-handheld-os-template.yml`,
-  `generic-companion-os-server-template.yml`, and
+  key. Two shipped templates define such a user:
+  `ubuntu24-x86_64-minimal-unattended-iso.yml` and
   `ubuntu24-x86_64-generic-handheld-os-desktop-raw.yml`, as do the EdgePack
   unattended-ISO templates. For any of them, set `password`, or build with
   `--ssh-authorized-key USER=FILE`.
@@ -526,25 +525,11 @@
   onto blank disks.
 - Firefox now comes from Mozilla's repository (`packages.mozilla.org`,
   suite `mozilla`) instead of the Mozilla Team PPA in
-  `generic-handheld-os-template.yml`,
-  `generic-companion-os-server-template.yml`, and
   `ubuntu24-x86_64-generic-handheld-os-desktop-raw.yml`. The PPA's
   `InRelease` is signed with an rsa1024 key, which Ubuntu 26.04's apt
   rejects and which Ubuntu 24.04's apt already marks as below its next
   minimum key size, so `apt-get update` would fail on images that keep it.
-  The repository is pinned at priority 1001 for the `firefox` package only;
-  the companion server template, which installs no Firefox, no longer pins
-  the whole repository either.
-- `generic-handheld-os-template.yml` and
-  `generic-companion-os-server-template.yml` are vendored from
-  [`edge-node-infrastructure-blueprint`](https://github.com/open-edge-platform/edge-node-infrastructure-blueprint/tree/release-2026.2.0/infrastructure/host-os/ict)
-  `release-2026.2.0`. `generic-handheld-os-template.yml` was updated in
-  place to that revision: its swap partition grows from 3073MiB to 5121MiB,
-  and it installs the 6.18 Intel kernel and media stack from a pinned
-  snapshot of the Intel edge overlay (`download.01.org/edge-linux-overlay`)
-  instead of the rolling `intel-linux-overlay` suite, so images built from it
-  differ from earlier releases. Their `user` account has an empty password:
-  set a password, or build with `--ssh-authorized-key user=FILE`.
+  The repository is pinned at priority 1001 for the `firefox` package only.
 - The `Edge Node Infrastructure Blueprint BKC` template,
   `ubuntu24-x86_64-minimal-ptl-pv-raw.yml`, is not offered in the Web UI; it
   can still be built from the CLI.
@@ -751,7 +736,7 @@
    hard error — raised at preflight, before any package is installed or
    removed — on a non-GRUB2 baseline (including a UKI baseline).
 
-   See [`image-templates/ubuntu24/ubuntu24-x86_64-overlay-replace-kernel-raw.yml`](https://github.com/open-edge-platform/image-composer-tool/blob/main/image-templates/ubuntu24/ubuntu24-x86_64-overlay-replace-kernel-raw.yml)
+   See [`image-templates/ubuntu24/ubuntu24-x86_64-overlay-replace-kernel-raw.yml`](https://github.com/open-edge-platform/image-composer-tool/blob/ICT_Release_2026.2/image-templates/ubuntu24/ubuntu24-x86_64-overlay-replace-kernel-raw.yml)
    for an example. This supersedes the previous restriction (see 2026.1)
    that in-place kernel-image replacement was always blocked.
 
