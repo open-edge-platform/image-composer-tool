@@ -59,8 +59,8 @@ systemConfig:
     # names 7.0.0-42 headers and tools, matching the parent's kernel: a list
     # for another kernel needs the parent's kernel to change with it. To follow a
     # newer list, update sbomUrl and sbomSha256 together.
-    sbomUrl: https://raw.githubusercontent.com/open-edge-platform/edge-ai-libraries/5459966baf9ce2a3bbe6b5ab9c1b5434e7fa3320/frameworks/oep-installer-cli/rendered/sbom-mission-sensing-service-blueprint-k3s-ubuntu-24.04.5.yaml
-    sbomSha256: 3676dfb2ac3b9f1dfa41b56c93e4d57344f70ea70ee113024ee381213ad36ceb
+    sbomUrl: https://raw.githubusercontent.com/open-edge-platform/edge-ai-libraries/40fc4af138ff419d8c9a6951e28985286e15593e/frameworks/oep-installer-cli/rendered/sbom-mission-sensing-service-blueprint-k3s-ubuntu-24.04.5.yaml
+    sbomSha256: f36b37f63ce9e4f4cf0fd8f6c54f7780a9ec2d1042eb307db32b87d8f9a1600b
     # An existing systemConfig.users entry: the parent's `admin` (its login key
     # is passed at build time with --ssh-authorized-key admin=FILE).
     user: admin
