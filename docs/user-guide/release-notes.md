@@ -37,7 +37,10 @@
      Intel® Core™ Ultra Series 3 (formerly codenamed as Panther Lake) and
      Wildcat Lake: **Platform Enablement Upstream BKC** (the EdgePack Minimal
      Desktop and Minimal Server SKUs in item 6) and **Fed Aero** (the OEP
-     Installer blueprints in item 7). Choices
+     Installer blueprints in item 7). The Retail, Robotics, EdgePack
+     standard-only and Nova Lake BKC templates are not in the shipped list;
+     they still build from the command line, and a deployment that offers
+     them passes its own list with `serve --manifest FILE`. Choices
      without a template yet are shown as *(coming soon)*.
    - **Users and credentials**: **Compose Image** opens a **Users and
      credentials** dialog on both tabs.
