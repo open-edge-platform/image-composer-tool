@@ -26,6 +26,12 @@ password and API token before anything starts (section 3), and you build the
 ICT image yourself once (section 4). Build history from the old container is
 not carried over.
 
+**How to use this guide.** Sections 2 to 6 are the setup, in order, and each
+step ends with a check. If a check does not show what the guide says, stop
+there and look the message up in [Troubleshooting](#12-troubleshooting): a
+step that failed quietly makes every later one fail in a way that no longer
+names the cause.
+
 <!-- The diagrams are SVG files exported from Excalidraw with the scene embedded. To edit one,
      open it at https://excalidraw.com, change it, and export it as SVG again with "Embed scene" on. -->
 ![The local stack on one machine: the browser reaches the frontend and the artifact store; the backend talks to postgres and Jenkins; Jenkins runs the ICT builder container through the Docker daemon, and the container reaches the package mirrors directly or through your proxy](../_assets/local-stack-deployment.svg)
@@ -37,12 +43,13 @@ not carried over.
 - [4. Build the ICT image](#4-build-the-ict-image)
 - [5. Start the stack](#5-start-the-stack)
 - [6. Run a build](#6-run-a-build)
-- [7. How a build flows](#7-how-a-build-flows)
-- [8. How the stack starts](#8-how-the-stack-starts)
-- [9. Day-to-day](#9-day-to-day)
-- [10. Security](#10-security)
-- [11. Troubleshooting](#11-troubleshooting)
-- [12. Shutting down](#12-shutting-down)
+- [7. Open the stack from another machine](#7-open-the-stack-from-another-machine)
+- [8. How a build flows](#8-how-a-build-flows)
+- [9. How the stack starts](#9-how-the-stack-starts)
+- [10. Day-to-day](#10-day-to-day)
+- [11. Security](#11-security)
+- [12. Troubleshooting](#12-troubleshooting)
+- [13. Shutting down and cleaning up](#13-shutting-down-and-cleaning-up)
 ---
 
 ## Words used in this guide
@@ -55,9 +62,12 @@ not carried over.
 | Seed job | The Jenkins job that generates the worker jobs from `farm/config/farm.yaml` |
 | Job DSL | The Jenkins plugin the seed job uses to create jobs from code |
 | Worker job | A Jenkins job (`worker-NN`) that runs one build at a time with the farm's worker pipeline |
+| Worker console | Jenkins' log of one run of a worker job. It holds every line of the build, including the ones the UI hides |
 | Configuration as code | Jenkins' `casc.yaml`: the user, credentials and jobs Jenkins creates when it starts, instead of setting them up by hand |
 | Artifact store | Where a worker uploads what a build produced: Artifactory on a farm, the `artifacts` service here |
 | SSE | Server-sent events: how the backend streams a build's log to the browser |
+| TLS-intercepting proxy | A proxy that decrypts HTTPS connections and re-signs them with its own root certificate. A program that does not trust that root fails with `x509: certificate signed by unknown authority` |
+| Docker data root | Where the Docker daemon keeps images and volumes: `docker info --format '{{.DockerRootDir}}'` prints it, usually `/var/lib/docker` |
 
 ---
 
@@ -85,7 +95,7 @@ How the parts connect, in the order a build uses them:
 - Through the Docker daemon's socket, Jenkins pulls the ICT builder image from
   the stack's registry and runs it as a privileged container with `/dev`
   mounted. The container downloads packages from the mirrors, through your
-  proxy if you have one, and writes its outputs into the workspace
+  proxy if you have one, and hands its outputs to the worker's workspace
   (`LOCAL_FARM_WORKSPACE`).
 - Jenkins uploads the outputs to the artifact store (`PUT` to
   `localhost:8443`, forwarded), and the browser downloads them from it (`GET`
@@ -101,32 +111,184 @@ rewriting.
 
 ## 2. Prerequisites
 
-- **Linux with Docker** and the Compose v2 plugin (`docker compose version`).
-  The stack uses `depends_on: condition: service_healthy`, which the old
-  `docker-compose` (v1) does not support. Builds use the host's loop devices
-  and device-mapper, so the Docker daemon must run on this Linux host (not in
-  a VM that cannot see this checkout).
-- **A proxy, if this machine is behind one.** Set `HTTP_PROXY` and
-  `HTTPS_PROXY` in `.env` (both, or neither). Without them, builds download
-  directly.
-- **Disk:** about 3 GB for the images, and tens of GB per worker under
-  `LOCAL_FARM_WORKSPACE` and in the `artifacts` volume. An OS image is 1–4 GB.
+Check each item before you start. Each check is a command and what it should
+print.
+
+### The machine
+
+- **Linux on x86_64, with Docker Engine and the Compose v2 plugin.** This guide
+  was tested on Ubuntu 22.04 with Docker Engine 29.1 and Compose v2.32.
+
+  ```bash
+  docker version --format '{{.Server.Version}}'   # the daemon's version, not an error
+  docker compose version                          # Docker Compose version v2.x
+  ```
+
+  These do not work:
+
+  - **Docker Desktop and rootless Docker.** Builds run as privileged
+    containers that use this machine's `/dev`, loop devices and device-mapper,
+    and Jenkins drives the daemon through `/var/run/docker.sock`. Docker
+    Desktop runs its daemon in a virtual machine that cannot see this machine's
+    devices or checkout, and rootless Docker cannot hand real devices to a
+    container. Podman has not been tried.
+  - **The old `docker-compose` (v1).** It supports neither
+    `depends_on: condition: service_healthy` nor `--wait`.
+  - **A Docker daemon that enforces SELinux labels.** If
+    `docker info --format '{{.SecurityOptions}}'` lists `name=selinux`, the
+    containers cannot read this checkout's bind mounts or the Docker socket.
+    Ubuntu and Debian do not enable SELinux.
+
+- **Your user runs `docker` without `sudo`.** `docker ps` must work as you. If
+  it says `permission denied while trying to connect to the Docker daemon
+  socket`, add yourself to the `docker` group (`sudo usermod -aG docker
+  "$USER"`), then log out and back in. Membership of that group is
+  root-equivalent. Run every command in this guide as that user, without
+  `sudo`, except where the guide shows `sudo`: `sudo` usually drops your
+  shell's proxy settings.
+- **`git`, `openssl` and `curl`**, and **`jq`** for the API examples in
+  section 6.
+
+### Free ports
+
+The stack publishes four ports on `127.0.0.1`, and nothing else on this machine
+may be listening on them:
+
+```bash
+ss -ltnH '( sport = :5000 or sport = :5173 or sport = :8081 or sport = :8443 )'
+```
+
+No output means they are free. Each line it prints is a port that is taken.
+`docker ps --filter publish=<port>` names the container that holds it, if one
+does. Most often it is another copy of this stack, from a second checkout or an
+older version. Stop that copy (`docker compose stop` in its checkout, or
+`docker compose -p <its project name> stop`): `stop` deletes nothing, and
+`start` brings it back.
+
+Three of the four ports can be moved instead, in `.env` (section 3): `UI_PORT`
+(5173), `JENKINS_PORT` (8081) and `ARTIFACTS_PORT` (8443). The registry's 5000
+cannot.
+
+**Run one copy of the stack per machine.** Two copies collide on port 5000. By
+default they also share the workers' workspace directory
+(`/var/tmp/ict-local-farm`), where both would run their `worker-01` in the same
+place.
+
+### Disk
+
+```bash
+df -h "$(docker info --format '{{.DockerRootDir}}')" /var/tmp
+```
+
+- **The images:** about 3 GB for the stack's six images, in the Docker data
+  root, plus Docker's build cache while they build.
+- **A running build:** its chroot and its downloaded packages are in two
+  anonymous Docker volumes, in the Docker data root. A minimal RAW image needs
+  about 5 GB while it builds, and an ISO or a desktop image needs much more.
+  Docker deletes both volumes when the build ends, whether it succeeds, fails
+  or is cancelled.
+- **Finished builds:** every build's outputs stay in the `artifacts` volume, in
+  the Docker data root, until you delete them ([section 10](#10-day-to-day)).
+  An OS image is 1–4 GB.
+- **The workspace** (`LOCAL_FARM_WORKSPACE`, `/var/tmp/ict-local-farm` by
+  default) holds one copy of the current build's outputs per worker, until the
+  upload has finished.
+
+### Network and proxy
+
+Skip this part if the machine reaches the internet directly.
+
+The stack downloads in four places. Behind a proxy, each one gets its proxy
+setting from a different place, and each must be set:
+
+| What downloads | When | Where its proxy setting comes from |
+|---|---|---|
+| The Docker daemon, pulling base images (`postgres`, `registry`, `nginx`, `jenkins/jenkins`, `golang`, `node`, `ubuntu`) | sections 4 and 5 | The daemon's own configuration, which `docker info --format '{{.HTTPProxy}} {{.HTTPSProxy}}'` prints. To set it, see Docker's [daemon proxy configuration](https://docs.docker.com/engine/daemon/proxy/) |
+| The ICT builder image build | section 4 | Your shell's exported `http_proxy`, `https_proxy` and `no_proxy`, passed as build arguments |
+| The Jenkins, backend and frontend image builds | section 5 | `HTTP_PROXY` and `HTTPS_PROXY` in `.env` |
+| Every OS image build | section 6 | `HTTP_PROXY` and `HTTPS_PROXY` in `.env` |
+
+Docker Hub limits how often anonymous users may pull. If a pull fails with
+`toomanyrequests`, run `docker login`.
+
+**Behind a TLS-intercepting proxy** (see [Words used in this
+guide](#words-used-in-this-guide); your network team knows whether yours is
+one), the builds need the proxy's root CA certificate. Install it in this
+machine's trust store before you start, as a PEM file whose name ends in
+`.crt`:
+
+```bash
+sudo cp proxy-root-ca.crt /usr/local/share/ca-certificates/
+sudo update-ca-certificates
+```
+
+The stack hands the CAs in `/usr/local/share/ca-certificates/` to every build.
+It only hands on CAs whose subject contains `Proxy`, unless you widen that
+filter
+([x509 errors](#x509-certificate-signed-by-unknown-authority)). On a
+distribution without `update-ca-certificates`, copy the file into that
+directory anyway (create it with `sudo mkdir -p`): it is the directory the
+stack reads. The Docker daemon reads the system trust store only when it
+starts, so restart it (`sudo systemctl restart docker`) if it also pulls
+through the proxy.
+
+The image builds in sections 4 and 5 add no CA of their own. If your proxy
+intercepts the sites they download from (Docker Hub, the Go module proxy, the
+npm registry, the Jenkins update site), those builds fail with `x509` errors,
+and those sites have to be exempted from interception.
 
 ---
 
 ## 3. Configure the stack
 
-Every `docker compose` command reads `.env` from the checkout, and refuses to
-run until it sets the Jenkins password and API token:
+Get the source, and run every command in this guide from the root of the
+checkout: `docker compose` reads `docker-compose.yml` and `.env` from the
+current directory.
+
+```bash
+git clone https://github.com/open-edge-platform/image-composer-tool.git
+cd image-composer-tool
+```
+
+Create `.env`, and generate the Jenkins password and the backend's Jenkins API
+token into it:
 
 ```bash
 cp .env.example .env && chmod 600 .env
-echo "JENKINS_ADMIN_PASSWORD=$(openssl rand -hex 16)" >> .env
-echo "JENKINS_TOKEN=11$(openssl rand -hex 16)" >> .env
+sed -i "s/^JENKINS_ADMIN_PASSWORD=.*/JENKINS_ADMIN_PASSWORD=$(openssl rand -hex 16)/" .env
+sed -i "s/^JENKINS_TOKEN=.*/JENKINS_TOKEN=11$(openssl rand -hex 16)/" .env
 ```
 
-Behind a proxy, also set `HTTP_PROXY` and `HTTPS_PROXY` in `.env`. The rest of
-`.env.example` explains every other setting.
+Behind a proxy, set it for the OS image builds and the stack's image builds
+too (use your proxy's addresses):
+
+```bash
+sed -i 's|^HTTP_PROXY=.*|HTTP_PROXY=http://proxy.example.com:911|; s|^HTTPS_PROXY=.*|HTTPS_PROXY=http://proxy.example.com:912|' .env
+```
+
+Check:
+
+```bash
+grep -E '^(ICT_BUILDER_IMAGE|JENKINS_USER|JENKINS_ADMIN_PASSWORD|JENKINS_TOKEN|HTTPS?_PROXY)=' .env
+```
+
+Each name must appear once. `JENKINS_ADMIN_PASSWORD` must have a value,
+`JENKINS_TOKEN` must be `11` followed by 32 hex digits, and the two proxy
+lines must both be set or both be empty.
+
+- **The Jenkins sign-in** at <http://localhost:8081> is the user
+  `JENKINS_USER` (`ict`) with the password `JENKINS_ADMIN_PASSWORD`. To see it
+  later, run `grep '^JENKINS_ADMIN_PASSWORD=' .env`.
+- **A value you type yourself** should be letters and digits only, or be put
+  in single quotes. Compose treats `$` in `.env` as the start of a variable.
+- **If a name appears twice in `.env`, the last line wins.**
+- **To change a setting later,** edit `.env` and run `docker compose up -d`. It
+  recreates every container whose settings changed. There are two exceptions.
+  `VITE_*` settings are compiled into the frontend, so run
+  `docker compose build frontend` first. `ICT_LOCAL_DB_PASSWORD` cannot change
+  once the database exists ([Troubleshooting](#starting-the-stack)).
+
+The comments in `.env.example` explain every other setting.
 
 ---
 
@@ -134,21 +296,63 @@ Behind a proxy, also set `HTTP_PROXY` and `HTTPS_PROXY` in `.env`. The rest of
 
 The worker pulls the ICT builder image before every build, so it has to be
 where `docker pull` on this machine can fetch it. Build it from this checkout
-and push it to the stack's registry:
+and push it to the stack's registry. The stack starts without the image; it is
+the first build that needs it.
+
+Start the registry, and check it runs:
 
 ```bash
 docker compose up -d registry
+docker compose ps --format '{{.Service}} {{.State}}' registry
+```
+
+This must print `registry running`. If `up` printed `port is already
+allocated`, or `ps` printed nothing, free port 5000 first ([Free
+ports](#free-ports)). Otherwise the push below has nowhere to go.
+
+Behind a proxy, export it in this shell first; the build reads it from here,
+not from `.env`:
+
+```bash
+export http_proxy=http://proxy.example.com:911 https_proxy=http://proxy.example.com:912 no_proxy=localhost,127.0.0.1
+```
+
+Build the image and push it:
+
+```bash
 docker build -f build/ict/Dockerfile --target ict \
   --build-arg http_proxy --build-arg https_proxy --build-arg no_proxy \
+  --build-arg COMMIT_SHA="$(git rev-parse --short=12 HEAD)" \
   -t localhost:5000/ict:dev .
 docker push localhost:5000/ict:dev
 ```
 
-`.env.example` already names it: `ICT_BUILDER_IMAGE=localhost:5000/ict:dev`.
-`docker push` prints the digest; set `ICT_BUILDER_IMAGE` to
-`localhost:5000/ict@sha256:<digest>` instead, so a later push to the tag cannot
-change what the farm runs. Any other image reference that `docker pull` here
-can fetch works too.
+The first build takes several minutes; later ones reuse Docker's cache.
+`COMMIT_SHA` puts this checkout's commit into the image, and each worker
+console names it (`[build] ICT: dev (<commit>)`), so you can tell which ICT a
+build ran.
+
+Check that the registry holds it:
+
+```bash
+curl --noproxy '*' -fsS http://localhost:5000/v2/ict/tags/list; echo
+```
+
+This must print `{"name":"ict","tags":["dev"]}`. Anything else means the push
+did not land, and every build will fail with `infrastructure setup failed`
+([Troubleshooting](#the-build-log-ends-with-infrastructure-setup-failed)).
+
+`.env.example` already names this image: `ICT_BUILDER_IMAGE=localhost:5000/ict:dev`.
+With that tag, a later push takes effect on the next build, with nothing to
+restart. To pin the image, set `ICT_BUILDER_IMAGE` to
+`localhost:5000/ict@sha256:<digest>`, with the digest `docker push` prints,
+then a later push to the tag cannot change what the farm runs. Each new image
+then needs that line updated and `docker compose up -d`. Any other image
+reference that `docker pull` on this machine can fetch without signing in also
+works.
+
+`docker compose down -v` empties the registry, so after it, push again
+([section 13](#13-shutting-down-and-cleaning-up)).
 
 ---
 
@@ -158,16 +362,22 @@ can fetch works too.
 docker compose up --build -d --wait
 ```
 
-The first start builds three images and takes a few minutes. `--wait` returns
-once every service is healthy, which for Jenkins means the seed has generated
-the worker jobs and `worker-01` has completed its first, parameters-only build.
+The first start builds three images (Jenkins, backend, frontend) and takes a
+few minutes. `--wait` returns once every service is running and every health
+check passes. For Jenkins, that means the seed has generated the worker jobs
+and `worker-01` has completed its first, parameters-only build. If `--wait`
+reports a container as `unhealthy` or `exited`, see [Starting the
+stack](#starting-the-stack).
 
 Check it:
 
 ```bash
-docker compose ps
+docker compose ps --format '{{.Service}} {{.State}} {{.Health}}'
 curl --noproxy '*' -sS http://localhost:5173/api/v1/manifest | head -c 200; echo
 ```
+
+All six services must be `running`; `postgres`, `jenkins`, `backend` and
+`frontend` must also be `healthy`. The `curl` must print JSON.
 
 Then open <http://localhost:5173>. With sign-in off (the default), every request
 is attributed to `DEFAULT_USER`, and everyone using this stack shares one
@@ -177,18 +387,57 @@ Jenkins is at <http://localhost:8081>; sign in as `ict` with
 `JENKINS_ADMIN_PASSWORD`. The farm is the `farm-local` folder: the `seed` job and
 the `workers/worker-NN` jobs it generated.
 
-To trust the artifact store's certificate in a browser, import the stack's CA,
-which can vouch only for `localhost` and `127.0.0.1`:
+**The artifact store's certificate.** The download links are
+`https://localhost:8443/…`, with a certificate from the stack's own CA, so a
+browser warns about it until it trusts that CA. Copy the CA out:
 
 ```bash
 docker compose cp jenkins:/certs/ca.crt ./ict-local-ca.crt
 ```
 
+Then import it as a certificate authority in the browser's certificate
+settings, on the machine the browser runs on. The CA can vouch only for
+`localhost` and `127.0.0.1`. Without it, open
+<https://localhost:8443/artifactory/> once and accept the warning before you
+use a download link. `docker compose down -v` creates a new CA, which needs
+importing again.
+
 ---
 
 ## 6. Run a build
 
-From the UI: pick a template and select **Compose Image**. From the API:
+Start with **Ubuntu 24.04 minimal RAW**
+(`image-templates/ubuntu24/ubuntu24-x86_64-minimal-raw.yml`). It builds in
+about five minutes with a warm network and uses only public repositories.
+Templates that install a desktop, or that use other vendors' repositories, take
+much longer and may need more from your network, such as a TLS-intercepting
+proxy's CA (section 2).
+
+From the UI: pick a template and select **Compose Image**. The log shows the
+build in three parts:
+
+1. `setting up infra` while Jenkins takes the build, pulls the ICT builder
+   image and starts it. The lines of this part are hidden; the worker console
+   has them.
+2. ICT's own output, as a command-line run prints it.
+3. `uploading image` while the worker uploads the outputs. The artifact list
+   appears when the upload is done.
+
+If the build fails before ICT starts, the log ends at `infrastructure setup
+failed`. The UI then shows nothing more, and the cause is in the worker console
+([Troubleshooting](#the-build-log-ends-with-infrastructure-setup-failed)).
+
+- **One build at a time per worker.** While a build runs, starting another
+  shows `additional concurrent builds are currently restricted`. Wait, or add
+  workers (`LOCAL_FARM_WORKERS`, [section 10](#10-day-to-day)).
+- **A build may run for 90 minutes,** then it is stopped. To change that, see
+  [Running a build](#running-a-build).
+- **Cancel compose** stops a build cleanly. ICT unmounts its filesystems and
+  detaches its loop devices, and the build's container and its volumes are
+  deleted. There is nothing to clean up afterwards. **Retry compose** starts a
+  failed or cancelled build again.
+
+From the API:
 
 ```bash
 BASE=http://localhost:5173/api/v1
@@ -201,13 +450,58 @@ curl --noproxy '*' -sS "$BASE/builds/$BUILD/artifacts" | jq
 curl --noproxy '*' -sS -X POST "$BASE/builds/$BUILD/cancel"
 ```
 
-A minimal Ubuntu image takes about five minutes with a warm network. The
-artifacts are links into the artifact store, for example
+The artifacts are links into the artifact store, for example
 `https://localhost:8443/artifactory/local/worker-01/<timestamp>/minimal/minimal-os-image-ubuntu-24.04.raw.gz`.
 
 ---
 
-## 7. How a build flows
+## 7. Open the stack from another machine
+
+Every port is published on `127.0.0.1` only, so another machine (your laptop,
+say) reaches the stack through an SSH tunnel to this one. Run this on the
+other machine, and leave it running:
+
+```bash
+ssh -N -L 5173:localhost:5173 -L 8081:localhost:8081 -L 8443:localhost:8443 <user>@<stack-machine>
+```
+
+Then open <http://localhost:5173> there. Three rules apply:
+
+- **The artifact store's port must be the same on both machines.** The download
+  links name `https://localhost:<ARTIFACTS_PORT>`, the stack's port. The UI's
+  and Jenkins' ports on your side can be anything, such as
+  `-L 15173:localhost:5173`.
+- **Import the CA** (section 5) on the machine the browser runs on.
+- **With sign-in on,** the app registration needs the origin you browse to as
+  a redirect URI: `http://localhost:15173` if you forwarded 15173 (see section 2
+  of `.env.example`).
+
+If `ssh` cannot listen on a port on your side:
+
+- `bind [127.0.0.1]:5173: Permission denied` **on Windows**: Windows reserves
+  ranges of ports for Hyper-V, WSL and Docker Desktop, and refuses to listen on
+  them. `netsh interface ipv4 show excludedportrange protocol=tcp` lists the
+  reserved ranges. Either restart the service that reserves them, in an
+  administrator PowerShell (`net stop winnat`, then `net start winnat`; this
+  briefly interrupts WSL and Docker Desktop networking), or use ports outside
+  those ranges.
+- `bind [127.0.0.1]:5173: Address already in use`: a program on your side
+  holds that port. Forward a different port.
+
+To use a different port for the artifact store, it has to be free on both
+machines. Set it as `ARTIFACTS_PORT` in the stack's `.env`, run
+`docker compose up -d --wait`, then forward that port to itself
+(`-L 18443:localhost:18443`). Builds made before the change keep links to the
+old port.
+
+Do not publish the ports on every interface instead. The stack is
+root-equivalent on its machine (section 11): with sign-in off, anyone who
+reaches the UI can start privileged builds. The download links would still say
+`localhost` anyway.
+
+---
+
+## 8. How a build flows
 
 The backend only ever talks to Jenkins. It does not know that Jenkins is local:
 it is configured with `JENKINS_URL=http://jenkins:8080` and
@@ -275,7 +569,7 @@ Jenkins.
 
 ---
 
-## 8. How the stack starts
+## 9. How the stack starts
 
 ![How the stack starts in 13 numbered steps, from docker compose starting Jenkins to a backend that lists the generated workers](../_assets/local-stack-startup.svg)
 
@@ -326,9 +620,32 @@ jenkins`. The `jenkins` log names the copy it runs, as
 `pipelines from farm/ tree <id>`: with no changes to `farm/`,
 `git rev-parse --short=12 HEAD:farm` prints the same id.
 
+At every start, the Jenkins container also rebuilds its trust store from this
+machine's `/usr/local/share/ca-certificates/`, which is mounted into it. The
+worker hands the CAs it selects from there to each build (section 2).
+
 ---
 
-## 9. Day-to-day
+## 10. Day-to-day
+
+**After `git pull`**, rebuild everything that comes from the checkout. The ICT
+builder image and the backend image each carry their own copy of ICT's
+`config/` and `image-templates/`, so rebuild both:
+
+```bash
+docker build -f build/ict/Dockerfile --target ict \
+  --build-arg http_proxy --build-arg https_proxy --build-arg no_proxy \
+  --build-arg COMMIT_SHA="$(git rev-parse --short=12 HEAD)" \
+  -t localhost:5000/ict:dev .
+docker push localhost:5000/ict:dev
+docker compose up --build -d --wait
+docker compose up -d --force-recreate --wait jenkins    # picks up changes to farm/
+```
+
+**Add or edit a template in `image-templates/`**: the UI lists the templates
+of the backend image, and a build finds the files a template references
+(`additionalfiles/…`) in the ICT builder image. Rebuild and push the ICT image
+(section 4), then run `docker compose up --build -d backend`.
 
 **Change a pipeline or script in `farm/`**: edit it, then
 `docker compose up -d --force-recreate jenkins`. The seed regenerates the
@@ -360,16 +677,33 @@ builds.
 
 **More workers**: set `LOCAL_FARM_WORKERS`, then
 `docker compose up -d --force-recreate jenkins backend`. Each worker runs one
-build at a time.
+build at a time, and each running build uses its own loop devices and disk
+space.
+
+**Change the proxy**: edit `HTTP_PROXY` and `HTTPS_PROXY` in `.env`, then
+`docker compose up -d`. **Add or replace a CA**: install it on this machine as
+in section 2, then `docker compose up -d --force-recreate --wait jenkins`.
+
+**Free disk space.** The artifact store keeps every build's outputs, one
+directory per worker and build time:
+
+```bash
+docker compose exec artifacts sh -c 'du -sh /srv/artifactory/local/*/*'
+docker compose exec artifacts rm -rf /srv/artifactory/local/worker-01/<timestamp>
+docker system df    # what Docker as a whole holds
+```
+
+The download links of a deleted build stop working; its history stays.
 
 **Logs**: `docker compose logs -f backend` (or `jenkins`). A worker run's own
-console is in Jenkins.
+console is in Jenkins ([Reading a build's full
+log](#reading-a-builds-full-log)).
 
 **Database**: `docker compose exec postgres psql -U ict ict`.
 
 ---
 
-## 10. Security
+## 11. Security
 
 The stack is **root-equivalent on this machine**. Jenkins drives this
 machine's Docker daemon through its socket, and every build runs a privileged
@@ -398,32 +732,230 @@ What it does not protect against:
 
 ---
 
-## 11. Troubleshooting
+## 12. Troubleshooting
+
+- [Reading a build's full log](#reading-a-builds-full-log)
+- [The build log ends with infrastructure setup failed](#the-build-log-ends-with-infrastructure-setup-failed)
+- [x509: certificate signed by unknown authority](#x509-certificate-signed-by-unknown-authority)
+- [Starting the stack](#starting-the-stack)
+- [Running a build](#running-a-build)
+- [Reaching the stack](#reaching-the-stack)
+- [Signing in with Entra ID](#signing-in-with-entra-id)
+
+### Reading a build's full log
+
+The UI shows ICT's own output only. Everything Jenkins and the worker's
+scripts print before ICT starts and after it ends is in the worker console,
+which you can open in either of two ways:
+
+- **In Jenkins:** <http://localhost:8081/job/farm-local/job/workers/>, then the
+  worker, then the run, then **Console Output**.
+- **In a terminal:**
+
+  ```bash
+  docker compose exec jenkins sh -c 'curl -fsS -u "$JENKINS_USER:$JENKINS_TOKEN" \
+    http://localhost:8080/job/farm-local/job/workers/job/worker-01/lastBuild/consoleText' | tail -60
+  ```
+
+With more than one worker, this lists the worker that ran each build:
+
+```bash
+curl --noproxy '*' -sS http://localhost:5173/api/v1/builds | jq -r '.builds[] | "\(.id) \(.status) \(.worker)"'
+```
+
+The worker script's own lines start with `[build]`. They name the image and its
+digest, the ICT commit, the proxy and how many CAs were handed to the build.
+`[build] ERROR:` says why the script stopped.
+
+### The build log ends with infrastructure setup failed
+
+The UI shows `setting up infra`, then `infrastructure setup failed`: the run
+failed before ICT started. Read the worker console
+([above](#reading-a-builds-full-log)) and find the line in this table:
+
+| The worker console says | Cause | Fix |
+|---|---|---|
+| `failed to resolve reference "localhost:5000/ict:dev": … not found`, then `[build] ERROR: cannot pull localhost:5000/ict:dev` | The registry does not hold the image. Either the push never landed (often because port 5000 was taken when it ran), or `docker compose down -v` emptied the registry | Push it again: `docker push localhost:5000/ict:dev` (if `docker images localhost:5000/ict` lists nothing, rebuild it first, section 4). Check with the `tags/list` command in section 4, then **Retry compose** |
+| `connect: connection refused` for `localhost:5000`, then `cannot pull` | The registry is not running | `docker compose up -d registry`, then push as in section 4 if `tags/list` is empty |
+| `cannot pull <another image>` with `unauthorized` or `denied` | `ICT_BUILDER_IMAGE` is in a registry that needs a login. The worker's `docker` runs inside the Jenkins container, which is not signed in | Pull the image on this machine, tag it as `localhost:5000/ict:<tag>`, push it, and set `ICT_BUILDER_IMAGE` to that |
+| `cannot pull …` with any other error | `ICT_BUILDER_IMAGE` is misspelt or does not exist | Correct it in `.env`, then `docker compose up -d` |
+| `… has no /opt/ict/scripts/container-build.sh, so it is not an ICT image` | `ICT_BUILDER_IMAGE` names some other image | Point it at the image from section 4 |
+| `HTTP_PROXY is set but HTTPS_PROXY is not; set both, or neither.` (or the reverse) | `.env` sets only one of them | Set both, or neither, then `docker compose up -d` |
+| `no space left on device` | The disk that holds the Docker data root or the workspace is full | Free space (section 10), then retry |
+
+If the console has no `[build]` lines at all, the run stopped earlier, in
+Jenkins itself. Its last lines say why.
+
+If the worker has no new run at all, the backend could not start one. The
+backend's log names the reason:
+
+```bash
+docker compose logs backend | grep 'executor:' | tail -5
+```
+
+| The backend's log says | Cause | Fix |
+|---|---|---|
+| `list workers: HTTP 401` | The backend's Jenkins token does not match Jenkins'. This happens when `JENKINS_TOKEN` changed and only `jenkins` was recreated | `docker compose up -d`, which recreates both with the token in `.env` |
+| `no worker jobs found under the configured workers path` | The seed has not generated the workers | Open the `farm-local/seed` job in Jenkins and read its console |
+
+### x509: certificate signed by unknown authority
+
+ICT stops with `tls: failed to verify certificate: x509: certificate signed by
+unknown authority` for a repository's host. The build does not trust the
+certificate that host presents. Usually that is because a TLS-intercepting
+proxy re-signed it. Some templates use only repositories your proxy lets
+through untouched, so the same stack can build one template and fail another.
+
+1. **See who signed the certificate** (use the host from the message, and
+   your proxy's address; leave out `-proxy` if you have none):
+
+   ```bash
+   openssl s_client -connect <host>:443 -servername <host> -proxy proxy.example.com:912 \
+     -showcerts </dev/null 2>/dev/null | grep -E '^ *[0-9] s:|^ *i:'
+   ```
+
+   The last `i:` line names the root. If it is your proxy's or your company's,
+   rather than a public CA's, carry on.
+
+2. **Get that root as a PEM file** ending in `.crt`. Your network team
+   publishes it. The intermediate certificate in the output above often names
+   a download address for it (`openssl x509 -noout -ext authorityInfoAccess`
+   on that certificate). If the file is binary (DER), convert it:
+   `openssl x509 -inform DER -in root.cer -out proxy-root-ca.crt`.
+
+3. **Install it on this machine, and restart Jenkins** so its trust store
+   picks it up:
+
+   ```bash
+   sudo cp proxy-root-ca.crt /usr/local/share/ca-certificates/
+   sudo update-ca-certificates
+   docker compose up -d --force-recreate --wait jenkins
+   ```
+
+4. **Retry the build.** The worker console must now say
+   `[build] CAs: 1 root(s) matching '[Pp]roxy' from this agent's trust store`
+   (or more than 1).
+
+   If it still says `0 root(s)`, the CA's subject
+   (`openssl x509 -in proxy-root-ca.crt -noout -subject`) does not contain
+   `Proxy`. The worker hands on only CAs whose subject matches the extended
+   regular expression `ICT_CA_SUBJECTS`, and its default is `[Pp]roxy`. Widen
+   it for the stack in `docker-compose.override.yml` (write any `$` as `$$`):
+
+   ```yaml
+   services:
+     jenkins:
+       environment:
+         ICT_CA_SUBJECTS: "[Pp]roxy|Example Corp Root CA"
+   ```
+
+   Then run `docker compose up -d --wait jenkins` and retry.
+
+The same steps apply to a repository whose certificate comes from a private
+company CA, with no proxy involved.
+
+### Starting the stack
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `required variable JENKINS_ADMIN_PASSWORD is missing a value` (or `JENKINS_TOKEN`, `ICT_BUILDER_IMAGE`) | `.env` does not set it | section 3 |
-| `jenkins` restarts, log says `/farm has no pipelines/worker/Jenkinsfile or config/farm.yaml` | the Docker daemon cannot see this checkout's `farm/`: it runs on another machine, or Docker Desktop does not share the checkout's path | run the stack with a Docker daemon on the machine that holds the checkout, with the path shared |
-| `jenkins` restarts, log says `JENKINS_TOKEN must be "11" followed by 32 lowercase hex digits` | the token is not in Jenkins' format | `echo 11$(openssl rand -hex 16)` |
-| `jenkins` restarts, log says `farm/config/farm.yaml has no '…'` | a key the stack overrides was renamed or removed in `farm/config/farm.yaml` | update `local/jenkins/farm.local.yaml` to match |
-| `jenkins` never becomes healthy | the seed or `worker-01`'s first run failed | open the `farm-local/seed` job in Jenkins and read its console |
-| A build fails at `cannot pull …` | `ICT_BUILDER_IMAGE` is not reachable by `docker pull` on this machine | build and push it (section 4) |
-| A build fails with `HTTP_PROXY is set but HTTPS_PROXY is not` (or the reverse) | only one proxy variable is set | set both in `.env`, or neither |
-| Package downloads time out | this machine is behind a proxy that `.env` does not name | set `HTTP_PROXY` and `HTTPS_PROXY` in `.env`, then `docker compose up -d` |
-| `curl` to `localhost` returns `403` | your shell sends `localhost` through the proxy; `no_proxy` lists `127.0.0.0/8` but curl does not match CIDR ranges | `curl --noproxy '*' …`, or add `localhost,127.0.0.1` to `no_proxy` |
-| The browser warns about the artifact store's certificate | the stack's CA is not trusted | import `ict-local-ca.crt` (section 5), or accept the warning for `localhost` |
-| The build log's `Executing as build #N — http://jenkins:8080/…` link does not open | it uses the name the backend reaches Jenkins by | open `http://localhost:8081/job/farm-local/job/workers/job/worker-NN/N/` |
-| The backend does not start: `password authentication failed` | `ICT_LOCAL_DB_PASSWORD` changed after the database was created | set it back, or `docker compose down -v` to start over (deletes the history) |
+| `no configuration file provided: not found` | The command ran outside the checkout | `cd` to the checkout's root |
+| `required variable JENKINS_ADMIN_PASSWORD is missing a value` (or `JENKINS_TOKEN`, `ICT_BUILDER_IMAGE`) | `.env` is missing, or does not set it | Section 3 |
+| `Bind for 127.0.0.1:5000 failed: port is already allocated` (or 5173, 8081, 8443) | Something else holds the port, most often another copy of this stack | [Free ports](#free-ports), then run the same command again. If it happened at section 4's `up -d registry`, the push after it did not land: push again |
+| `permission denied while trying to connect to the Docker daemon socket` | Your user is not in the `docker` group | Section 2 |
+| `toomanyrequests: You have reached your pull rate limit` | Docker Hub's limit for anonymous pulls | `docker login`, then run the command again |
+| Pulling an image or `docker build` times out (`i/o timeout`, `context deadline exceeded`) | The Docker daemon has no proxy set, and this machine is behind one | Configure the daemon's proxy ([Network and proxy](#network-and-proxy)) |
+| The `jenkins` image build fails at `jenkins-plugin-cli` | It cannot reach the Jenkins update site | Set `HTTPS_PROXY` in `.env`. The plugin download cannot use a proxy that needs a user name and password |
+| The backend or frontend image build fails at `go mod download` or `npm ci` | No proxy, or a TLS-intercepting one | Set the proxy in `.env`. An `x509` error here means the proxy intercepts those sites ([Network and proxy](#network-and-proxy)) |
+| `jenkins` restarts, log says `/farm has no pipelines/worker/Jenkinsfile or config/farm.yaml` | The Docker daemon cannot see this checkout's `farm/`. It runs on another machine or in a VM, or SELinux blocks the mount | Run the stack with a Docker daemon on the machine that holds the checkout (section 2) |
+| `jenkins` restarts, log says `JENKINS_TOKEN must be "11" followed by 32 lowercase hex digits` | The token is not in Jenkins' format | Generate it as in section 3, then `docker compose up -d` |
+| `jenkins` restarts, log says `farm/config/farm.yaml has no '…'` | A key the stack overrides was renamed or removed in `farm/config/farm.yaml` | Update `local/jenkins/farm.local.yaml` to match |
+| `--wait` reports `jenkins` unhealthy (Compose gives up after about 11 minutes) | The seed or `worker-01`'s first run failed | `docker compose logs jenkins \| tail -50`, then open the `farm-local/seed` job in Jenkins and read its console |
+| The backend does not start: `password authentication failed` | `ICT_LOCAL_DB_PASSWORD` changed after the database was created | Set it back, or `docker compose down -v` to start over (deletes the history, section 13) |
+| `frontend` never starts | It waits for the backend to be healthy | `docker compose logs backend` |
+
+### Running a build
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `additional concurrent builds are currently restricted` | Every worker is busy; each runs one build at a time | Wait, or add workers (section 10) |
+| Package downloads time out | This machine is behind a proxy that `.env` does not name | Set `HTTP_PROXY` and `HTTPS_PROXY` in `.env`, then `docker compose up -d` |
+| A repository that is reachable only without the proxy (an internal mirror) times out | Behind a proxy, the build container reaches only `localhost`, `127.0.0.1` and `::1` directly | Add the host to `ICT_NO_PROXY` for `jenkins` in `docker-compose.override.yml`, for example `ICT_NO_PROXY: "localhost,127.0.0.1,::1,mirror.example.com"`, then `docker compose up -d --wait jenkins` |
+| `x509: certificate signed by unknown authority` | The build does not trust a certificate | [x509](#x509-certificate-signed-by-unknown-authority) |
+| ICT fails with its own errors, such as `no candidates found for dependency "…"` or `resolving dependencies failed` | The stack worked. The template, or a repository it uses, is the problem: a package moved, a version no longer resolves, or a repository is unreachable from here | The message names the package or the repository. The same template fails the same way with the [CLI Quick Start (Docker)](./cli-docker-quick-start.md), which is quicker for trying fixes |
+| An error that names `losetup` or a loop device | The host has no free loop devices, or none at all | `ls /dev/loop-control` must exist (if not, `sudo modprobe loop`). `losetup -a` lists the attached ones |
+| `[build] ERROR: the build ran past 5400s and was stopped.` | A build may run for 90 minutes | Raise `ICT_BUILD_TIMEOUT` (seconds) for `jenkins` in `docker-compose.override.yml`, then `docker compose up -d --wait jenkins` |
+| The log stops at `uploading image`, and the build fails | The upload to the artifact store failed | Read the worker console's `artifactory-upload.sh` part. Check that `artifacts` is running (`docker compose ps`), and the disk space |
+| `no space left on device` | A disk is full | Section 2's `df`, then free space (section 10) |
+| After `jenkins` was restarted during a build, the build container is still running | Restarting Jenkins does not always stop the container it started | `docker ps --filter name=ict-builder-` lists it. `docker stop --time 60 <name>` stops it and gives ICT a minute to clean up, as for a cancel |
+
+### Reaching the stack
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `curl` to `localhost` returns `403` | Your shell sends `localhost` through the proxy; `no_proxy` lists `127.0.0.0/8` but curl does not match CIDR ranges | `curl --noproxy '*' …`, or add `localhost,127.0.0.1` to `no_proxy` |
+| The browser warns about the artifact store's certificate, or a download link fails | The stack's CA is not trusted | Import `ict-local-ca.crt` (section 5), or open <https://localhost:8443/artifactory/> and accept the warning for `localhost` |
+| The Jenkins sign-in is refused | The wrong user or password | User `ict` (`JENKINS_USER`), password from `grep '^JENKINS_ADMIN_PASSWORD=' .env`. After changing either in `.env`, run `docker compose up -d` |
+| A Jenkins page or link leads to `http://jenkins:8080/…` | Jenkins' configured address is the name the backend reaches it by | Replace `http://jenkins:8080` with `http://localhost:8081` |
+| The UI or a download does not open from another machine | Every port is published on `127.0.0.1` only | Section 7 |
+| `ssh -L` fails with `Permission denied` on Windows | Windows reserves that port | Section 7 |
+
+### Signing in with Entra ID
+
+Section 2 of `.env.example` explains each of these settings.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Sign-in is turned on, but the UI does not ask you to sign in | The `VITE_*` settings are compiled into the frontend | `docker compose build frontend && docker compose up -d` |
+| Sign-in succeeds, then every request fails with `401` | `ISS` is not the tenant's issuer, or `CLIENT_ID` is not `VITE_AZURE_CLIENT_ID` | `ISS=https://login.microsoftonline.com/<tenant>/v2.0`, never `common`; the same client ID in both |
+| Entra ID rejects the redirect URI (`AADSTS50011`) | The app registration lacks the exact origin you browse to | Add it as a single-page application redirect URI, for example `http://localhost:5173` (or the port you forward to, section 7) |
 
 ---
 
-## 12. Shutting down
+## 13. Shutting down and cleaning up
+
+| Command | What it does | Kept | Deleted |
+|---|---|---|---|
+| `docker compose stop` | Stops the containers; `docker compose start` resumes them | Everything | Nothing |
+| `docker compose down` | Stops and removes the containers and the network | The volumes: build history, Jenkins, the ICT builder image in the registry, the artifacts, the CA and certificates | The containers, which `docker compose up -d` recreates |
+| `docker compose down -v` | Also removes the volumes | `.env`, the images in your local Docker, the workspace | Build history, Jenkins' state, **the ICT builder image in the registry**, every artifact, the CA |
+
+After `docker compose down -v`, the next start needs two things redone:
+
+1. **Push the ICT image again**, or every build fails with `infrastructure
+   setup failed`. The image is still in your local Docker, so there is nothing
+   to rebuild:
+
+   ```bash
+   docker compose up -d registry
+   docker push localhost:5000/ict:dev
+   ```
+
+2. **Import the new CA** into your browser (section 5).
+
+`.env` is not touched, so the Jenkins password and token stay the same.
+
+Until you stop or remove them, the containers start again with Docker, after a
+reboot for example.
+
+**The workspace** under `LOCAL_FARM_WORKSPACE` is on this machine, not in a
+volume, and builds leave root-owned files there. First check that no build is
+running: `docker ps --filter name=ict-builder-` must list none. Then:
 
 ```bash
-docker compose down        # keeps history, Jenkins, artifacts and certificates
-docker compose down -v     # deletes all of them as well
+sudo rm -rf /var/tmp/ict-local-farm    # or your LOCAL_FARM_WORKSPACE
 ```
 
-The workspaces under `LOCAL_FARM_WORKSPACE` are on this machine, not in a
-volume, and builds leave root-owned files there:
-`sudo rm -rf /var/tmp/ict-local-farm` removes them.
+**A half-built OS image** needs no cleaning up. A build's chroot and its
+downloads are in anonymous volumes that Docker deletes together with the
+build's container, and a cancelled build leaves nothing behind. Only if the
+Docker daemon itself died during a build can its container and volumes remain:
+`docker ps -a --filter name=ict-builder-` and
+`docker volume ls --filter dangling=true` show them, and `docker rm` and
+`docker volume rm` delete them. `docker volume prune` would delete every
+unused anonymous volume on this machine, not just this stack's.
+
+**The images** the stack built stay in your local Docker:
+
+```bash
+docker image rm localhost:5000/ict:dev ict-local-jenkins:local ict-ui-backend:local ict-ui-frontend:local
+```
