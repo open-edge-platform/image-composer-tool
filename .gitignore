@@ -31,3 +31,10 @@ image-templates/.ict-adv-*.yml
 
 # GitHub token for docker-compose.yml's oep_installer_token secret
 /oep-installer-token
+
+# The local stack's settings (docker-compose.yml), Jenkins credentials
+# included, and its optional local overrides.
+.env
+.env.*
+!.env.example
+docker-compose.override.yml

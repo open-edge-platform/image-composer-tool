@@ -1,0 +1,30 @@
+# The local artifact store: what the farm's upload step PUTs to Artifactory,
+# and where the UI's artifact links lead. The Jenkins container forwards its
+# localhost:${ARTIFACTS_PORT} here and the host publishes the same port, so
+# https://localhost:${ARTIFACTS_PORT} is this server for the worker's upload
+# and for a browser on the host.
+server {
+    listen ${ARTIFACTS_PORT} ssl;
+    server_name localhost;
+
+    ssl_certificate     /certs/artifacts.crt;
+    ssl_certificate_key /certs/artifacts.key;
+
+    # OS images run to several gigabytes.
+    client_max_body_size 0;
+    client_body_temp_path /srv/.incoming;
+
+    location /artifactory/ {
+        root /srv;
+        dav_methods PUT;
+        create_full_put_path on;
+        dav_access user:rw group:r all:r;
+        autoindex on;
+        # Anyone may download (the UI links here); only the farm's upload step,
+        # with the local-artifacts credential, may write.
+        limit_except GET {
+            auth_basic "ICT local artifact store";
+            auth_basic_user_file /etc/nginx/upload.htpasswd;
+        }
+    }
+}

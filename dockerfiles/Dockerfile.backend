@@ -1,0 +1,169 @@
+# syntax=docker/dockerfile:1.7
+# ICT web UI — backend container.
+#
+# Runs `ict-server`, the API-only backend. Every build request fans out to a
+# Jenkins worker; nothing is built here.
+#
+# In the monorepo this stage built ./cmd/image-composer-tool -- the whole CLI --
+# because `serve` was one of its subcommands. So a network-facing container also
+# shipped the build engine: `build`, `inspect`, `compare`, `cache`, the AI
+# commands, and with them internal/image, internal/chroot and internal/provider,
+# none of it reachable over HTTP. The build engine needs mount/losetup/mkfs, so
+# that was privileged code sitting in an image that only answers requests.
+#
+# cmd/ict-server imports only internal/api and its executor subpackages. The
+# claim that this image is small and non-privileged is now structural rather
+# than a convention someone has to remember.
+#
+# Three build stages:
+#   1. node:22 — build the SPA that the Go binary embeds
+#   2. golang:1.26 — go build with vendor caches
+#   3. debian:12-slim — thin runtime with ca-certificates + tini
+#
+# Not distroless. The Go binary is happy in distroless, but:
+#   * The config loader (LoadGlobalConfig) opens image-composer-tool.yml + a
+#     writable log file on disk.
+#   * HTTPS to Jenkins through a TLS-intercepting proxy wants the full Debian
+#     ca-certificates bundle, so a corporate root added there verifies.
+#   * If anything goes sideways in prod we want `docker exec sh` to work.
+#
+# Build:
+#   docker build -f Dockerfile.backend -t ict-ui-backend .
+# Run (see docker-compose.yml for the recommended shape):
+#   docker run --rm -p 8080:8080 --env-file .env ict-ui-backend
+
+########## Stage 1: build the SPA the Go binary embeds ##########################
+
+# internal/webui/dist is //go:embed'd, but only a placeholder index.html is
+# committed and .dockerignore does not exclude the directory. Without this
+# stage the image would embed whatever bundle the person running `docker build`
+# happened to have on disk — stale on a dev box, broken on a clean clone.
+FROM node:22-alpine AS webui
+
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --no-audit --no-fund
+COPY web/ ./
+
+# Compile-time sign-in settings, same as Dockerfile.frontend — this stage builds
+# the copy of the SPA that gets embedded in the Go binary, so it needs them too
+# or the embedded UI would have sign-in disabled while the nginx one does not.
+ARG VITE_ENABLE_SSO=false
+ARG VITE_AZURE_CLIENT_ID=
+ARG VITE_AZURE_AUTHORITY=
+ARG VITE_TOKEN_RENEWAL_OFFSET_SECONDS=
+ENV VITE_ENABLE_SSO=$VITE_ENABLE_SSO \
+    VITE_AZURE_CLIENT_ID=$VITE_AZURE_CLIENT_ID \
+    VITE_AZURE_AUTHORITY=$VITE_AZURE_AUTHORITY \
+    VITE_TOKEN_RENEWAL_OFFSET_SECONDS=$VITE_TOKEN_RENEWAL_OFFSET_SECONDS
+
+RUN npm run build
+
+########## Stage 2: build the Go binary ########################################
+
+FROM golang:1.26-bookworm AS build
+
+WORKDIR /src
+
+# Prime the module cache in its own layer so subsequent source changes don't
+# re-download deps. --mount=type=cache keeps GOPATH/pkg warm across builds.
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
+
+COPY . .
+COPY --from=webui /web/dist ./internal/webui/dist
+
+# Build metadata served by GET /api/v1/version and shown in the Help menu.
+# Left unset, the UI reports a development build. The deploy cookbook passes
+# the image tag, the commit and the build date.
+ARG ICT_VERSION=""
+ARG ICT_COMMIT="unknown"
+ARG ICT_BUILD_DATE="unknown"
+
+# Static linking so the binary drops cleanly into a slim base without needing
+# a matching glibc. CGO stays off — no cgo dependencies in this codebase.
+ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    pkg=github.com/open-edge-platform/image-composer-tool/internal/config/version && \
+    go build \
+        -trimpath \
+        -ldflags="-s -w \
+            -X ${pkg}.CommitSHA=${ICT_COMMIT} \
+            -X ${pkg}.BuildDate=${ICT_BUILD_DATE} \
+            ${ICT_VERSION:+-X ${pkg}.Version=${ICT_VERSION}}" \
+        -o /out/ict-server \
+        ./cmd/ict-server
+
+# Debian has no ubuntu-keyring package; take the keyring from Ubuntu's own image.
+FROM ubuntu:24.04 AS ubuntukeyring
+
+########## Stage 3: thin runtime ###############################################
+
+FROM debian:12-slim AS runtime
+
+# tini as PID 1 so SIGTERM propagates to the Go server (which currently
+# doesn't call signal.Notify itself — see internal/api/server.go). Without
+# tini a `docker stop` on a container with in-flight SSE streams gets
+# SIGKILLed after the default 10s grace.
+#
+# curl is only useful for HEALTHCHECK — the healthcheck below uses it.
+# ca-certificates is needed for HTTPS to Jenkins.
+# openssl hashes Web UI build passwords (`openssl passwd -6`) before they reach disk.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get update && \
+    apt-get install -y --no-install-recommends \
+        ca-certificates \
+        tini \
+        curl \
+        openssl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Non-root user. UID/GID 10001 is out of the way of most host uid ranges.
+RUN groupadd -g 10001 ict && \
+    useradd  -u 10001 -g 10001 -m -s /bin/sh ict
+
+# Copy the built binary + the runtime config file. image-templates/ is bundled
+# too because the backend serves them by disk path (--templates-dir). The
+# embedded SPA (internal/webui/dist) is already inside the Go binary via
+# //go:embed — we don't need to copy web/dist here.
+COPY --from=build /out/ict-server /usr/local/bin/ict-server
+# package-repos.yaml's Ubuntu base repos verify their indexes against this path.
+COPY --from=ubuntukeyring /usr/share/keyrings/ubuntu-archive-keyring.gpg /usr/share/keyrings/ubuntu-archive-keyring.gpg
+COPY --chown=ict:ict image-composer-tool.yml /app/image-composer-tool.yml
+COPY --chown=ict:ict image-templates       /app/image-templates
+# config/ holds the OS-vendor defaults LoadAndMergeTemplate reads when a template
+# uses `extends`. image-composer-tool.yml points config_dir at it. The monorepo's
+# Dockerfile omitted this, so an extends-using template would have failed at
+# runtime in the container while working locally; copied here so the two agree.
+COPY --chown=ict:ict config                /app/config
+
+# Logs, plus the work dir holding build history, per-build logs and template
+# snapshots. The history panel is served from here rather than from browser
+# storage, so mount a volume over it (docker-compose.yml does) — otherwise it
+# resets every time the container is recreated.
+RUN mkdir -p /app/logs /app/webui-workspace && \
+    chown -R ict:ict /app
+
+USER ict
+WORKDIR /app
+
+# ports: --host 0.0.0.0 so the port is reachable from outside the container.
+# 127.0.0.1 (the default) makes port-forwarding a no-op.
+EXPOSE 8080
+
+# Health: manifest endpoint is a cheap in-memory read; returns 200 as long as
+# the server can accept connections and reply. --fail flips a non-2xx into a
+# non-zero exit so Docker's healthcheck actually detects failures.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD curl --fail --silent --show-error \
+        http://127.0.0.1:8080/api/v1/manifest > /dev/null || exit 1
+
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["ict-server", \
+     "--host", "0.0.0.0", \
+     "--port", "8080", \
+     "--templates-dir", "/app/image-templates"]

@@ -21,6 +21,7 @@ command reference, see the
     - [Debugging an Extends Chain](#debugging-an-extends-chain)
   - [Configuration](#configuration)
   - [Operations Requiring Sudo](#operations-requiring-sudo)
+  - [Running the Web UI](#running-the-web-ui)
   - [Shell Completion](#shell-completion)
   - [Template Examples](#template-examples)
     - [Minimal Edge Device](#minimal-edge-device)
@@ -418,6 +419,14 @@ environments, installing packages, and configuring bootloaders.
 
 Always run builds with `sudo -E` to preserve your environment variables
 (such as `$PATH` and proxy settings).
+
+## Running the Web UI
+
+The web UI is a separate service: `ict-server` (`cmd/ict-server`) and the
+React frontend in `web/`. It runs every build on a Jenkins build farm
+(`farm/`), in the ICT container image, rather than on the machine that serves
+it. `docker compose up` runs the whole service on one machine: see the
+[Web UI Quick Start](./web-ui-quick-start.md).
 
 ## Shell Completion
 

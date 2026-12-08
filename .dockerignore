@@ -24,3 +24,8 @@ dist
 web/node_modules
 web/dist
 image-templates/.ict-adv-*.yml
+
+# The local stack's settings, Jenkins credentials included: never in an image.
+.env
+.env.*
+!.env.example

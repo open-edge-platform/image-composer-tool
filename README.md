@@ -30,6 +30,10 @@ combinations. The table below lists the OS and architecture combinations that ar
 > [CLI Quick Start (Docker)](./docs/user-guide/get-started/cli-docker-quick-start.md).
 >
 > The container runs privileged, which makes it root-equivalent on the host.
+>
+> **Want the web UI?** `docker compose up` runs it on one Linux machine with
+> its backend, a build-history database and a Jenkins build farm. See the
+> [Web UI Quick Start](./docs/user-guide/get-started/web-ui-quick-start.md).
 
 ### 1. Build the Tool
 

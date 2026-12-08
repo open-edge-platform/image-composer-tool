@@ -1,0 +1,28 @@
+# The values the local farm needs where farm/config/farm.yaml has the
+# production farm's. Everything else in farm.yaml, and every pipeline and
+# script, is used as farm/ has it. Each key must already exist in farm.yaml:
+# apply-farm-overrides.py refuses one that does not, so a key farm.yaml
+# renames fails at start instead of being ignored.
+#
+# ${VAR} is the container's environment variable; see docker-compose.yml.
+worker:
+  # The Jenkins built-in node carries this label and runs every farm job.
+  nodeLabel: "local-farm"
+workspace:
+  # The worker bind-mounts paths under its workspace into the build container,
+  # and the host's Docker daemon resolves them, so this path is the same on the
+  # host and in the Jenkins container.
+  root: "${LOCAL_FARM_WORKSPACE}"
+seed:
+  workerCount: "${LOCAL_FARM_WORKERS}"
+  # entrypoint.sh makes this repository from this checkout's farm/.
+  repoUrl: "file://${JENKINS_HOME}/farm-repo"
+  branch: "local"
+  credentialsId: "local-farm-git"
+artifactory:
+  # The local artifact store. The Jenkins container forwards this port to it,
+  # and the host publishes the same port, so this address works for the
+  # worker's upload and for a browser on the host.
+  server: "localhost:${ARTIFACTS_PORT}"
+  repo: "local"
+  credentialsId: "local-artifacts"
