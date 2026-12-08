@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 // SPDX-License-Identifier: Apache-2.0
 
@@ -6,8 +7,8 @@
 // does to the enabled repositories, and what a key press on a domain checkbox
 // does to the card wrapped around it.
 
-import { fireEvent, render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { EdgePackBrowser } from './EdgePackBrowser'
 import { useStore } from '../store'
 import type { EdgePack } from '../api/types'
@@ -19,6 +20,9 @@ const noLock: BaseLock = {
   ensureResolved: () => {},
   concreteNames: [],
 }
+
+// Vitest globals are off here, so RTL's automatic per-test cleanup never registers.
+afterEach(cleanup)
 
 const pack: EdgePack = {
   id: 'edge-pack',

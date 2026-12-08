@@ -1,92 +1,202 @@
-# SPDX-FileCopyrightText: (C) 2026 Intel Corporation
-# SPDX-License-Identifier: Apache-2.0
+# The ICT web UI on one machine: the UI, its backend (ict-server) and its
+# build-history database, and a Jenkins farm that runs the farm's own seed and
+# worker pipelines from farm/. Builds take the same path as on a build farm:
+# backend -> Jenkins worker -> ICT builder container -> artifact store.
+# Step-by-step guide: docs/user-guide/get-started/web-ui-quick-start.md.
 #
-# Runs the Image Composer Tool (ICT) web UI in a container, so the host needs
-# only Docker. From the root of a checkout:
+#   1. cp .env.example .env, and set JENKINS_ADMIN_PASSWORD and JENKINS_TOKEN.
+#   2. Choose the ICT builder image (ICT_BUILDER_IMAGE): any image a
+#      `docker pull` on this host can fetch. To use one you built yourself:
+#        docker compose up -d registry
+#        docker tag <your image> localhost:5000/ict:dev
+#        docker push localhost:5000/ict:dev
+#   3. docker compose up --build -d
+#   4. Open http://localhost:5173 (UI), http://localhost:8081 (Jenkins).
 #
-#   docker compose up --build    # build the image, start, open http://127.0.0.1:8080
-#   docker compose down          # stop; build history and OS images are kept
-#   docker compose down -v       # stop and delete the build history and OS images
-#
-# The container image is built from build/ict/Dockerfile. Step-by-step guide:
-# docs/user-guide/get-started/web-ui-quick-start.md
-#
-# SECURITY: the container is privileged and has the host's /dev mounted,
-# because building an OS image creates loop devices, mounts filesystems and
-# chroots into them. A privileged container is root-equivalent on the host, and
-# the web UI has no authentication: anyone who can reach its port can run builds
-# as root on this machine. The port is therefore published on 127.0.0.1 only.
+# SECURITY: Jenkins drives this host's Docker daemon and the builds run
+# privileged with /dev mounted, so the stack is root-equivalent on this
+# machine. Every port is published on 127.0.0.1 only; keep it that way.
+
+x-proxy: &proxy
+  HTTP_PROXY:  ${HTTP_PROXY:-}
+  http_proxy:  ${HTTP_PROXY:-}
+  HTTPS_PROXY: ${HTTPS_PROXY:-}
+  https_proxy: ${HTTPS_PROXY:-}
+  # The stack's own services, reached directly.
+  NO_PROXY:    localhost,127.0.0.1,::1,jenkins,postgres,registry
+  no_proxy:    localhost,127.0.0.1,::1,jenkins,postgres,registry
+
+x-build-proxy: &build-proxy
+  http_proxy: ${HTTP_PROXY:-}
+  https_proxy: ${HTTPS_PROXY:-}
+  HTTP_PROXY: ${HTTP_PROXY:-}
+  HTTPS_PROXY: ${HTTPS_PROXY:-}
+  no_proxy: localhost,127.0.0.1,::1
+  NO_PROXY: localhost,127.0.0.1,::1
 
 services:
-  ict:
+  # Build history, with the schema the backend creates and migrates on start.
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ict
+      POSTGRES_PASSWORD: ${ICT_LOCAL_DB_PASSWORD:-ict}
+      POSTGRES_DB: ict
+    volumes:
+      - history-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ict -d ict"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [ict-local]
+    restart: unless-stopped
+
+  # Holds an ICT builder image you built yourself: the worker pulls its image
+  # before every build, as on the production farm.
+  registry:
+    image: registry:2
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - registry-data:/var/lib/registry
+    networks: [ict-local]
+    restart: unless-stopped
+
+  # The farm: farm/'s seed generates the worker jobs on every start.
+  jenkins:
+    build:
+      context: local/jenkins
+      args: *build-proxy
+    image: ict-local-jenkins:local
+    environment:
+      <<: *proxy
+      ICT_BUILDER_IMAGE: ${ICT_BUILDER_IMAGE:?set ICT_BUILDER_IMAGE in .env to the ICT builder image, see .env.example}
+      LOCAL_FARM_WORKERS: ${LOCAL_FARM_WORKERS:-1}
+      LOCAL_FARM_WORKSPACE: ${LOCAL_FARM_WORKSPACE:-/var/tmp/ict-local-farm}
+      ARTIFACTS_PORT: ${ARTIFACTS_PORT:-8443}
+      JENKINS_USER: ${JENKINS_USER:-ict}
+      # Required: a Jenkins login can run builds, which are root on this host.
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?set JENKINS_ADMIN_PASSWORD in .env, see .env.example}
+      JENKINS_TOKEN: ${JENKINS_TOKEN:?set JENKINS_TOKEN in .env, see .env.example}
+      JAVA_OPTS: >-
+        -Djenkins.install.runSetupWizard=false
+        -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true
+    volumes:
+      - jenkins-home:/var/jenkins_home
+      - local-certs:/certs
+      # Builds are sibling containers on this host, as on a farm agent.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Same path on both sides: the worker hands paths under its workspace to
+      # `docker run -v`, and the daemon resolves them on this host.
+      - ${LOCAL_FARM_WORKSPACE:-/var/tmp/ict-local-farm}:${LOCAL_FARM_WORKSPACE:-/var/tmp/ict-local-farm}
+      # The farm's pipelines, scripts and configuration, as they are on disk.
+      - ./farm:/farm:ro
+      # This host's extra CAs (a TLS-intercepting proxy's, say), which the
+      # worker passes on to the builder container.
+      - /usr/local/share/ca-certificates:/usr/local/share/ca-certificates/host:ro
+    ports:
+      - "127.0.0.1:${JENKINS_PORT:-8081}:8080"
+    healthcheck:
+      # Healthy once the seed has generated the workers and worker-01 has run
+      # its first (parameters-only) build, so every parameter is declared.
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null -u \"$$JENKINS_USER:$$JENKINS_TOKEN\" http://localhost:8080/job/farm-local/job/workers/job/worker-01/lastCompletedBuild/api/json"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 60
+    networks: [ict-local]
+    restart: unless-stopped
+    stop_grace_period: 60s
+
+  # Where the worker's upload step puts what a build produced, and where the
+  # UI's artifact links lead: https://localhost:${ARTIFACTS_PORT}/artifactory/.
+  # Jenkins forwards its own localhost:${ARTIFACTS_PORT} here, so the upload and
+  # a browser on this machine use the same address.
+  artifacts:
+    image: nginx:1.27-alpine
+    environment:
+      ARTIFACTS_PORT: ${ARTIFACTS_PORT:-8443}
+    volumes:
+      - artifacts:/srv
+      - local-certs:/certs:ro
+      - ./local/artifacts/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./local/artifacts/40-prepare-store.sh:/docker-entrypoint.d/40-prepare-store.sh:ro
+    ports:
+      - "127.0.0.1:${ARTIFACTS_PORT:-8443}:${ARTIFACTS_PORT:-8443}"
+    depends_on:
+      # Its certificate and upload password are made by the jenkins container.
+      jenkins:
+        condition: service_healthy
+    networks: [ict-local]
+    restart: unless-stopped
+
+  backend:
     build:
       context: .
-      dockerfile: build/ict/Dockerfile
-      target: ict
-      # A bare name passes the host's value of that variable, when it is set,
-      # so the image build can download through your proxy. Docker does not
-      # store these in the image.
-      args:
-        - http_proxy
-        - https_proxy
-        - no_proxy
-        - HTTP_PROXY
-        - HTTPS_PROXY
-        - NO_PROXY
-    # `serve` runs the web UI and the API behind it. Inside the container it
-    # must listen on every interface (0.0.0.0) for Docker's port forwarding to
-    # reach it; the ports entry below still limits it to the host's loopback.
-    command: image-composer-tool serve --host 0.0.0.0
-    # Needed for loop devices, mounts and chroot; see SECURITY above.
-    privileged: true
-    # Runs a small init as process 1 to reap the helper processes a build
-    # leaves behind (for example gpg-agent), which would otherwise pile up as
-    # zombie processes.
-    init: true
-    # On `docker compose down`, serve cancels a running build and waits for it
-    # to unmount its filesystems and detach its loop devices. Docker's default
-    # of 10 seconds would cut that short and leave them behind on the host.
-    stop_grace_period: 60s
-    # HOST_ADDRESS:HOST_PORT:CONTAINER_PORT. Keep 127.0.0.1: without it, the UI,
-    # and root on this host with it, is open to the network. To use another
-    # port on the host, change only the middle number.
-    ports:
-      - "127.0.0.1:8080:8080"
-    # Proxy settings for the server and the builds it starts, passed from the
-    # host when set there.
+      dockerfile: dockerfiles/Dockerfile.backend
+      args: *build-proxy
+    image: ict-ui-backend:local
     environment:
-      - http_proxy
-      - https_proxy
-      - no_proxy
-      - HTTP_PROXY
-      - HTTPS_PROXY
-      - NO_PROXY
-      # For templates that download the OEP Installer from a private GitHub
-      # repository: uncomment this and the two `secrets` sections below, and
-      # put a GitHub token with read access in ./oep-installer-token (mode 0600,
-      # not committed). Docker mounts it at /run/secrets/, outside `docker inspect`.
-      # - ICT_OEP_INSTALLER_TOKEN_FILE=/run/secrets/oep_installer_token
-    # secrets:
-    #   - oep_installer_token
+      <<: *proxy
+      ICT_WORK_DIR: /app/webui-workspace
+      DATABASE_URL: postgresql://ict:${ICT_LOCAL_DB_PASSWORD:-ict}@postgres:5432/ict?sslmode=disable
+      ICT_DB_SCHEMA: ${ICT_DB_SCHEMA:-ict}
+      JENKINS_URL: http://jenkins:8080
+      JENKINS_USER: ${JENKINS_USER:-ict}
+      JENKINS_TOKEN: ${JENKINS_TOKEN:?set JENKINS_TOKEN in .env, see .env.example}
+      JENKINS_WORKERS_PATH: farm-local/workers
+      JENKINS_MAX_CONCURRENT: ${LOCAL_FARM_WORKERS:-1}
+      ICT_ENVIRONMENT: ${ICT_ENVIRONMENT:-local}
+      # Sign-in. Off: every request is DEFAULT_USER, and everyone shares one
+      # history. The frontend's VITE_* build args must match.
+      SSO_AUTH: ${SSO_AUTH:-false}
+      DEFAULT_USER: ${DEFAULT_USER:-local-dev}
+      JWKS_URL: ${JWKS_URL:-}
+      ISS: ${ISS:-}
+      CLIENT_ID: ${CLIENT_ID:-}
     volumes:
-      # A privileged container gets a copy of /dev taken when it starts. The
-      # loop devices a build creates later appear only in the host's /dev, so
-      # mount that instead.
-      - /dev:/dev
-      # Named volumes keep their data when the container is removed, until
-      # `docker compose down -v`.
-      # Every build the UI starts: its history entry, log, work directory,
-      # downloaded packages and finished OS image.
-      - webui-workspace:/opt/ict/webui-workspace
-      # Downloaded packages for `image-composer-tool build` commands run inside
-      # the container with `docker compose exec` (cache_dir in
-      # image-composer-tool.yml). Builds the UI starts keep theirs above.
-      - cache:/opt/ict/cache
+      - backend-workspace:/app/webui-workspace
+    depends_on:
+      postgres:
+        condition: service_healthy
+      jenkins:
+        condition: service_healthy
+    networks: [ict-local]
+    restart: unless-stopped
+    stop_grace_period: 60s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: dockerfiles/Dockerfile.frontend
+      # VITE_* are compiled into the bundle: change them, then rebuild.
+      args:
+        <<: *build-proxy
+        VITE_ENABLE_SSO: ${VITE_ENABLE_SSO:-false}
+        VITE_AZURE_CLIENT_ID: ${VITE_AZURE_CLIENT_ID:-}
+        VITE_AZURE_AUTHORITY: ${VITE_AZURE_AUTHORITY:-}
+        VITE_TOKEN_RENEWAL_OFFSET_SECONDS: ${VITE_TOKEN_RENEWAL_OFFSET_SECONDS:-}
+    image: ict-ui-frontend:local
+    environment:
+      BACKEND_URL: backend:8080
+    ports:
+      - "127.0.0.1:${UI_PORT:-5173}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [ict-local]
+    restart: unless-stopped
+    stop_grace_period: 10s
+
+networks:
+  ict-local:
+    driver: bridge
 
 volumes:
-  webui-workspace:
-  cache:
-
-# secrets:
-#   oep_installer_token:
-#     file: ./oep-installer-token
+  history-db:
+  registry-data:
+  jenkins-home:
+  local-certs:
+  artifacts:
+  backend-workspace:

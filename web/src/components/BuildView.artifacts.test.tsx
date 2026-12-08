@@ -1,22 +1,25 @@
-// Artifact-table tests for BuildView.
+// @vitest-environment happy-dom
+// SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
+// Artifacts-table and Compose-details tests for BuildView.
 //
-// The Artifact column must follow whatever type the server reported: "Image"
-// for an image, "Bill of Materials" for an SBOM, and any other type shown as
-// itself. The UI previously applied an `uppercase` CSS class to a value it never
-// questioned, which hid the real bug — every artifact reaching it was already
-// typed "image" server-side — so these tests pin the contract at the UI
-// boundary: each row shows its own type, and the reloaded-history view agrees
-// with the live completion view.
-import { act, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+// The table lists the build's deliverables: its image and its bill of
+// materials. A farm build records everything its pipeline published, so the
+// view picks those two out by file name (lib/artifacts.ts), using the same rule
+// as the CLI (internal/utils/artifact): an SBOM is an SPDX .json, an image has
+// one of ICT's image formats. These tests pin what that means on screen, and
+// that the template, an input to the build, stays out of the table and in the
+// Compose details panel.
+import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Artifact } from '../api/types'
 
 const buildDetails = vi.fn()
 const buildArtifacts = vi.fn()
 const logFileText = vi.fn()
+const downloadTemplate = vi.fn()
 
-// Stub only the three calls this view makes to load a build; the rest of the
-// client (URL builders) stays real so the mock doesn't drift as it grows.
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>()
   return {
@@ -26,108 +29,49 @@ vi.mock('../api/client', async (importOriginal) => {
       buildDetails: (...a: unknown[]) => buildDetails(...a),
       buildArtifacts: (...a: unknown[]) => buildArtifacts(...a),
       logFileText: (...a: unknown[]) => logFileText(...a),
+      downloadTemplate: (...a: unknown[]) => downloadTemplate(...a),
     },
   }
 })
 
-// Minimal EventSource stand-in: jsdom has none, and these tests only need to
-// deliver a single 'complete' event to the live view.
-class FakeEventSource {
-  static last: FakeEventSource | null = null
-  listeners = new Map<string, (e: MessageEvent) => void>()
-  closed = false
+type StreamHandlers = { onEvent: (event: string, data: string) => void }
+const streams = vi.hoisted(() => ({ last: null as null | { handlers: StreamHandlers } }))
+vi.mock('../api/sse', () => ({
+  openEventStream: (_url: string, handlers: StreamHandlers) => {
+    streams.last = { handlers }
+    return { close: () => {} }
+  },
+}))
 
-  url: string
+// Vitest globals are off here, so RTL's automatic per-test cleanup never registers.
+afterEach(cleanup)
 
-  constructor(url: string) {
-    this.url = url
-    FakeEventSource.last = this
-  }
-  addEventListener(type: string, fn: (e: MessageEvent) => void) {
-    this.listeners.set(type, fn)
-  }
-  close() {
-    this.closed = true
-  }
-  emit(type: string, data: unknown) {
-    this.listeners.get(type)?.({ data: JSON.stringify(data) } as MessageEvent)
-  }
+const AF = 'https://artifacts.example.com/artifactory/ict-images/worker-01/20261207-1012'
+
+function published(name: string, type = 'image', size = '1 KB'): Artifact {
+  return { name, type, path: `${AF}/${name}`, size }
 }
 
-const IMAGE_ARTIFACT: Artifact = {
-  name: 'minimal-os-image-ubuntu-26.04.raw.gz',
-  type: 'image',
-  path: '/var/tmp/ict/builds/abc/imagebuild/minimal/minimal-os-image-ubuntu-26.04.raw.gz',
-  size: '1.13 GB',
-}
-const SBOM_ARTIFACT: Artifact = {
-  name: 'spdx_manifest_deb_minimal-os-image-ubuntu_20260707_165343.json',
-  type: 'sbom',
-  path: '/var/tmp/ict/builds/abc/imagebuild/minimal/spdx_manifest_deb_minimal-os-image-ubuntu_20260707_165343.json',
-  size: '204 KB',
-}
+const IMAGE = published('minimal/minimal-os-image-ubuntu-24.04.raw.gz', 'image', '1.13 GB')
+const SBOM = published('minimal/spdx_manifest_deb_minimal-os-image-ubuntu_20261207_101544.json', 'sbom', '204 KB')
 
-// The details panel only renders when there is a summary to show, so tests that
-// assert on the panel supply one.
 const SUMMARY = {
-  vertical: 'retail',
-  sku: 'desktop-virtualization',
-  platform: 'arl',
-  os: 'debian13',
-  imageType: 'iso',
-  imageName: 'debian13-x86_64-desktop-virtualization',
-  imageVersion: '1.0.0',
-  architecture: 'x86_64',
-  packageCount: 128,
+  vertical: 'fed-aero', sku: '', platform: 'ptl', os: 'ubuntu24', imageType: 'raw',
+  imageName: 'minimal-os-image-ubuntu', imageVersion: '24.04', description: '', architecture: 'x86_64',
+  kernelVersion: '', packageCount: 128,
 }
 
 const DETAILS = {
   buildId: 'abc',
   status: 'success',
-  command: 'sudo -n ict build minimal.yml',
-  template: 'minimal.yml',
+  command: 'docker run --privileged … container-build.sh --template minimal.yml',
+  template: 'ubuntu24-x86_64-minimal-raw.yml',
   templateUrl: '/api/v1/builds/abc/template',
-  templatePath: '/var/tmp/ict/builds/abc/template.yml',
   workDir: '/var/tmp/ict/builds/abc/work',
   cacheDir: '/var/tmp/ict/builds/abc/cache',
   hasLogFile: true,
 }
 
-// typeOf returns the rendered Artifact cell for the row naming `artifactName`.
-function typeOf(artifactName: string): string {
-  const row = screen.getByText(artifactName).closest('tr')
-  if (!row) throw new Error(`no row for ${artifactName}`)
-  return within(row).getAllByRole('cell')[0].textContent ?? ''
-}
-
-// cellsOf returns every cell's text for the row naming `artifactName`.
-function cellsOf(artifactName: string): string[] {
-  const row = screen.getByText(artifactName).closest('tr')
-  if (!row) throw new Error(`no row for ${artifactName}`)
-  return within(row)
-    .getAllByRole('cell')
-    .map((c) => c.textContent?.trim() ?? '')
-}
-
-// downloadHrefOf returns the row's download link target.
-function downloadHrefOf(artifactName: string): string {
-  const row = screen.getByText(artifactName).closest('tr')
-  if (!row) throw new Error(`no row for ${artifactName}`)
-  const link = within(row).getByRole('link') as HTMLAnchorElement
-  return link.getAttribute('href') ?? ''
-}
-
-// rowNames returns the Name column, top to bottom.
-function rowNames(): string[] {
-  return screen
-    .getAllByRole('row')
-    .slice(1) // drop the header
-    .map((r) => within(r).getAllByRole('cell')[1]?.textContent?.trim() ?? '')
-}
-
-// Renders the view and lets its mount-time loads settle. The component fires
-// several fetches on mount, so the render is wrapped in act() to flush their
-// resolutions before a test asserts.
 async function renderBuildView(isActive: boolean) {
   const { BuildView } = await import('./BuildView')
   let result!: ReturnType<typeof render>
@@ -143,202 +87,144 @@ async function renderBuildView(isActive: boolean) {
       />,
     )
   })
+  await act(async () => { await Promise.resolve() })
   return result
 }
 
-describe('BuildView artifact types', () => {
-  beforeEach(() => {
-    vi.stubGlobal('EventSource', FakeEventSource)
-    FakeEventSource.last = null
-    buildDetails.mockResolvedValue(DETAILS)
-    buildArtifacts.mockResolvedValue([IMAGE_ARTIFACT, SBOM_ARTIFACT])
-    logFileText.mockResolvedValue('')
-  })
+// rows returns each table row's cells: kind, file name, size.
+function rows(): string[][] {
+  const table = screen.queryByRole('table')
+  if (!table) return []
+  return within(table).getAllByRole('row').slice(1).map((r) =>
+    within(r).getAllByRole('cell').map((c) => c.textContent?.trim() ?? ''))
+}
 
-  it('shows each artifact with the type the server reported (history view)', async () => {
+async function openDetails() {
+  await act(async () => {
+    screen.getByRole('button', { name: /Compose details/ }).click()
+  })
+}
+
+beforeEach(() => {
+  streams.last = null
+  buildDetails.mockReset().mockResolvedValue({ ...DETAILS, summary: SUMMARY })
+  buildArtifacts.mockReset().mockResolvedValue([IMAGE, SBOM])
+  logFileText.mockReset().mockResolvedValue('')
+  downloadTemplate.mockReset().mockResolvedValue(undefined)
+  HTMLElement.prototype.scrollTo = () => {}
+})
+
+describe('BuildView: what the Artifacts table lists', () => {
+  it('shows each row as kind, file name, then size, image first', async () => {
+    buildArtifacts.mockResolvedValue([SBOM, IMAGE])
     await renderBuildView(false)
-
-    await screen.findByText(IMAGE_ARTIFACT.name)
-    expect(typeOf(IMAGE_ARTIFACT.name)).toBe('Image')
-    expect(typeOf(SBOM_ARTIFACT.name)).toBe('Bill of Materials')
+    expect(rows()).toEqual([
+      ['Image', 'minimal-os-image-ubuntu-24.04.raw.gz', '1.13 GB'],
+      ['Bill of Materials', 'spdx_manifest_deb_minimal-os-image-ubuntu_20261207_101544.json', '204 KB'],
+    ])
   })
 
-  it('shows each artifact with the type the server reported (live completion)', async () => {
+  // A farm build's files are in the farm's artifact store, which serves them
+  // itself; this server has no copy.
+  it('links each file name to where the farm published it, in a new tab', async () => {
+    await renderBuildView(false)
+    const links = within(screen.getByRole('table')).getAllByRole('link')
+    expect(links.map((a) => a.getAttribute('href'))).toEqual([IMAGE.path, SBOM.path])
+    for (const a of links) {
+      expect(a.getAttribute('target')).toBe('_blank')
+      expect(a.getAttribute('rel')).toBe('noopener noreferrer')
+    }
+    expect(links[0].getAttribute('title')).toBe('Download minimal-os-image-ubuntu-24.04.raw.gz from Artifactory')
+  })
+
+  it('links a file with no published URL through the server, by its full recorded name', async () => {
+    const local: Artifact = {
+      name: 'minimal/minimal-os-image-ubuntu-24.04.raw.gz', type: 'image', size: '1.13 GB',
+      path: '/var/tmp/ict/builds/abc/work/minimal/minimal-os-image-ubuntu-24.04.raw.gz',
+    }
+    buildArtifacts.mockResolvedValue([local])
+    await renderBuildView(false)
+    const link = within(screen.getByRole('table')).getByRole('link')
+    expect(link.getAttribute('href')).toBe('/api/v1/builds/abc/artifacts/minimal%2Fminimal-os-image-ubuntu-24.04.raw.gz')
+    expect(link.getAttribute('download')).toBe('minimal-os-image-ubuntu-24.04.raw.gz')
+    expect(link.getAttribute('target')).toBeNull()
+  })
+
+  it('lists the same rows when a build completes live as when it is reopened', async () => {
+    const reopened = await renderBuildView(false)
+    const fromHistory = rows()
+    reopened.unmount()
+
+    buildDetails.mockResolvedValue({ ...DETAILS, status: 'running', summary: SUMMARY })
+    buildArtifacts.mockResolvedValue([])
     await renderBuildView(true)
-
-    await waitFor(() => expect(FakeEventSource.last).not.toBeNull())
+    expect(streams.last).not.toBeNull()
+    // On completion the view also refreshes the list from the server, which by
+    // then has the build's artifacts.
+    buildDetails.mockResolvedValue({ ...DETAILS, summary: SUMMARY })
+    buildArtifacts.mockResolvedValue([IMAGE, SBOM])
     await act(async () => {
-      FakeEventSource.last!.emit('complete', {
-        status: 'success',
-        artifacts: [IMAGE_ARTIFACT, SBOM_ARTIFACT],
-      })
+      streams.last!.handlers.onEvent('complete', JSON.stringify({ status: 'success', artifacts: [IMAGE, SBOM] }))
+      await Promise.resolve()
     })
-
-    await screen.findByText(IMAGE_ARTIFACT.name)
-    expect(typeOf(IMAGE_ARTIFACT.name)).toBe('Image')
-    expect(typeOf(SBOM_ARTIFACT.name)).toBe('Bill of Materials')
+    expect(rows()).toEqual(fromHistory)
+    expect(fromHistory.map((r) => r[0])).toEqual(['Image', 'Bill of Materials'])
   })
 
   it('does not relabel an SBOM as an image when it is the only artifact', async () => {
-    buildArtifacts.mockResolvedValue([SBOM_ARTIFACT])
+    buildArtifacts.mockResolvedValue([SBOM])
     await renderBuildView(false)
-
-    await screen.findByText(SBOM_ARTIFACT.name)
-    expect(typeOf(SBOM_ARTIFACT.name)).toBe('Bill of Materials')
-    expect(screen.queryByText('Image')).toBeNull()
+    expect(rows()).toEqual([['Bill of Materials', expect.stringContaining('spdx_manifest_'), '204 KB']])
   })
 
-  it('surfaces a type it does not recognise instead of defaulting it to IMAGE', async () => {
-    const future: Artifact = {
-      name: 'minimal-os.attestation.jsonl',
-      type: 'attestation',
-      path: '/var/tmp/ict/builds/abc/imagebuild/minimal/minimal-os.attestation.jsonl',
-      size: '4 KB',
-    }
-    const unknown: Artifact = {
-      name: 'UPLOAD-MANIFEST.txt',
-      type: 'unknown',
-      path: '/var/tmp/ict/builds/abc/imagebuild/UPLOAD-MANIFEST.txt',
-      size: '3.81 KB',
-    }
-    buildArtifacts.mockResolvedValue([IMAGE_ARTIFACT, future, unknown])
-    await renderBuildView(false)
-
-    await screen.findByText(future.name)
-    expect(typeOf(future.name)).toBe('ATTESTATION')
-    expect(typeOf(unknown.name)).toBe('UNKNOWN')
-    expect(typeOf(IMAGE_ARTIFACT.name)).toBe('Image')
-  })
-
-  it('reports a missing type as UNKNOWN rather than IMAGE', async () => {
+  // The pipeline publishes its whole staging directory, and records made before
+  // the server classified what it published type all of it "image". Neither
+  // that type nor a name containing "sbom" makes a file a deliverable.
+  it('leaves out files that are neither an image nor an SPDX document, whatever their recorded type', async () => {
     buildArtifacts.mockResolvedValue([
-      { name: 'mystery.bin', path: '/var/tmp/ict/builds/abc/mystery.bin' } as Artifact,
+      published('UPLOAD-MANIFEST.txt'),
+      published('image-composer-tool.log', 'unknown'),
+      published('debug-state.tar.gz'),
+      published('minimal/sbom-metadata.yaml', 'sbom'),
+      IMAGE,
+      SBOM,
     ])
     await renderBuildView(false)
-
-    await screen.findByText('mystery.bin')
-    expect(typeOf('mystery.bin')).toBe('UNKNOWN')
-  })
-
-  it('history and live views render identical types for the same artifacts', async () => {
-    const arts = [IMAGE_ARTIFACT, SBOM_ARTIFACT]
-
-    const history = await renderBuildView(false)
-    await screen.findByText(IMAGE_ARTIFACT.name)
-    const fromHistory = arts.map((a) => typeOf(a.name))
-    history.unmount()
-
-    await renderBuildView(true)
-    await waitFor(() => expect(FakeEventSource.last).not.toBeNull())
-    await act(async () => {
-      FakeEventSource.last!.emit('complete', { status: 'success', artifacts: arts })
-    })
-    await screen.findByText(IMAGE_ARTIFACT.name)
-    const fromLive = arts.map((a) => typeOf(a.name))
-
-    expect(fromLive).toEqual(fromHistory)
-    expect(fromLive).toEqual(['Image', 'Bill of Materials'])
-  })
-})
-
-describe('BuildView artifacts table layout', () => {
-  beforeEach(() => {
-    vi.stubGlobal('EventSource', FakeEventSource)
-    FakeEventSource.last = null
-    buildDetails.mockResolvedValue(DETAILS)
-    buildArtifacts.mockResolvedValue([IMAGE_ARTIFACT, SBOM_ARTIFACT])
-    logFileText.mockResolvedValue('')
-  })
-
-  it('is headed Artifacts, with Artifact, Name and Size columns', async () => {
-    await renderBuildView(false)
-    await screen.findByText(IMAGE_ARTIFACT.name)
-
-    expect(screen.getByRole('heading', { name: 'Artifacts' })).toBeTruthy()
-    expect(
-      screen.getAllByRole('columnheader').map((h) => h.textContent?.trim()),
-    ).toEqual(['Artifact', 'Name', 'Size'])
-  })
-
-  it('shows each row as kind, file name, then size', async () => {
-    await renderBuildView(false)
-    await screen.findByText(IMAGE_ARTIFACT.name)
-
-    expect(cellsOf(IMAGE_ARTIFACT.name)).toEqual(['Image', IMAGE_ARTIFACT.name, IMAGE_ARTIFACT.size])
-    expect(cellsOf(SBOM_ARTIFACT.name)).toEqual([
-      'Bill of Materials',
-      SBOM_ARTIFACT.name,
-      SBOM_ARTIFACT.size,
+    expect(rows().map((r) => r[1])).toEqual([
+      'minimal-os-image-ubuntu-24.04.raw.gz',
+      'spdx_manifest_deb_minimal-os-image-ubuntu_20261207_101544.json',
     ])
-    // The on-disk path is no longer printed in the table.
-    expect(screen.queryByText(IMAGE_ARTIFACT.path)).toBeNull()
   })
 
-  it('makes each file name its own download link', async () => {
+  // Why the table goes by file name: an ISO build also publishes the root
+  // filesystem .img it assembled the ISO from, and both are images by format.
+  // The build's imageType says which one the user asked for.
+  it("shows an ISO build's .iso as its image, not the root filesystem it was built from", async () => {
+    buildDetails.mockResolvedValue({ ...DETAILS, summary: { ...SUMMARY, imageType: 'iso' } })
+    buildArtifacts.mockResolvedValue([
+      published('Default_ISO/edge-os-1.0.0.iso', 'image', '2.4 GB'),
+      published('Default_ISO/edge-os-rootfs.img', 'image', '6.1 GB'),
+      published('Default_ISO/spdx_manifest_deb_edge-os_20261207_101544.json', 'sbom'),
+    ])
     await renderBuildView(false)
-    await screen.findByText(IMAGE_ARTIFACT.name)
-
-    for (const a of [IMAGE_ARTIFACT, SBOM_ARTIFACT]) {
-      const row = screen.getByText(a.name).closest('tr')!
-      const link = within(row).getByRole('link') as HTMLAnchorElement
-      // A screen reader announces the link by the file name alone: the
-      // download tile in front of it is decoration.
-      expect(link.textContent).toBe(a.name)
-      expect(link.querySelector('[aria-hidden="true"] svg')).not.toBeNull()
-      expect(link.getAttribute('href')).toBe(`/api/v1/builds/abc/artifacts/${encodeURIComponent(a.name)}`)
-      expect(link.getAttribute('download')).toBe(a.name)
-      // The path the Location column used to show moved to the tooltip.
-      expect(link.getAttribute('title')).toBe(`Download ${a.name}\nOn disk: ${a.path}`)
-    }
+    expect(rows().map((r) => r.slice(0, 2))).toEqual([
+      ['Image', 'edge-os-1.0.0.iso'],
+      ['Bill of Materials', 'spdx_manifest_deb_edge-os_20261207_101544.json'],
+    ])
   })
 
-  it('still links a file whose path was not recorded, without an on-disk line', async () => {
-    buildArtifacts.mockResolvedValue([{ ...IMAGE_ARTIFACT, path: '' }])
+  it('is headed Partial artifacts after a failed build', async () => {
+    buildDetails.mockResolvedValue({ ...DETAILS, status: 'failed', errMsg: 'boom', summary: SUMMARY })
     await renderBuildView(false)
-    await screen.findByText(IMAGE_ARTIFACT.name)
-
-    const link = within(screen.getByText(IMAGE_ARTIFACT.name).closest('tr')!).getByRole('link')
-    expect(link.getAttribute('title')).toBe(`Download ${IMAGE_ARTIFACT.name}`)
-  })
-
-  it('is headed Partial artifacts after a failed build, with the same columns', async () => {
-    buildDetails.mockResolvedValue({ ...DETAILS, status: 'failed', errMsg: 'boom' })
-    await renderBuildView(false)
-    await screen.findByText(IMAGE_ARTIFACT.name)
-
     expect(screen.getByRole('heading', { name: 'Partial artifacts' })).toBeTruthy()
-    expect(screen.getByText(/Click a name to download it, or hover over it to see where it is on disk\./)).toBeTruthy()
-    expect(
-      screen.getAllByRole('columnheader').map((h) => h.textContent?.trim()),
-    ).toEqual(['Artifact', 'Name', 'Size'])
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent?.trim())).toEqual(['Artifact', 'Name', 'Size'])
   })
 })
 
-// The template the build ran against is shown in the Compose details panel, not
-// in the artifacts table: the table lists what the build produced, and the
-// template is an input. The panel's Template line keeps its own download link,
-// served by the template endpoint rather than the by-name artifact download.
-describe('BuildView template in Compose details', () => {
-  beforeEach(() => {
-    vi.stubGlobal('EventSource', FakeEventSource)
-    FakeEventSource.last = null
-    buildDetails.mockResolvedValue(DETAILS)
-    buildArtifacts.mockResolvedValue([IMAGE_ARTIFACT, SBOM_ARTIFACT])
-    logFileText.mockResolvedValue('')
-  })
-
-  async function openDetails() {
-    await act(async () => {
-      screen.getByRole('button', { name: /Compose details/ }).click()
-    })
-  }
-
+describe('BuildView: the template is in Compose details, not in the table', () => {
   it('does not list the template in the artifacts table', async () => {
     await renderBuildView(false)
-
-    await screen.findByText(IMAGE_ARTIFACT.name)
-    expect(rowNames()).toEqual([IMAGE_ARTIFACT.name, SBOM_ARTIFACT.name])
-    expect(screen.queryByText('TEMPLATE')).toBeNull()
+    expect(rows().map((r) => r[1])).not.toContain(DETAILS.template)
     // Collapsed panel: the template name appears nowhere on the page yet.
     expect(screen.queryByText(DETAILS.template)).toBeNull()
   })
@@ -346,55 +232,36 @@ describe('BuildView template in Compose details', () => {
   it('shows no artifacts table for a build with no outputs of its own', async () => {
     buildArtifacts.mockResolvedValue([])
     await renderBuildView(false)
-
-    await screen.findByRole('button', { name: /Compose details/ })
+    expect(screen.getByRole('button', { name: /Compose details/ })).toBeTruthy()
     expect(screen.queryByRole('table')).toBeNull()
   })
 
-  it('shows a Template line with a download link in the expanded panel', async () => {
-    buildDetails.mockResolvedValue({ ...DETAILS, summary: SUMMARY })
+  it('shows a Template line whose button downloads the template', async () => {
     await renderBuildView(false)
-    await screen.findByText(IMAGE_ARTIFACT.name)
-
     expect(screen.getByText(/template, paths/)).toBeTruthy()
     await openDetails()
-
-    const label = screen.getByText('Template')
-    const line = label.parentElement as HTMLElement
+    const line = screen.getByText('Template').parentElement as HTMLElement
     expect(within(line).getByText(DETAILS.template)).toBeTruthy()
-    const link = within(line).getByRole('link', { name: /Download template/ }) as HTMLAnchorElement
-    expect(link.getAttribute('href')).toBe(DETAILS.templateUrl)
-    expect(link.getAttribute('download')).toBe(DETAILS.template)
-    // The template appears once — in the panel, not in the table as well.
+    await act(async () => {
+      within(line).getByRole('button', { name: /Download template/ }).click()
+    })
+    expect(downloadTemplate).toHaveBeenCalledWith('abc', DETAILS.template)
+    // The template appears once: in the panel, not in the table as well.
     expect(screen.getAllByText(DETAILS.template)).toHaveLength(1)
   })
 
   // A YAML-submitted build has no summary but still ran against a template, so
   // the panel is offered for the Template line alone.
   it('offers the panel and the template for a build with no summary', async () => {
+    buildDetails.mockResolvedValue(DETAILS)
     await renderBuildView(false)
-    await screen.findByText(IMAGE_ARTIFACT.name)
-
     await openDetails()
     expect(screen.queryByText('Basic Selection')).toBeNull()
     expect(screen.getByText(DETAILS.template)).toBeTruthy()
   })
 
-  it('keeps the download link pointing at the artifact endpoint for real outputs', async () => {
-    await renderBuildView(false)
-
-    await screen.findByText(IMAGE_ARTIFACT.name)
-    expect(downloadHrefOf(IMAGE_ARTIFACT.name)).toBe(
-      `/api/v1/builds/abc/artifacts/${encodeURIComponent(IMAGE_ARTIFACT.name)}`,
-    )
-  })
-
   it('does not show the raw command in the expanded details panel', async () => {
-    buildDetails.mockResolvedValue({ ...DETAILS, summary: SUMMARY })
     await renderBuildView(false)
-    await screen.findByText(IMAGE_ARTIFACT.name)
-    expect(screen.getByText(/template, paths/)).toBeTruthy()
-
     await openDetails()
     expect(screen.queryByText(DETAILS.command)).toBeNull()
     expect(screen.queryByText('Command')).toBeNull()
@@ -416,20 +283,17 @@ describe('BuildView template in Compose details', () => {
       },
     })
     await renderBuildView(false)
-    await screen.findByText(IMAGE_ARTIFACT.name)
     await openDetails()
     // Open by default: the entries are listed without expanding the card.
     const toggle = screen.getByRole('button', { name: /Advanced customization/ })
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(toggle.textContent).toContain('image name, 11 packages, 1 repo, disk layout, 1 new user')
-
     expect(screen.getByText('my-image')).toBeTruthy()
     expect(screen.getByText('intel-gpu')).toBeTruthy()
     expect(screen.getByText('alice')).toBeTruthy()
     expect(screen.getByText('root · ext4 · /')).toBeTruthy()
     expect(screen.getByText('pkg-7')).toBeTruthy()
     expect(screen.queryByText('pkg-8')).toBeNull()
-
     await act(async () => {
       screen.getByRole('button', { name: 'Show 3 more' }).click()
     })

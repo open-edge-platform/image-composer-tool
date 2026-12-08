@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 // SPDX-License-Identifier: Apache-2.0
 
@@ -5,11 +6,14 @@
 // sent beside the selection to startBuild, never in a compose request, and is
 // gone when the dialog opens again.
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BasicPage } from './BasicPage'
 import { useStore } from '../store'
 import type { ComposeRequest, ComposeResponse, Manifest } from '../api/types'
+
+// Vitest globals are off here, so RTL's automatic per-test cleanup never registers.
+afterEach(cleanup)
 
 const mockApi = vi.hoisted(() => ({
   compose: vi.fn(),

@@ -1,0 +1,90 @@
+# syntax=docker/dockerfile:1.7
+# ICT web UI — frontend container.
+#
+# Multi-stage: node builds the Vite bundle, nginx serves it and reverse-proxies
+# /api/ (including the SSE build-log stream) to the backend service.
+#
+# The Go backend ALSO embeds the SPA via //go:embed and can serve it itself —
+# but the ask was two containers, so we run nginx separately. Same-origin still
+# works because nginx fronts both paths.
+#
+# Build:
+#   docker build -f Dockerfile.frontend -t ict-ui-frontend .
+# Run (BACKEND_URL is required; the container refuses to start without it):
+#   docker run --rm -p 8080:8080 --network ict-ui -e BACKEND_URL=backend:8080 ict-ui-frontend
+
+########## Stage 1: build the Vite bundle ######################################
+
+FROM node:22-alpine AS build
+
+WORKDIR /web
+
+# Lockfile-first for reproducible installs and to cache node_modules across
+# source-only rebuilds.
+COPY web/package.json web/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --no-audit --no-fund
+
+COPY web/ ./
+
+# Sign-in settings are COMPILE-TIME. Vite substitutes import.meta.env.VITE_* into
+# the bundle during the build, so these cannot be supplied later as container
+# environment: an image built without them has sign-in disabled no matter what
+# docker-compose sets. Pass them with --build-arg, or via the `args:` block in
+# docker-compose.yml.
+ARG VITE_ENABLE_SSO=false
+ARG VITE_AZURE_CLIENT_ID=
+ARG VITE_AZURE_AUTHORITY=
+# Empty means the app's default (300 seconds); see web/src/vite-env.d.ts.
+ARG VITE_TOKEN_RENEWAL_OFFSET_SECONDS=
+ENV VITE_ENABLE_SSO=$VITE_ENABLE_SSO \
+    VITE_AZURE_CLIENT_ID=$VITE_AZURE_CLIENT_ID \
+    VITE_AZURE_AUTHORITY=$VITE_AZURE_AUTHORITY \
+    VITE_TOKEN_RENEWAL_OFFSET_SECONDS=$VITE_TOKEN_RENEWAL_OFFSET_SECONDS
+
+# `npm run build` = `tsc -b && vite build`. Emits web/dist/.
+RUN npm run build
+
+########## Stage 2: nginx-unprivileged (rootless, listens on 8080) #############
+
+FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
+
+# nginx-unprivileged is UID 101 by default and its base config listens on
+# 8080 instead of 80 (no privileged port bind needed). That's why the
+# published port on the host is what you choose in compose, not fixed at 80.
+
+# Server config is TEMPLATED — the backend upstream host:port is rendered
+# from ${BACKEND_URL} at container start. This lets a CaaS deployment
+# retarget the frontend at any reachable backend without a rebuild.
+#
+# Rendering is handled by the base image's own entrypoint scripts under
+# /docker-entrypoint.d/: files placed in /etc/nginx/templates/*.template
+# are run through envsubst into /etc/nginx/conf.d/<name>. NGINX_ENVSUBST_FILTER
+# whitelists exactly ONE variable so nginx's own `$host`, `$scheme`,
+# `$remote_addr`, etc. in the template pass through untouched — without
+# this filter envsubst would try to substitute them too.
+COPY --chown=nginx:nginx docker/nginx/default.conf.template \
+     /etc/nginx/templates/default.conf.template
+COPY --from=build --chown=nginx:nginx /web/dist /usr/share/nginx/html
+
+# No BACKEND_URL default: a frontend missing it must not quietly proxy to another environment's backend.
+ENV NGINX_ENVSUBST_FILTER=^BACKEND_URL$
+
+# Runs before 20-envsubst-on-templates.sh; the entrypoint is `set -e`, so failing here stops the container.
+COPY --chmod=0755 <<'EOF' /docker-entrypoint.d/05-require-backend-url.sh
+#!/bin/sh
+if [ -z "${BACKEND_URL:-}" ]; then
+    echo "$0: ERROR: BACKEND_URL is not set; set it to this environment's backend host:port, e.g. backend:8080" >&2
+    exit 1
+fi
+EOF
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD wget --quiet --tries=1 --spider http://127.0.0.1:8080/ || exit 1
+
+# nginx-unprivileged already sets CMD ["nginx", "-g", "daemon off;"] and
+# runs as UID 101. The base image invokes /docker-entrypoint.d/*.sh on
+# start (including 20-envsubst-on-templates.sh which renders our
+# BACKEND_URL substitution). Leaving both untouched.

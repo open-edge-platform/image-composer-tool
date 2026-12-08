@@ -1,11 +1,17 @@
 # ADR: Web UI and API Tech Stack
 
-**Status**: Proposed
+**Status**: Proposed; amended by [Decouple the Web UI from the CLI: Builds Run on a Farm](./adr-decouple-web-ui.md)
 **Date**: 2026-06-26
 **Updated**: 2026-06-28
 **Authors**: ICT Team
 **Technical Area**: Web Frontend, REST API, Developer Tooling
 **Related**: [OpenAPI Spec](../../api/v1/openapi-template-builder.yaml), [UI Prototype](../../web/prototype/template-builder.html), [ADR: Package Picker UX](adr-package-picker-ux.md)
+
+> **Amended.** Three things this ADR describes have changed. The UI is embedded into, and served by,
+> `ict-server` (`cmd/ict-server`), not the `image-composer-tool` binary's `serve` command. Builds run on a
+> Jenkins farm in the ICT container image, not in the server process. Build history is kept in
+> PostgreSQL, not in memory. The rest of the stack described here stays. See
+> [Decouple the Web UI from the CLI](./adr-decouple-web-ui.md).
 
 ---
 

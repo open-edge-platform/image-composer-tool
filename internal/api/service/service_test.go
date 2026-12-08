@@ -374,7 +374,7 @@ func TestBuildCommand(t *testing.T) {
 	if !slices.Contains(args, "--cache-dir") || !slices.Contains(args, "/tmp/cd") {
 		t.Fatalf("missing --cache-dir in %v", args)
 	}
-	// The --no-proxy composition override is forwarded even without --sudo:
+	// The --no-proxy composition override is forwarded even without sudo mode:
 	// it reaches systemConfig.proxy via a plain CLI flag, not a sudo env_keep.
 	if !slices.Contains(args, "--no-proxy") || !slices.Contains(args, "internal.example.com,localhost,127.0.0.1") {
 		t.Fatalf("missing --no-proxy override in %v", args)
@@ -414,8 +414,8 @@ func TestBuildCommandConfigPath(t *testing.T) {
 // Hosts with no proxy configured must not gain an always-empty NO_PROXY=/
 // no_proxy= on the sudo command line: sudo rejects any NAME=value assignment
 // not covered by its sudoers env_keep rule, so an unconditional empty
-// assignment would break --sudo builds on every install that hasn't re-run
-// the sudoers generator for this change. The same applies to the --no-proxy
+// assignment would break sudo-mode builds on every host whose sudoers rule
+// has no env_keep for these variables. The same applies to the --no-proxy
 // (etc.) CLI overrides: an always-present empty value would needlessly clear
 // a template's own systemConfig.proxy.
 func TestBuildCommandSudoOmitsEmptyProxyVars(t *testing.T) {
@@ -648,11 +648,11 @@ func TestResolveBuildTemplate(t *testing.T) {
 
 func TestBuildArtifacts(t *testing.T) {
 	s := newTestService(t)
-	b := &build{ID: "b1", done: make(chan struct{})}
+	b := &build{ID: "b1", Owner: testOwner, done: make(chan struct{})}
 	b.finish(StatusSuccess, []Artifact{{Name: "img", Type: "image", Path: "/o/img"}}, "")
 	s.tracker.add(b)
 
-	l, err := s.BuildArtifacts("b1")
+	l, err := s.BuildArtifacts("b1", testOwner)
 	if err != nil {
 		t.Fatalf("BuildArtifacts: %v", err)
 	}
@@ -661,7 +661,7 @@ func TestBuildArtifacts(t *testing.T) {
 	}
 
 	// missing build -> 404 *Error
-	_, err = s.BuildArtifacts("nope")
+	_, err = s.BuildArtifacts("nope", testOwner)
 	if se, ok := err.(*Error); !ok || se.Status != 404 {
 		t.Errorf("missing build err = %v, want 404 *Error", err)
 	}
@@ -706,6 +706,7 @@ func TestBuildDetails(t *testing.T) {
 	s := newTestService(t)
 	b := &build{
 		ID:           "d1",
+		Owner:        testOwner,
 		WorkDir:      "/tmp/work",
 		CacheDir:     "/tmp/cache",
 		Template:     "robotics.yml",
@@ -716,7 +717,7 @@ func TestBuildDetails(t *testing.T) {
 	b.finish(StatusSuccess, nil, "")
 	s.tracker.add(b)
 
-	d, err := s.BuildDetails("d1")
+	d, err := s.BuildDetails("d1", testOwner)
 	if err != nil {
 		t.Fatalf("BuildDetails: %v", err)
 	}
@@ -728,7 +729,7 @@ func TestBuildDetails(t *testing.T) {
 	}
 
 	// missing build -> 404 *Error
-	if _, err := s.BuildDetails("nope"); err == nil {
+	if _, err := s.BuildDetails("nope", testOwner); err == nil {
 		t.Error("missing build = nil error, want 404")
 	}
 }
@@ -1069,6 +1070,7 @@ func TestHistoryListAndHydrate(t *testing.T) {
 	// A live in-memory build (running).
 	live := &build{
 		ID:        "live1",
+		Owner:     testOwner,
 		RootDir:   filepath.Join(s.cfg.WorkDir, "builds", "live1"),
 		Template:  "robotics.yml",
 		Summary:   &ComposeSummary{Vertical: "robotics"},
@@ -1089,6 +1091,7 @@ func TestHistoryListAndHydrate(t *testing.T) {
 		Template:  "retail.yml",
 		Command:   "ict build retail.yml",
 		CreatedAt: time.Now().Add(-time.Hour),
+		Owner:     testOwner,
 		Summary:   &ComposeSummary{Vertical: "retail"},
 		Artifacts: []Artifact{{Name: "img.iso", Type: "image", Path: filepath.Join(pastRoot, "img.iso")}},
 	}
@@ -1098,7 +1101,7 @@ func TestHistoryListAndHydrate(t *testing.T) {
 	}
 
 	// List returns both, newest-first (live is newer).
-	items := s.ListBuilds()
+	items := s.ListBuilds(testOwner)
 	if len(items) != 2 {
 		t.Fatalf("builds = %d, want 2: %+v", len(items), items)
 	}
@@ -1142,9 +1145,11 @@ func TestNormalizeSize(t *testing.T) {
 }
 
 func TestDetectPhase(t *testing.T) {
-	// Empty logs → preparing.
-	if got := DetectPhase(nil); got != "preparing" {
-		t.Errorf("empty logs phase = %q, want preparing", got)
+	// Empty logs → dispatching. A build now starts before ICT does: the farm may
+	// still be waiting for a worker, or the builder image may still be pulling.
+	// A local build passes straight through on its first real log line.
+	if got := DetectPhase(nil); got != "dispatching" {
+		t.Errorf("empty logs phase = %q, want dispatching", got)
 	}
 	// Furthest marker wins regardless of order of earlier lines. Resolve and
 	// download collapse into the single "packages" phase.
@@ -1158,35 +1163,25 @@ func TestDetectPhase(t *testing.T) {
 	if got := DetectPhase(logs); got != "installing" {
 		t.Errorf("phase = %q, want installing", got)
 	}
-	// Regression: sub-stage completion lines ("Raw"/"ISO"/"Initrd image build
-	// completed successfully") and the top-level one must NOT reach "done" —
-	// compression and teardown still follow. "done" comes from terminal status.
-	//
-	// Each line is appended to the log context it really occurs in (install has
-	// run and artifact assembly is under way), so the assertion is that the phase
-	// stays exactly "generating" — not merely "anything but done", which a line
-	// matching no marker at all would also satisfy.
-	generating := []string{
-		"2026 INFO Image package installation...",
-		"2026 INFO Image installation post-processing...",
-	}
-	if got := DetectPhase(generating); got != "generating" {
-		t.Fatalf("generating prefix phase = %q, want generating", got)
-	}
-	for _, line := range []string{
+	// ICT's completion line must NOT reach "done": on a remote build the
+	// artifacts still have to be staged and uploaded after it. Done comes from
+	// the SSE terminal event, which is the only thing that knows. Here the line
+	// leaves the phase where the preceding markers put it.
+	completed := []string{
+		"2026 INFO ISO creation completed",
 		"2026 INFO image build completed successfully",
-		"2026 INFO Raw image build completed successfully: /out/disk.raw",
-		"2026 INFO ISO image build completed successfully: /out/disk.iso",
-		"2026 INFO Initrd image build completed successfully: /out/initrd",
-	} {
-		if got := DetectPhase(append(generating, line)); got != "generating" {
-			t.Errorf("DetectPhase(... + %q) = %q, want generating", line, got)
-		}
 	}
-	// The compression that follows those lines is the real tail of the image
-	// stage, and keeps the stepper on "generating" rather than ending it.
-	if got := DetectPhase(append(generating, "2026 INFO Compressing image file /out/disk.raw")); got != "generating" {
-		t.Errorf("compression phase = %q, want generating", got)
+	if got := DetectPhase(completed); got != "generating" {
+		t.Errorf("ICT completion phase = %q, want generating (done is the terminal event's job)", got)
+	}
+	// The publish markers the farm emits after ICT exits.
+	publishing := append(completed, "[entrypoint] stage=stage-artefacts")
+	if got := DetectPhase(publishing); got != "publishing" {
+		t.Errorf("publish phase = %q, want publishing", got)
+	}
+	// Dispatch markers, before ICT produces anything.
+	if got := DetectPhase([]string{"[dispatcher] Picked worker worker-04 (blue)"}); got != "dispatching" {
+		t.Errorf("dispatch phase = %q, want dispatching", got)
 	}
 	// Resolve/download → the merged "packages" phase (RPM wording too).
 	if got := DetectPhase([]string{"2026 INFO resolving dependencies for 100 RPMs"}); got != "packages" {

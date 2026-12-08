@@ -1,3 +1,7 @@
+// @vitest-environment happy-dom
+// SPDX-FileCopyrightText: (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 // Log-pane tests for BuildView.
 //
 // The pane is fed by an SSE stream that emits hundreds of lines a second while
@@ -11,7 +15,10 @@
 // cost — arrivals are coalesced into bursts, and only the tail of a long log is
 // kept in the DOM — plus the ingest-time cleaning that moving work off the
 // render path depends on.
-import { act, render, screen } from '@testing-library/react'
+//
+// The UI streams the pane over fetch (openEventStream) so the bearer token is
+// sent, and the stand-in here replaces that.
+import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const buildDetails = vi.fn()
@@ -31,29 +38,34 @@ vi.mock('../api/client', async (importOriginal) => {
   }
 })
 
-// Minimal EventSource stand-in: jsdom has none. BuildView registers one handler
-// per event type, so a single-entry map per type is enough.
-class FakeEventSource {
-  static last: FakeEventSource | null = null
-  listeners = new Map<string, (e: MessageEvent) => void>()
+// Stand-in for openEventStream: BuildView hands it one onEvent callback for every
+// event type, so emitting is a call with the event name and its JSON payload.
+type StreamHandlers = { onEvent: (event: string, data: string) => void }
+class FakeStream {
+  static last: FakeStream | null = null
   closed = false
-
   url: string
+  handlers: StreamHandlers
 
-  constructor(url: string) {
+  constructor(url: string, handlers: StreamHandlers) {
     this.url = url
-    FakeEventSource.last = this
-  }
-  addEventListener(type: string, fn: (e: MessageEvent) => void) {
-    this.listeners.set(type, fn)
+    this.handlers = handlers
+    FakeStream.last = this
   }
   close() {
     this.closed = true
   }
   emit(type: string, data: unknown) {
-    this.listeners.get(type)?.({ data: JSON.stringify(data) } as MessageEvent)
+    this.handlers.onEvent(type, JSON.stringify(data))
   }
 }
+
+vi.mock('../api/sse', () => ({
+  openEventStream: (url: string, handlers: StreamHandlers) => new FakeStream(url, handlers),
+}))
+
+// Vitest globals are off here, so RTL's automatic per-test cleanup never registers.
+afterEach(cleanup)
 
 const DETAILS = {
   buildId: 'abc',
@@ -61,7 +73,6 @@ const DETAILS = {
   command: 'sudo -n ict build minimal.yml',
   template: 'minimal.yml',
   templateUrl: '/api/v1/builds/abc/template',
-  templatePath: '/var/tmp/ict/builds/abc/template.yml',
   workDir: '/var/tmp/ict/builds/abc/work',
   cacheDir: '/var/tmp/ict/builds/abc/cache',
   hasLogFile: false,
@@ -84,14 +95,13 @@ async function renderActiveBuild() {
   })
   // connect() runs synchronously at the end of the mount effect, so the stream
   // is already open by the time the render settles.
-  return { ...result, es: FakeEventSource.last! }
+  return { ...result, es: FakeStream.last! }
 }
 
 describe('BuildView log pane', () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    vi.stubGlobal('EventSource', FakeEventSource)
-    FakeEventSource.last = null
+    FakeStream.last = null
     buildDetails.mockResolvedValue(DETAILS)
     buildArtifacts.mockResolvedValue([])
     logFileText.mockResolvedValue('')

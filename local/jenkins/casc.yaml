@@ -1,0 +1,85 @@
+# Configuration as code for the local farm's Jenkins. ${VAR} is the
+# container's environment; see docker-compose.yml.
+jenkins:
+  systemMessage: >-
+    Local ICT farm: runs the seed and worker pipelines in farm/ for the web UI's
+    local stack. See docs/user-guide/get-started/web-ui-quick-start.md.
+  # The built-in node is the farm's only agent; init.groovy.d sizes it.
+  mode: EXCLUSIVE
+  labelString: "local-farm"
+  slaveAgentPort: -1
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_USER}"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+security:
+  # The seed applies Job DSL; production approves its script by hand.
+  globalJobDslSecurityConfiguration:
+    useScriptSecurity: false
+
+unclassified:
+  # The backend follows the URLs Jenkins reports (a queued build's, a run's), so
+  # they use the name it reaches Jenkins by on the compose network.
+  location:
+    url: "http://jenkins:8080/"
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          # The local repository checks no credentials, but the pipelines name
+          # one, so it exists, with no password.
+          - usernamePassword:
+              scope: GLOBAL
+              id: "local-farm-git"
+              username: "local-farm"
+              password: ""
+              description: "Unused: the local farm repository needs no credentials."
+          # The upload step's login to the local artifact store, which accepts
+          # writes only with this password. entrypoint.sh generates it once.
+          - usernamePassword:
+              scope: GLOBAL
+              id: "local-artifacts"
+              username: "local-farm"
+              password: "${readFile:/certs/upload.password}"
+              description: "Upload login for the local artifact store."
+
+jobs:
+  - script: |
+      folder('farm-local') {
+          description('The local farm: the seed and the workers it generates, as on the production farm.')
+      }
+      pipelineJob('farm-local/seed') {
+          description("farm/pipelines/worker-seed/Jenkinsfile. init.groovy.d runs it on every start.")
+          // Declared here as well, so the values init.groovy.d passes on the
+          // very first run are kept: Jenkins drops undeclared parameters.
+          parameters {
+              stringParam('BASE_FOLDER', 'farm-local', '')
+              stringParam('WORKER_COUNT', '${LOCAL_FARM_WORKERS}', '')
+              stringParam('FARM_BRANCH', 'local', '')
+              stringParam('BUILDER_IMAGE', '${ICT_BUILDER_IMAGE}', '')
+              booleanParam('DRY_RUN', false, '')
+              booleanParam('TRIGGER_PARAMS_BUILD', true, '')
+          }
+          definition {
+              cpsScm {
+                  lightweight(true)
+                  scriptPath('farm/pipelines/worker-seed/Jenkinsfile')
+                  scm {
+                      git {
+                          remote {
+                              url('file://${JENKINS_HOME}/farm-repo')
+                              credentials('local-farm-git')
+                          }
+                          branch('local')
+                      }
+                  }
+              }
+          }
+      }

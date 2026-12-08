@@ -75,6 +75,21 @@ export function BuildImagePage({
     if (!isActiveStatus(s) && s !== 'idle') refresh()
   }
 
+  // Whether the selected build should stream live rather than read a log file.
+  //
+  // This used to be keyed on identity with the app's current build, which was
+  // sound when only one build could run: "the active build" and "the running
+  // build" were the same thing. With farm dispatch several run at once, so
+  // selecting any but the newest fell through to the history path and read a
+  // log file that a running build has not written yet -- "No log available for
+  // this compose" on a build that was streaming fine.
+  //
+  // Status decides it now. Identity stays as a fallback because history is
+  // polled every 3s, so a just-started build may not be in it yet.
+  const selectedItem = history.find((h) => h.id === selectedId)
+  const selectedIsLive =
+    selectedId === buildId || (selectedItem ? isActiveStatus(selectedItem.status) : false)
+
   return (
     <div className="mx-auto max-w-screen-2xl px-10 py-8">
       <h1 className="mb-4 text-2xl font-bold text-[#00285a]">Compose Image</h1>
@@ -94,7 +109,7 @@ export function BuildImagePage({
               retrying={retrying}
               retryError={retryError}
               onStatusChange={handleStatusChange}
-              isActive={selectedId === buildId}
+              isActive={selectedIsLive}
             />
           </div>
         </div>

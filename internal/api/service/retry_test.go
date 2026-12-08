@@ -154,6 +154,24 @@ func TestRetryBuildRejectsUnknownOrLegacyBuild(t *testing.T) {
 	}
 }
 
+// loadMetaInto reconstructs a build from the meta.json under root, using the
+// service's own lookup path so the test exercises what the handlers do.
+func loadMetaInto(t *testing.T, s *Service, root, id string) (*build, bool) {
+	t.Helper()
+	dest := filepath.Join(s.buildsRoot(), id)
+	if err := os.MkdirAll(dest, 0o750); err != nil {
+		t.Fatalf("mkdir builds root: %v", err)
+	}
+	data, err := os.ReadFile(metaPath(root))
+	if err != nil {
+		t.Fatalf("read meta: %v", err)
+	}
+	if err := os.WriteFile(metaPath(dest), data, 0o600); err != nil {
+		t.Fatalf("write meta: %v", err)
+	}
+	return s.getBuild(id)
+}
+
 // TestRetryBuildRejectsRecordFromARemovedFlow covers a meta.json written while
 // a build could also be resolved from an imported document, or from logins
 // posted with a template. Those inputs no longer exist, so the record decodes

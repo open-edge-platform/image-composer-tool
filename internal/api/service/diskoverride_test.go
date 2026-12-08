@@ -92,13 +92,16 @@ func TestValidateDiskPartitionFields(t *testing.T) {
 		{"start decimal", func(d *DiskOverride) { d.Partitions[0].Start = "1.5MiB" }, "start \"1.5MiB\""},
 		{"start zero", func(d *DiskOverride) { d.Partitions[0].Start = "0" }, "start must be a non-zero offset"},
 		{"end bare bytes", func(d *DiskOverride) { d.Partitions[0].End = "1048576" }, "end \"1048576\""},
-		{"negative offsets", func(d *DiskOverride) {
-			d.Partitions[1].Start = "-20GiB"
-			d.Partitions[1].End = "-4GiB"
-		}, ""},
 		// "0" is the rest-of-disk sentinel and only legal on the last entry.
 		{"interior rest", func(d *DiskOverride) { d.Partitions[0].End = "0" }, "only the last partition"},
 		{"last rest ok", func(d *DiskOverride) { d.Partitions[2].End = "0" }, ""},
+		// Measured back from the end of the disk, as the EdgePack templates do.
+		{"end-relative ok", func(d *DiskOverride) {
+			d.Partitions[1].End = "-20GiB"
+			d.Partitions[2].Start = "-20GiB"
+		}, ""},
+		{"end-relative zero", func(d *DiskOverride) { d.Partitions[1].End = "-0GiB" }, "end \"-0GiB\""},
+		{"end-relative decimal", func(d *DiskOverride) { d.Partitions[1].End = "-1.5GiB" }, "end \"-1.5GiB\""},
 		{"index zero", func(d *DiskOverride) { i := 0; d.Partitions[0].Index = &i }, "index 0"},
 		{"index ok", func(d *DiskOverride) { i := 1; d.Partitions[0].Index = &i }, ""},
 		{"field too long", func(d *DiskOverride) {

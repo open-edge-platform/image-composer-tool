@@ -93,6 +93,11 @@ export function HistorySidebar({
                   )}
                   <div className="mt-0.5 pl-3 text-[11px] text-slate-400">
                     {relativeTime(it.createdAt, nowMs + clockOffsetMs)}
+                    {/* Which worker ran it. Only farm builds carry this, and it is
+                        the first thing anyone asks when triaging a failure. */}
+                    {it.worker && (
+                      <span className="ml-1 font-mono text-slate-400">· {it.worker}</span>
+                    )}
                   </div>
                 </button>
               </li>

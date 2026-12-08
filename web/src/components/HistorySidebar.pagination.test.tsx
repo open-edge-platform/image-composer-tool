@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 // SPDX-License-Identifier: Apache-2.0
 
@@ -6,11 +7,14 @@
 // The regression these guard: the sidebar rendered every compose ever recorded,
 // so a long-lived install grew an unbounded list. It now shows
 // HISTORY_PAGE_SIZE rows per page, newest first, at a fixed height.
-import { fireEvent, render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { HISTORY_PAGE_SIZE, HistorySidebar } from './HistorySidebar'
 import { useStore } from '../store'
 import type { HistoryItem } from '../api/types'
+
+// Vitest globals are off here, so RTL's automatic per-test cleanup never registers.
+afterEach(cleanup)
 
 // No summary, so each row is labelled by its template name — enough to tell the
 // rows apart without a manifest.

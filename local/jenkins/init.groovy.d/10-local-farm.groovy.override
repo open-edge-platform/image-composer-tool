@@ -1,0 +1,49 @@
+// Runs on every start of the local farm's Jenkins, after configuration as code:
+// sizes the built-in node, gives the backend its API token, and runs the seed.
+import hudson.model.BooleanParameterValue
+import hudson.model.ParametersAction
+import hudson.model.StringParameterValue
+import hudson.model.User
+import jenkins.model.Jenkins
+import jenkins.security.ApiTokenProperty
+
+def env = System.getenv()
+def jenkins = Jenkins.get()
+
+def workers = (env.LOCAL_FARM_WORKERS ?: '1') as int
+// One executor per worker, plus one for the seed.
+jenkins.setNumExecutors(workers + 1)
+jenkins.save()
+
+// The backend authenticates with an API token, which Jenkins exempts from CSRF
+// crumbs, as on the production farm. entrypoint.sh has checked its format.
+def token = env.JENKINS_TOKEN
+def user = User.getById(env.JENKINS_USER, false)
+if (user == null) {
+    throw new IllegalStateException("local farm: configuration as code did not create user ${env.JENKINS_USER}")
+}
+def tokens = user.getProperty(ApiTokenProperty)
+if (tokens == null) {
+    tokens = new ApiTokenProperty()
+    user.addProperty(tokens)
+}
+// Replace the token from the last start: its value may have changed. These
+// ApiTokenProperty methods save the user.
+tokens.tokenStore.tokenListSortedByName.findAll { it.name == 'backend' }.each { tokens.revokeToken(it.uuid) }
+tokens.addFixedNewToken('backend', token)
+
+// The seed generates the worker jobs from farm/, with the builder image
+// docker-compose.yml was started with.
+def seed = jenkins.getItemByFullName('farm-local/seed')
+if (seed == null) {
+    throw new IllegalStateException('local farm: configuration as code did not create farm-local/seed')
+}
+seed.scheduleBuild2(0, new ParametersAction([
+    new StringParameterValue('BASE_FOLDER', 'farm-local'),
+    new StringParameterValue('WORKER_COUNT', workers as String),
+    new StringParameterValue('FARM_BRANCH', 'local'),
+    new StringParameterValue('BUILDER_IMAGE', env.ICT_BUILDER_IMAGE),
+    new BooleanParameterValue('DRY_RUN', false),
+    new BooleanParameterValue('TRIGGER_PARAMS_BUILD', true),
+]))
+println "local farm: ${workers} worker(s), seed queued with BUILDER_IMAGE=${env.ICT_BUILDER_IMAGE}"

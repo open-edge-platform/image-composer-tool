@@ -11,6 +11,7 @@ import (
 
 	httpapi "github.com/open-edge-platform/image-composer-tool/internal/api/http"
 	"github.com/open-edge-platform/image-composer-tool/internal/api/service"
+	"github.com/open-edge-platform/image-composer-tool/internal/config/version"
 )
 
 // Server implements the generated httpapi.ServerInterface. Each method decodes
@@ -21,6 +22,16 @@ var _ httpapi.ServerInterface = (*Server)(nil)
 // GetManifest handles GET /manifest.
 func (s *Server) GetManifest(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, fromManifest(s.svc.Manifest()))
+}
+
+// GetVersion handles GET /version. It reports the build metadata stamped into
+// this binary, the same values the `version` subcommand prints.
+func (s *Server) GetVersion(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, httpapi.VersionInfo{
+		Version:   version.Version,
+		Commit:    version.CommitSHA,
+		BuildDate: version.BuildDate,
+	})
 }
 
 // ComposeTemplate handles POST /templates/compose.
@@ -45,7 +56,9 @@ func (s *Server) StartBuild(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid JSON body")
 		return
 	}
-	acc, err := s.svc.StartBuild(toBuildRequest(req))
+	svcReq := toBuildRequest(req)
+	svcReq.Owner = ownerOf(r)
+	acc, err := s.svc.StartBuild(svcReq)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -54,7 +67,13 @@ func (s *Server) StartBuild(w http.ResponseWriter, r *http.Request) {
 }
 
 // CancelBuild handles POST /builds/{id}/cancel.
-func (s *Server) CancelBuild(w http.ResponseWriter, _ *http.Request, id httpapi.BuildId) {
+func (s *Server) CancelBuild(w http.ResponseWriter, r *http.Request, id httpapi.BuildId) {
+	// Cancelling is a write against somebody's build, so it gets the same
+	// ownership gate as reading one, and the same not-found answer when it fails.
+	if _, err := s.svc.BuildDetails(id, ownerOf(r)); err != nil {
+		writeServiceError(w, err)
+		return
+	}
 	acc, err := s.svc.CancelBuild(id)
 	if err != nil {
 		writeServiceError(w, err)
@@ -72,6 +91,12 @@ func (s *Server) CancelBuild(w http.ResponseWriter, _ *http.Request, id httpapi.
 // alongside the other build endpoints that don't fit it (sse.go, downloads.go).
 func (s *Server) handleRetryBuild(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	// The retry resubmits the original build's hashed logins, so it gets the same
+	// ownership gate as reading that build.
+	if _, err := s.svc.BuildDetails(id, ownerOf(r)); err != nil {
+		writeServiceError(w, err)
+		return
+	}
 	acc, err := s.svc.RetryBuild(id)
 	if err != nil {
 		writeServiceError(w, err)
@@ -81,13 +106,13 @@ func (s *Server) handleRetryBuild(w http.ResponseWriter, r *http.Request) {
 }
 
 // ListBuilds handles GET /builds.
-func (s *Server) ListBuilds(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, fromHistory(s.svc.ListBuilds(), time.Now().UTC()))
+func (s *Server) ListBuilds(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, fromHistory(s.svc.ListBuilds(ownerOf(r)), time.Now().UTC(), s.svc.MaxConcurrent()))
 }
 
 // GetBuildDetails handles GET /builds/{id}/details.
-func (s *Server) GetBuildDetails(w http.ResponseWriter, _ *http.Request, id httpapi.BuildId) {
-	d, err := s.svc.BuildDetails(id)
+func (s *Server) GetBuildDetails(w http.ResponseWriter, r *http.Request, id httpapi.BuildId) {
+	d, err := s.svc.BuildDetails(id, ownerOf(r))
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -96,8 +121,8 @@ func (s *Server) GetBuildDetails(w http.ResponseWriter, _ *http.Request, id http
 }
 
 // ListBuildArtifacts handles GET /builds/{id}/artifacts.
-func (s *Server) ListBuildArtifacts(w http.ResponseWriter, _ *http.Request, id httpapi.BuildId) {
-	l, err := s.svc.BuildArtifacts(id)
+func (s *Server) ListBuildArtifacts(w http.ResponseWriter, r *http.Request, id httpapi.BuildId) {
+	l, err := s.svc.BuildArtifacts(id, ownerOf(r))
 	if err != nil {
 		writeServiceError(w, err)
 		return

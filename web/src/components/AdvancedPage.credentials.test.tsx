@@ -1,15 +1,15 @@
+// @vitest-environment happy-dom
 // SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 // SPDX-License-Identifier: Apache-2.0
 
-// Logins typed into the credentials dialog belong to one build. Kept afterwards,
-// they rode along on the review compose, marked the account satisfied and let
-// the next Compose Image start without asking.
-
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AdvancedPage } from './AdvancedPage'
 import { useStore } from '../store'
 import type { ComposeRequest, ComposeResponse, Manifest } from '../api/types'
+
+// Vitest globals are off here, so RTL's automatic per-test cleanup never registers.
+afterEach(cleanup)
 
 const mockApi = vi.hoisted(() => ({
   compose: vi.fn(),

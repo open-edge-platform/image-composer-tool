@@ -4,6 +4,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -112,6 +113,35 @@ func TestCredentialRequirements(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestMissingCredentialError covers the 400 a curated template with no login
+// earns: it names the account, keeps the class a client can recognise, and gives
+// advice a Web UI or API client can act on rather than a CLI flag.
+func TestMissingCredentialError(t *testing.T) {
+	t.Parallel()
+
+	err := missingCredentialError([]config.UserConfig{
+		{Name: "guest", Password: "$6$salt$hash"},
+		sudoUser("admin"),
+	})
+	if !errors.Is(err, errCredentialRequired) || !errors.Is(err, errBadBuildRequest) {
+		t.Fatalf("err = %v, want it to wrap errCredentialRequired and errBadBuildRequest", err)
+	}
+	msg := err.Error()
+	for _, want := range []string{"user admin", "credentials dialog"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message %q lacks %q", msg, want)
+		}
+	}
+	if strings.Contains(msg, "--ssh-authorized-key") {
+		t.Errorf("message %q names a CLI flag a Web UI user cannot pass", msg)
+	}
+
+	keyed := config.UserConfig{Name: "admin", Sudo: true, SSHAuthorizedKeys: []string{testPubKey}}
+	if err := missingCredentialError([]config.UserConfig{keyed}); err != nil {
+		t.Errorf("err = %v for an account with a key, want nil", err)
 	}
 }
 

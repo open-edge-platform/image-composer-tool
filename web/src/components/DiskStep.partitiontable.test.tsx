@@ -1,16 +1,20 @@
+// @vitest-environment happy-dom
 // Partition-table control tests for the Disk step.
 //
 // MBR stays in the schema's enum and the builder still implements it, so the
 // chip is rendered — the guarantee here is that it cannot be *chosen*, and that
 // a template already declaring it is not quietly redrawn as GPT.
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
 import {
   PARTITION_TABLE_DISABLED,
   PARTITION_TABLE_TYPES,
   isPartitionTableSelectable,
 } from '../lib/disk'
 import type { PartitionTableType } from '../lib/disk'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 // A minimal stand-in for the step's chip row, built from the same exports the
 // component renders from. It keeps the assertions on the rule rather than on
@@ -31,10 +35,27 @@ function PartitionTableChips({ current }: { current: PartitionTableType }) {
   )
 }
 
-// chip returns the rendered button for a table type. jest-dom is not installed,
-// so assertions read the DOM properties directly.
+let root: Root | null = null
+let container: HTMLDivElement | null = null
+
+function render(current: PartitionTableType) {
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  act(() => root!.render(<PartitionTableChips current={current} />))
+}
+
+afterEach(() => {
+  act(() => root?.unmount())
+  container?.remove()
+  root = null
+  container = null
+})
+
 function chip(label: string): HTMLButtonElement {
-  return screen.getByRole('button', { name: label }) as HTMLButtonElement
+  const btn = Array.from(container!.querySelectorAll('button')).find((b) => b.textContent === label)
+  if (!btn) throw new Error(`no ${label} chip rendered`)
+  return btn
 }
 
 describe('partition table selectability', () => {
@@ -49,7 +70,7 @@ describe('partition table selectability', () => {
   })
 
   it('renders MBR disabled when GPT is selected', () => {
-    render(<PartitionTableChips current="gpt" />)
+    render('gpt')
 
     expect(chip('GPT').disabled).toBe(false)
     expect(chip('MBR').disabled).toBe(true)
@@ -59,7 +80,7 @@ describe('partition table selectability', () => {
   // A template that already declares MBR must still render it as its own value,
   // so the step reports what will be built rather than what is offered.
   it('leaves MBR enabled while it is the template’s current value', () => {
-    render(<PartitionTableChips current="mbr" />)
+    render('mbr')
 
     expect(chip('MBR').disabled).toBe(false)
     expect(chip('GPT').disabled).toBe(false)
