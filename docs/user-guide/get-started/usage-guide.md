@@ -34,7 +34,7 @@ command reference, see the
 
 ## Debian Package CI
 
-The [Debian Package workflow](../../../.github/workflows/ci-debian.yml) runs
+The [Debian Package workflow](https://github.com/open-edge-platform/image-composer-tool/blob/main/.github/workflows/ci-debian.yml) runs
 on `ict-*` tag pushes, manual dispatch, and pull requests targeting `main`.
 It reuses the existing pre-merge security, Go lint, and unit-test/coverage
 workflows before building natively with Go and `dpkg-deb`. Docker and Earthly
@@ -486,7 +486,7 @@ For every flag, the sudoers rules in full, and their security implications, see
 the
 [Serve Command](../architecture/image-composer-tool-cli-specification.md#serve-command)
 reference. For building the frontend bundle and the hot-reload development loop,
-see [`web/README.md`](../../../web/README.md).
+see [`web/README.md`](https://github.com/open-edge-platform/image-composer-tool/blob/main/web/README.md).
 
 ### Running the Web UI With Docker Compose
 
