@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -527,6 +528,8 @@ type PartitionInfo struct {
 
 var log = logger.Logger()
 
+var ErrTemplateFileRead = errors.New("template file read failed")
+
 var invalidBlockScalarHeaderPattern = regexp.MustCompile(`(: \|)\d+([+-]?)\n`)
 
 // LoadTemplate loads an ImageTemplate from the specified YAML template path
@@ -536,7 +539,7 @@ func LoadTemplate(path string, validateFull bool) (*ImageTemplate, error) {
 	data, err := security.SafeReadFile(path, security.RejectSymlinks)
 	if err != nil {
 		log.Errorf("Failed to read template file: %v", err)
-		return nil, fmt.Errorf("failed to read template file: %w", err)
+		return nil, fmt.Errorf("%w: failed to read template file: %w", ErrTemplateFileRead, err)
 	}
 
 	// Only support YAML/YML files

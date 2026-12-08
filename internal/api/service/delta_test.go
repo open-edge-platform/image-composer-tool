@@ -292,6 +292,28 @@ func TestStartBuildRejectsMaxSizeForCreateMode(t *testing.T) {
 	}
 }
 
+func TestStartBuildReturnsServerErrorWhenCuratedTemplateIsMissing(t *testing.T) {
+	s := newTestService(t)
+	s.manifest.Combinations = []Combination{{
+		Vertical: "robotics", SKU: "amr", Platform: "wcl", OS: "ubuntu24",
+		ImageType: "raw", Template: "missing.yml",
+	}}
+
+	_, err := s.StartBuild(BuildRequest{Compose: &Selection{
+		Vertical: "robotics", SKU: "amr", Platform: "wcl", OS: "ubuntu24", ImageType: "raw",
+	}})
+	code, msg := assertServiceError(t, err, http.StatusInternalServerError)
+	if code != "TEMPLATE_RESOLVE" {
+		t.Errorf("error code = %q, want TEMPLATE_RESOLVE", code)
+	}
+	if !strings.Contains(msg, "template file read failed") {
+		t.Errorf("error message = %q, want template file read failure", msg)
+	}
+	if builds := s.tracker.all(); len(builds) != 0 {
+		t.Errorf("tracker has %d builds; missing curated template must not be accepted", len(builds))
+	}
+}
+
 func TestResolveBuildTemplateKeepsDeltaUntilBuildFinishes(t *testing.T) {
 	s := newTestService(t)
 	wd := t.TempDir()
