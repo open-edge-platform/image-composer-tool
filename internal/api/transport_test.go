@@ -240,15 +240,6 @@ func TestCORSExactOriginAllowList(t *testing.T) {
 	if rr.Code != http.StatusNoContent || called {
 		t.Fatalf("preflight status = %d, handler called = %v; want 204 and false", rr.Code, called)
 	}
-
-	// The UI's static files are not API operations and load from any origin.
-	rr = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodGet, "/assets/index.css", nil)
-	req.Header.Set("Origin", "http://127.0.0.1:8080")
-	h.ServeHTTP(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("static asset status = %d, want 200", rr.Code)
-	}
 }
 
 func TestAllowedOriginsFollowsListenPort(t *testing.T) {
@@ -271,42 +262,7 @@ func TestAllowedOriginsFollowsListenPort(t *testing.T) {
 	}
 }
 
-func TestSecurityHeaders(t *testing.T) {
-	h := withTestAuth(withMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}), allowedOrigins(""), newAPIAuth(testToken)), testToken)
-	want := map[string]string{
-		"Content-Security-Policy": contentSecurityPolicy,
-		"X-Content-Type-Options":  "nosniff",
-		"X-Frame-Options":         "DENY",
-		"Referrer-Policy":         "no-referrer",
-	}
-	// Successful, rejected and error responses all carry the headers.
-	reqs := map[string]*http.Request{
-		"GET":             httptest.NewRequest(http.MethodGet, "/", nil),
-		"rejected origin": httptest.NewRequest(http.MethodGet, "/api/v1/builds", nil),
-		"rejected body":   httptest.NewRequest(http.MethodPost, "/api/v1/builds", strings.NewReader("x")),
-	}
-	reqs["rejected origin"].Header.Set("Origin", "https://evil.example.com")
-	for name, req := range reqs {
-		rr := httptest.NewRecorder()
-		h.ServeHTTP(rr, req)
-		for k, v := range want {
-			if got := rr.Header().Get(k); got != v {
-				t.Errorf("%s: %s = %q, want %q", name, k, got, v)
-			}
-		}
-	}
-	for _, d := range []string{"default-src 'self'", "script-src 'self'", "object-src 'none'", "frame-ancestors 'none'"} {
-		if !strings.Contains(contentSecurityPolicy, d) {
-			t.Errorf("CSP missing %q", d)
-		}
-	}
-	if strings.Contains(contentSecurityPolicy, "unsafe-") {
-		t.Errorf("CSP must not allow unsafe-inline/unsafe-eval: %s", contentSecurityPolicy)
-	}
-}
-
+>>>>>>> parent of af52a0e0 (fix(api): send a Content Security Policy and security headers)
 func TestRecoverPanic(t *testing.T) {
 	h := withTestAuth(withMiddleware(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		panic("boom")
