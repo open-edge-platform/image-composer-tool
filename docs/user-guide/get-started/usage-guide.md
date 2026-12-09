@@ -482,7 +482,9 @@ The API accepts browser requests only from `http://localhost:<port>` (the UI
 served by ICT, `8080` by default) and `http://localhost:5174` (the Vite
 development server). Requests from any other origin, including
 `http://127.0.0.1:<port>`, are rejected with `403`, so open the UI at
-`http://localhost:<port>`.
+`http://localhost:<port>`. When you forward the port from another machine (SSH
+or VS Code), forward it to the same local port number, for example
+`ssh -L 8080:localhost:8080`; a different local port is a different origin.
 
 The OS manifest, the repository catalog, and the Edge Pack catalog are embedded
 at build time. To edit any of them and see the change after a restart instead of
