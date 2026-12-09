@@ -27,13 +27,19 @@ systemConfig:
     - shadow-utils
     - util-linux
   additionalFiles:
+    - local: ../additionalfiles/installer-getty.conf
+      final: /etc/systemd/system/getty@tty1.service.d/override.conf
+    - local: ../additionalfiles/installer-getty.conf
+      final: /etc/systemd/system/serial-getty@ttyS0.service.d/override.conf
+    - local: ../additionalfiles/start-installer.sh
+      final: /root/start-installer.sh
     - local: ../../../../../general/isolinux/attendedinstaller
       final: /root/attendedinstaller
     - local: ../../../../../../../build/image-composer/live-installer
       final: /usr/bin/live-installer
   users:
     - name: root
-      startupScript: /root/attendedinstaller
+      startupScript: /root/start-installer.sh
   kernel:
     name: kernel-irlx-spr
     packages:

@@ -5,6 +5,11 @@ configuration and uses the `kernel-irlx-spr` package. It builds an attended
 installer; the installed system has a locked root password. The installer asks
 for an administrative user during installation.
 
+The live ISO automatically logs in as root on the local screen and serial
+console. Press Enter on the console where you want to run the installer; only
+one installer can run at a time. Anyone with access to either console can use
+the live environment as root. The installed system does not use this login.
+
 The ISO's network, tdnf and boot setup files are included in the IRLx provider
 configuration, as are the package repository settings. Build the composer and
 live installer with Go 1.26 or newer:

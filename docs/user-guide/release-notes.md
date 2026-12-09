@@ -7,6 +7,7 @@
 **New**:
 
 - Added an Intel Reference Linux 3 SPR installer ISO template. The build uses bundled IRLx repository configuration and trusts those repositories without signature verification. Network, tdnf and boot setup files are bundled with the provider; the installed system's root password is locked.
+- The IRLx SPR live ISO automatically logs in on local and serial consoles; press Enter on one console to start the installer.
 - Added an Intel Reference Linux 3 aarch64 disk template producing raw and VHDX images. Root is locked;
   first login requires cloud-init provisioning. Cross-building on x86_64 requires registered
   qemu-aarch64 binfmt with the F flag.

@@ -1,8 +1,10 @@
 package isomaker
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
@@ -134,4 +136,47 @@ func TestIRLXInstallerEnvironmentPath(t *testing.T) {
 		}
 	}
 	t.Fatal("IRLx initrd is missing live-installer")
+}
+
+func TestIRLXInstallerConsoleConfiguration(t *testing.T) {
+	orig := config.Global()
+	t.Cleanup(func() { config.SetGlobal(orig) })
+	g := *orig
+	g.ConfigDir = "../../../config"
+	config.SetGlobal(&g)
+
+	tmpl, err := config.LoadAndMergeTemplate("../../../image-templates/irlx3/irlx3-x86_64-spr-iso.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := tmpl.GetInitramfsTemplate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	initrd, err := config.LoadAndMergeTemplate(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := make(map[string]string)
+	for _, file := range initrd.GetAdditionalFileInfo() {
+		files[file.Final] = file.Local
+	}
+	for _, dest := range []string{
+		"/etc/systemd/system/getty@tty1.service.d/override.conf",
+		"/etc/systemd/system/serial-getty@ttyS0.service.d/override.conf",
+	} {
+		data, err := os.ReadFile(files[dest])
+		if err != nil || !strings.Contains(string(data), "--autologin root") {
+			t.Errorf("missing root autologin configuration for %s: %v", dest, err)
+		}
+	}
+	wrapper := files["/root/start-installer.sh"]
+	info, err := os.Stat(wrapper)
+	if err != nil || info.Mode()&0111 == 0 {
+		t.Fatalf("installer console selector is missing or not executable: %v", err)
+	}
+	if len(initrd.SystemConfig.Users) != 1 || initrd.SystemConfig.Users[0].Name != "root" ||
+		initrd.SystemConfig.Users[0].StartupScript != "/root/start-installer.sh" {
+		t.Fatalf("unexpected installer user configuration: %+v", initrd.SystemConfig.Users)
+	}
 }
