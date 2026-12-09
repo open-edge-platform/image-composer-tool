@@ -69,8 +69,9 @@ type Config struct {
 // Server holds the HTTP server's dependencies: its listen address and the
 // service that implements the API's behavior.
 type Server struct {
-	addr string
-	svc  *service.Service
+	addr    string
+	origins map[string]bool
+	svc     *service.Service
 }
 
 // New constructs a Server, building the underlying service (which loads and
@@ -90,7 +91,7 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Server{addr: cfg.Addr, svc: svc}, nil
+	return &Server{addr: cfg.Addr, origins: allowedOrigins(cfg.Addr), svc: svc}, nil
 }
 
 // Start registers routes and serves HTTP until ctx is cancelled or the
@@ -106,7 +107,7 @@ func New(cfg Config) (*Server, error) {
 // instead of being torn down with it.
 func (s *Server) Start(ctx context.Context) error {
 	log := logger.Logger()
-	handler := withMiddleware(s.routes())
+	handler := withMiddleware(s.routes(), s.origins)
 
 	srv := &http.Server{
 		Addr:              s.addr,

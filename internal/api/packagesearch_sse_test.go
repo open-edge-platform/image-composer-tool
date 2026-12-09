@@ -22,7 +22,7 @@ func searchStreamServer(t *testing.T) *httptest.Server {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	srv := httptest.NewServer(withMiddleware(s.routes()))
+	srv := httptest.NewServer(withMiddleware(s.routes(), s.origins))
 	t.Cleanup(srv.Close)
 	return srv
 }

@@ -6,8 +6,8 @@ package api
 import (
 	"encoding/json"
 	"mime"
+	"net"
 	"net/http"
-	"net/url"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/logger"
 )
@@ -15,10 +15,23 @@ import (
 // maxRequestBodyBytes caps request bodies; the largest bundled template is ~23 KiB.
 const maxRequestBodyBytes = 1 << 20
 
-// withMiddleware wraps the mux with CORS, request-body checks, request logging,
-// and panic recovery.
-func withMiddleware(next http.Handler) http.Handler {
-	return recoverPanic(logRequests(cors(requireJSONBody(next))))
+// viteDevOrigin is the Vite development server (web/vite.config.ts).
+const viteDevOrigin = "http://localhost:5174"
+
+// allowedOrigins returns the browser origins accepted by the API: the UI served
+// by ICT on its listen port (8080 by default) and the Vite development server.
+func allowedOrigins(addr string) map[string]bool {
+	port := "8080"
+	if _, p, err := net.SplitHostPort(addr); err == nil && p != "" {
+		port = p
+	}
+	return map[string]bool{"http://localhost:" + port: true, viteDevOrigin: true}
+}
+
+// withMiddleware wraps the mux with origin checks, request-body checks, request
+// logging, and panic recovery.
+func withMiddleware(next http.Handler, origins map[string]bool) http.Handler {
+	return recoverPanic(logRequests(cors(requireJSONBody(next), origins)))
 }
 
 // requireJSONBody rejects state-changing requests that are not
@@ -46,14 +59,18 @@ func requireJSONBody(next http.Handler) http.Handler {
 	})
 }
 
-// cors permits cross-origin calls only from localhost origins (e.g. the Vite dev
-// server). This API can trigger privileged builds, so a wildcard origin would let
-// any web page issue requests against a locally running server; instead we echo
-// the request Origin only when it is a loopback host.
-func cors(next http.Handler) http.Handler {
+// cors accepts browser requests only from an exact origin (scheme, host and
+// port) in origins and rejects any other supplied Origin with 403 before the
+// handler runs. Requests without an Origin header (same-origin GETs, CLI
+// clients) pass through.
+func cors(next http.Handler, origins map[string]bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if isLocalhostOrigin(origin) {
+		if origin != "" {
+			if !origins[origin] {
+				writeError(w, http.StatusForbidden, "FORBIDDEN_ORIGIN", "origin not allowed")
+				return
+			}
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -65,20 +82,6 @@ func cors(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// isLocalhostOrigin reports whether an Origin header refers to a loopback host
-// (localhost / 127.0.0.1 / [::1]), ignoring scheme and port.
-func isLocalhostOrigin(origin string) bool {
-	if origin == "" {
-		return false
-	}
-	u, err := url.Parse(origin)
-	if err != nil {
-		return false
-	}
-	host := u.Hostname()
-	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
 func logRequests(next http.Handler) http.Handler {

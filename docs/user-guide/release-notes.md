@@ -9,7 +9,7 @@
 1. **Web UI for composing images**
 
    `image-composer-tool serve` serves a browser UI for composing images, at
-   <http://127.0.0.1:8080> by default. Run it from a checkout, or with only
+   <http://localhost:8080> by default. Run it from a checkout, or with only
    Docker installed (item 2). See the
    [Web UI Quick Start](./get-started/web-ui-quick-start.md).
 
@@ -183,7 +183,7 @@
      `ict` unless you set `ICT_IMAGE_NAME`), and check that it has every
      program ICT may run with `earthly +ict-image-preflight`.
    - Web UI: `docker compose up --build` from a checkout builds the image and
-     serves the UI at <http://127.0.0.1:8080>. Go, Node.js, build programs, and
+     serves the UI at <http://localhost:8080>. Go, Node.js, build programs, and
      sudoers rules are not needed on the host. Build history and OS images
      are kept in Docker named volumes, so they survive `docker compose down`.
      See the [Web UI Quick Start](./get-started/web-ui-quick-start.md).

@@ -31,45 +31,81 @@ func TestWriteJSONAndError(t *testing.T) {
 	}
 }
 
-func TestCORSLocalhostOnly(t *testing.T) {
+func TestCORSExactOriginAllowList(t *testing.T) {
+	called := false
 	h := withMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
 		w.WriteHeader(http.StatusOK)
-	}))
+	}), allowedOrigins("127.0.0.1:8080"))
 
-	// Localhost origin is echoed back on a preflight.
+	cases := []struct {
+		origin string
+		want   int
+	}{
+		{"http://localhost:8080", http.StatusOK},
+		{"http://localhost:5174", http.StatusOK},
+		{"", http.StatusOK},
+		{"http://127.0.0.1:8080", http.StatusForbidden},
+		{"https://localhost:8080", http.StatusForbidden},
+		{"http://localhost:9999", http.StatusForbidden},
+		{"http://localhost:5173", http.StatusForbidden},
+		{"http://[::1]:8080", http.StatusForbidden},
+		{"https://evil.example.com", http.StatusForbidden},
+		{"null", http.StatusForbidden},
+	}
+	for _, c := range cases {
+		t.Run(c.origin, func(t *testing.T) {
+			called = false
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/builds", strings.NewReader(`{}`))
+			req.Header.Set("Content-Type", "application/json")
+			if c.origin != "" {
+				req.Header.Set("Origin", c.origin)
+			}
+			rr := httptest.NewRecorder()
+			h.ServeHTTP(rr, req)
+			if rr.Code != c.want {
+				t.Fatalf("status = %d, want %d", rr.Code, c.want)
+			}
+			if called != (c.want == http.StatusOK) {
+				t.Errorf("handler called = %v, want %v", called, c.want == http.StatusOK)
+			}
+			acao := rr.Header().Get("Access-Control-Allow-Origin")
+			if c.want == http.StatusOK && acao != c.origin {
+				t.Errorf("ACAO = %q, want %q", acao, c.origin)
+			}
+			if c.want != http.StatusOK && acao != "" {
+				t.Errorf("ACAO = %q, want empty for a rejected origin", acao)
+			}
+		})
+	}
+
+	// A preflight from an allowed origin is answered without reaching the handler.
+	called = false
 	rr := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodOptions, "/api/v1/manifest", nil)
-	req.Header.Set("Origin", "http://localhost:5173")
+	req := httptest.NewRequest(http.MethodOptions, "/api/v1/builds", nil)
+	req.Header.Set("Origin", "http://localhost:5174")
 	h.ServeHTTP(rr, req)
-	if rr.Code != http.StatusNoContent {
-		t.Fatalf("OPTIONS status = %d, want 204", rr.Code)
-	}
-	if got := rr.Header().Get("Access-Control-Allow-Origin"); got != "http://localhost:5173" {
-		t.Errorf("ACAO = %q, want echoed localhost origin", got)
-	}
-
-	// A non-localhost origin must NOT receive a CORS allow header.
-	rr2 := httptest.NewRecorder()
-	req2 := httptest.NewRequest(http.MethodOptions, "/api/v1/manifest", nil)
-	req2.Header.Set("Origin", "https://evil.example.com")
-	h.ServeHTTP(rr2, req2)
-	if got := rr2.Header().Get("Access-Control-Allow-Origin"); got != "" {
-		t.Errorf("ACAO = %q, want empty for non-localhost origin", got)
+	if rr.Code != http.StatusNoContent || called {
+		t.Fatalf("preflight status = %d, handler called = %v; want 204 and false", rr.Code, called)
 	}
 }
 
-func TestIsLocalhostOrigin(t *testing.T) {
-	cases := map[string]bool{
-		"http://localhost:5173":    true,
-		"http://127.0.0.1:8080":    true,
-		"http://[::1]:3000":        true,
-		"https://evil.example.com": false,
-		"":                         false,
-		"::not a url::":            false,
+func TestAllowedOriginsFollowsListenPort(t *testing.T) {
+	cases := map[string][]string{
+		"127.0.0.1:8080": {"http://localhost:8080", "http://localhost:5174"},
+		"127.0.0.1:9000": {"http://localhost:9000", "http://localhost:5174"},
+		"":               {"http://localhost:8080", "http://localhost:5174"},
 	}
-	for origin, want := range cases {
-		if got := isLocalhostOrigin(origin); got != want {
-			t.Errorf("isLocalhostOrigin(%q) = %v, want %v", origin, got, want)
+	for addr, want := range cases {
+		got := allowedOrigins(addr)
+		if len(got) != len(want) {
+			t.Errorf("allowedOrigins(%q) = %v, want %v", addr, got, want)
+			continue
+		}
+		for _, o := range want {
+			if !got[o] {
+				t.Errorf("allowedOrigins(%q) missing %q", addr, o)
+			}
 		}
 	}
 }
@@ -77,7 +113,7 @@ func TestIsLocalhostOrigin(t *testing.T) {
 func TestRecoverPanic(t *testing.T) {
 	h := withMiddleware(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		panic("boom")
-	}))
+	}), allowedOrigins(""))
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/x", nil))
 	if rr.Code != http.StatusInternalServerError {
@@ -90,7 +126,7 @@ func TestRequireJSONBodyContentType(t *testing.T) {
 	h := withMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusOK)
-	}))
+	}), allowedOrigins(""))
 	cases := []struct {
 		name, method, contentType string
 		want                      int
@@ -151,7 +187,7 @@ func TestNewAppliesDefaults(t *testing.T) {
 		t.Fatal("service not initialized")
 	}
 	// Routed manifest request works end to end through the mux + middleware.
-	srv := httptest.NewServer(withMiddleware(s.routes()))
+	srv := httptest.NewServer(withMiddleware(s.routes(), s.origins))
 	defer srv.Close()
 	resp, err := http.Get(srv.URL + "/api/v1/manifest")
 	if err != nil {

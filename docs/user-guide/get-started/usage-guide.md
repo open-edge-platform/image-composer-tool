@@ -434,7 +434,7 @@ embedded in the binary. Run it from the repository root — it resolves
 working directory:
 
 ```bash
-# Start on http://127.0.0.1:8080
+# Start on http://localhost:8080
 ./image-composer-tool serve
 
 # Pick a different port
@@ -478,6 +478,12 @@ The server binds to localhost by default and has no authentication of its own.
 Because the API can start privileged builds, exposing it with
 `--host 0.0.0.0` should be a deliberate decision, not a convenience.
 
+The API accepts browser requests only from `http://localhost:<port>` (the UI
+served by ICT, `8080` by default) and `http://localhost:5174` (the Vite
+development server). Requests from any other origin, including
+`http://127.0.0.1:<port>`, are rejected with `403`, so open the UI at
+`http://localhost:<port>`.
+
 The OS manifest, the repository catalog, and the Edge Pack catalog are embedded
 at build time. To edit any of them and see the change after a restart instead of
 a rebuild, point the matching flag at a file on disk:
@@ -509,7 +515,7 @@ checkout:
 docker compose up --build
 ```
 
-Then open <http://127.0.0.1:8080>. The
+Then open <http://localhost:8080>. The
 [Web UI Quick Start](./web-ui-quick-start.md) walks through this step by step,
 including where to find the OS images you build.
 

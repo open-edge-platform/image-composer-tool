@@ -62,7 +62,7 @@ docker compose logs -f
 
 ## 2. Open the UI
 
-Browse to <http://127.0.0.1:8080>. If Docker runs on another machine, forward
+Browse to <http://localhost:8080>. If Docker runs on another machine, forward
 the port over SSH, then browse to the same address on your own machine:
 
 ```bash

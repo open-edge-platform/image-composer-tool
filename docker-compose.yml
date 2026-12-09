@@ -4,7 +4,7 @@
 # Runs the Image Composer Tool (ICT) web UI in a container, so the host needs
 # only Docker. From the root of a checkout:
 #
-#   docker compose up --build    # build the image, start, open http://127.0.0.1:8080
+#   docker compose up --build    # build the image, start, open http://localhost:8080
 #   docker compose down          # stop; build history and OS images are kept
 #   docker compose down -v       # stop and delete the build history and OS images
 #
