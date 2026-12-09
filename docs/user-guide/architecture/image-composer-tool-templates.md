@@ -1582,11 +1582,7 @@ inspects TLS traffic, the build host must trust the proxy's root certificate
 `update-ca-certificates`), or the download fails with a certificate error.
 
 A child template's `oepInstaller` section replaces an inherited one as a
-whole. The section is rejected in overlay mode. The Fed Aero OEP Installer
-blueprint templates (`image-templates/ubuntu24/` and `ubuntu26/`
-`*-fedaero-*-blueprint-*-unattended-iso.yml`) are complete examples: each
-`extends` an EdgePack unattended ISO template and imports a public package
-list pinned to a commit.
+whole. The section is rejected in overlay mode.
 
 ```yaml
 systemConfig:

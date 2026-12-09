@@ -19,7 +19,7 @@ Templates are grouped by the distribution they target — the value of
 
 | Directory | Distribution | Templates | CI-built |
 |---|---|---|---|
-| [`ubuntu24/`](./ubuntu24/) | Ubuntu 24.04 | 33 | 6 |
+| [`ubuntu24/`](./ubuntu24/) | Ubuntu 24.04 | 34 | 6 |
 | [`debian13/`](./debian13/) | Debian 13 | 6 | 0 |
 | [`elxr12/`](./elxr12/) | Wind River eLxr 12 | 7 | 5 |
 | [`emt3/`](./emt3/) | Edge Microvisor Toolkit 3 | 7 | 4 |
@@ -28,7 +28,7 @@ Templates are grouped by the distribution they target — the value of
 | [`el10/`](./el10/) | Red Hat compatible 10 | 2 | 0 |
 | [`ubuntu26/`](./ubuntu26/) | Ubuntu 26.04 | 6 | 0 |
 | _(root)_ | root-level templates | 6 | 0 |
-| | **Total** | **78** | **24** |
+| | **Total** | **79** | **24** |
 
 The `_(root)_` row counts templates that live directly under `image-templates/`
 rather than in a distribution subdirectory:
@@ -71,7 +71,6 @@ build script or a bug report. See [CONVENTIONS.md](./CONVENTIONS.md).
 | a hands-free installer that picks its install disk by policy | `ubuntu24/ubuntu24-x86_64-minimal-unattended-iso.yml` |
 | Intel EdgePack platform enablement for Panther Lake or Wildcat Lake | `ubuntu24/ubuntu24-x86_64-edgepack-raw.yml` (desktop) or `-edgepack-server-raw.yml` (server), their `-unattended-iso.yml` installers, and the same set in `ubuntu26/` |
 | a Fed Aero host OS | `ubuntu24/generic-handheld-os-template.yml`, `ubuntu24/generic-companion-os-server-template.yml` |
-| a Fed Aero OEP Installer blueprint (Handheld, Uncrewed Aerial Vehicle, Mission Sensing Service) on an EdgePack installer | `ubuntu24/ubuntu24-x86_64-fedaero-*-blueprint-*-unattended-iso.yml`, and the same set in `ubuntu26/` |
 | a cloud image | `ubuntu24/ubuntu24-server-cloud-amd64.yml`, `elxr12/elxr-cloud-amd64.yml` |
 | AI video analytics | any `*-dlstreamer.yml` |
 | a robotics stack, built from scratch | `ubuntu24-x86_64-robotics-jazzy-raw.yml` |
@@ -97,12 +96,6 @@ Eight templates inherit from another instead of restating it:
 | `ubuntu24/ubuntu24-x86_64-robotics-hw-overlay-qcow2.yml` | *(overlay base — Canonical cloud image)* | Intel oneAPI/Level Zero/NPU/RealSense enablement, 7 repositories |
 | `ubuntu24/ubuntu24-x86_64-robotics-jazzy-overlay-extends.yml` | `ubuntu24-x86_64-robotics-hw-overlay-qcow2.yml` | ROS 2 Jazzy, OpenVINO nodes, Gazebo, collab-SLAM |
 
-The twelve Fed Aero OEP Installer blueprint templates
-(`ubuntu24/` and `ubuntu26/` `*-fedaero-*-blueprint-*-unattended-iso.yml`)
-also inherit: each one `extends` the EdgePack desktop or server unattended ISO
-template of its distribution and adds a `systemConfig.oepInstaller` package
-list. See [`ubuntu24/README.md`](./ubuntu24/README.md#fed-aero-oep-installer-blueprints).
-
 The **overlay** robotics pair (`robotics-hw-overlay-qcow2` →
 `robotics-jazzy-overlay-extends`) shows **overlay and extends composed together**: the base overlays
 Canonical's official cloud image with Intel hardware enablement, and the child
@@ -124,7 +117,7 @@ To see what any of them actually resolves to:
 
 ## What CI builds
 
-24 of the 93 templates are built by a `scripts/build_*.sh` script on every pull
+24 of the 79 templates are built by a `scripts/build_*.sh` script on every pull
 request. The rest are validated by schema but **never built by CI**, so if you
 change one, build it yourself before opening a PR. Each per-distribution README
 marks which of its templates are covered. The `build-edgepack.yml` workflow
