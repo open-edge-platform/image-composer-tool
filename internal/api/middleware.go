@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"strings"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/logger"
 )
@@ -28,10 +29,28 @@ func allowedOrigins(addr string) map[string]bool {
 	return map[string]bool{"http://localhost:" + port: true, viteDevOrigin: true}
 }
 
-// withMiddleware wraps the mux with origin checks, request-body checks, request
-// logging, and panic recovery.
+// withMiddleware wraps the mux with security headers, origin checks,
+// request-body checks, request logging, and panic recovery.
 func withMiddleware(next http.Handler, origins map[string]bool) http.Handler {
-	return recoverPanic(logRequests(cors(requireJSONBody(next), origins)))
+	return recoverPanic(securityHeaders(logRequests(cors(requireJSONBody(next), origins))))
+}
+
+// contentSecurityPolicy lets the UI load only its own bundled scripts, styles,
+// images and API, and forbids framing, plugins and <base> rewriting.
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; " +
+	"img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; " +
+	"base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
+// securityHeaders sets the Content Security Policy and related headers on every response.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // requireJSONBody rejects state-changing requests that are not
@@ -59,14 +78,14 @@ func requireJSONBody(next http.Handler) http.Handler {
 	})
 }
 
-// cors accepts browser requests only from an exact origin (scheme, host and
-// port) in origins and rejects any other supplied Origin with 403 before the
-// handler runs. Requests without an Origin header (same-origin GETs, CLI
-// clients) pass through.
+// cors accepts API requests from a browser only when the Origin is an exact
+// match (scheme, host and port) in origins, and rejects any other supplied
+// Origin with 403 before the handler runs. Requests without an Origin header
+// (same-origin GETs, CLI clients) and the UI's static files pass through.
 func cors(next http.Handler, origins map[string]bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if origin != "" {
+		if origin != "" && strings.HasPrefix(r.URL.Path, "/api/") {
 			if !origins[origin] {
 				writeError(w, http.StatusForbidden, "FORBIDDEN_ORIGIN", "origin not allowed")
 				return
