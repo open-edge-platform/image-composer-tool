@@ -22,8 +22,12 @@ way to turn a RAW result back into the vendor's ISO.
 
 This ADR adds an **ISO in, ISO out** path for **Ubuntu** installer ISOs (24.04 and
 later layout, validated on 26.04.1 desktop). The baseline is the unmodified Ubuntu
-ISO. The output is the same ISO with an extra root-filesystem layer, an extended
-package pool, and an `autoinstall.yaml` that makes the installer use them. The
+ISO. The output is the same ISO with one small extra layer on top of the installed
+system image (the layer holds only the files the overlay adds and, when the template
+replaces the kernel, the deletion of the stock kernel), an extended package pool,
+and an `autoinstall.yaml` that makes the installer use them. Kernel replacement is
+optional (`overlayPolicy.replaceKernel`); it is the common case in early platform
+enablement, where the platform needs a newer kernel than the stock one. The
 overlay runs offline on the target: everything the installer needs is on the media.
 
 The same change adds two ways to bring in content that is not in an apt repository
@@ -34,10 +38,12 @@ in `packageRepositories`, and pinned downloads in `systemConfig.additionalFiles`
 
 - Ubuntu installer ISOs are hybrid images (El Torito for BIOS and UEFI, plus a GPT
   with an appended EFI partition so they boot from a USB stick).
-- The installer's root filesystem is a stack of read-only squashfs layers in
-  `/casper`, described by `/casper/install-sources.yaml`. The layer stack is read
-  from the dotted prefixes of the layer file name: `minimal.standard.en.squashfs` is
-  the layers `minimal`, `minimal.standard` and `minimal.standard.en`.
+- The system image the installer copies to the disk (its root filesystem: the whole
+  `/` tree with `/usr`, `/etc`, `/boot` and so on) is a stack of read-only squashfs
+  layers in `/casper`, described by `/casper/install-sources.yaml`. The layer stack
+  is read from the dotted prefixes of the layer file name:
+  `minimal.standard.en.squashfs` is the layers `minimal`, `minimal.standard` and
+  `minimal.standard.en`.
 - The ISO carries an apt repository (`/pool`, `/dists`) that the installer uses to
   install the kernel and any requested packages without a network. The installed
   system trusts it through `/etc/apt/sources.list.d/cdrom.sources`. Its `Signed-By`
