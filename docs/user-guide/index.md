@@ -2,7 +2,7 @@
 
 <!--hide_directive
 <div class="component_card_widget">
-  <a class="icon_github" href="https://github.com/open-edge-platform/image-composer-tool">
+  <a class="icon_github" href="https://github.com/open-edge-platform/image-composer-tool/tree/release/ict-2026.3/">
      GitHub
   </a>
   <a class="icon_document" href="https://github.com/open-edge-platform/image-composer-tool/blob/release/ict-2026.3/README.md">
@@ -16,7 +16,7 @@ images from pre-built packages. Define your requirements in a YAML template,
 run one command to get a RAW image ready for deployment (ISO installers require an extra step; see the Installation Guide).
 
 **Supported distributions:** Azure Linux (azl3),
-[Edge Microvisor Toolkit](https://docs.openedgeplatform.intel.com/2026.2/edge-microvisor-toolkit/index.html)
+[Edge Microvisor Toolkit](https://docs.openedgeplatform.intel.com/2026.3/edge-microvisor-toolkit/index.html)
 (emt3), Wind River eLxr (elxr12, elxr13), Ubuntu (ubuntu24, ubuntu26), Debian
 (debian13), and Red Hat-compatible distributions (el10).
 
