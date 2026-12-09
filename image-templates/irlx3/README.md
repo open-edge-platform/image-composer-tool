@@ -34,8 +34,9 @@ separately; building the ISO does not establish either.
 
 ## Aarch64 disk image
 
-The aarch64 template produces raw and VHDX disks with an 8 GiB GPT layout and
-the `kernel-irlx` package. Root is locked; supply cloud-init user data for an
+The aarch64 template produces raw and VHDX disks with an 8 GiB GPT layout,
+a 64 MiB FAT32 EFI partition and the `kernel-irlx` package. Root is locked;
+supply cloud-init user data for an
 administrator and SSH key through a datasource supported by your platform.
 Test provisioning on the target before relying on the image.
 Unlike the legacy definition, the composer does not currently disable RPM

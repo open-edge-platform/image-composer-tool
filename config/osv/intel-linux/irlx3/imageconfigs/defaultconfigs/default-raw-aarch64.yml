@@ -20,13 +20,13 @@ disk:
       type: esp
       flags: [esp, boot]
       start: 1MiB
-      end: 33MiB
+      end: 65MiB
       fsType: fat32
       mountPoint: /boot/efi
       mountOptions: umask=0077
     - id: rootfs
       type: linux-root-arm64
-      start: 33MiB
+      start: 65MiB
       end: "0"
       fsType: ext4
       mountPoint: /

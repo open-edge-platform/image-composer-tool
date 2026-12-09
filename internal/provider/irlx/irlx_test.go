@@ -188,8 +188,9 @@ func TestIRLXAarch64Template(t *testing.T) {
 		tmpl.Disk.Size != "8GiB" || len(tmpl.Disk.Partitions) != 2 {
 		t.Fatalf("unexpected aarch64 target or disk: %+v %+v", tmpl.Target, tmpl.Disk)
 	}
-	if tmpl.Disk.Partitions[0].End != "33MiB" ||
-		tmpl.Disk.Partitions[1].Type != "linux-root-arm64" || tmpl.Disk.Partitions[1].Start != "33MiB" {
+	if tmpl.Disk.Partitions[0].Start != "1MiB" || tmpl.Disk.Partitions[0].End != "65MiB" ||
+		tmpl.Disk.Partitions[0].FsType != "fat32" ||
+		tmpl.Disk.Partitions[1].Type != "linux-root-arm64" || tmpl.Disk.Partitions[1].Start != "65MiB" {
 		t.Fatalf("unexpected partition layout: %+v", tmpl.Disk.Partitions)
 	}
 	types := make([]string, 0, len(tmpl.Disk.Artifacts))
