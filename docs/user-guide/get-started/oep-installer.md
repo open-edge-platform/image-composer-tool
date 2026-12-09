@@ -11,7 +11,7 @@ after a failure, and how to verify the result.
 The device needs a network connection with internet access at its first boot.
 How to install an unattended ISO on a device, including the firmware settings
 (UEFI mode, Secure Boot off), is in
-[Install on a device](./unattended-iso-provisioning.md#4-install-on-a-device).
+[Install an ICT-Built ISO on a Device](./install-iso-on-device.md).
 
 Run the commands on the deployed system. `admin` stands for the template's
 `systemConfig.oepInstaller.user`, which is `admin` in the shipped templates.
@@ -31,7 +31,8 @@ after the template's other provisioning scripts (in the Fed Aero templates,
 `intel-root-ca` and `platform-bootstrap`). `network-online.target` does not
 guarantee that the device can reach the internet: if the device has no working
 connection (for example it is not connected to Wi-Fi), a script that needs the
-network, such as `intel-root-ca` failing on `Could not resolve host`, fails.
+network, such as the OEP Installer, which downloads its modules, fails (the
+journal shows errors such as `Could not resolve host`).
 Connect the device to the network before the first boot, or fix the connection
 and run the failed script again (see below).
 
