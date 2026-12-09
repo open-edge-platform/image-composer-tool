@@ -85,6 +85,61 @@ func TestRecoverPanic(t *testing.T) {
 	}
 }
 
+func TestRequireJSONBodyContentType(t *testing.T) {
+	called := false
+	h := withMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	cases := []struct {
+		name, method, contentType string
+		want                      int
+	}{
+		{"text/plain POST is rejected", http.MethodPost, "text/plain", http.StatusUnsupportedMediaType},
+		{"form POST is rejected", http.MethodPost, "application/x-www-form-urlencoded", http.StatusUnsupportedMediaType},
+		{"missing Content-Type is rejected", http.MethodPost, "", http.StatusUnsupportedMediaType},
+		{"JSON POST is accepted", http.MethodPost, "application/json", http.StatusOK},
+		{"JSON with charset is accepted", http.MethodPost, "application/json; charset=utf-8", http.StatusOK},
+		{"GET needs no Content-Type", http.MethodGet, "", http.StatusOK},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			called = false
+			req := httptest.NewRequest(c.method, "/api/v1/builds", strings.NewReader(`{}`))
+			if c.contentType != "" {
+				req.Header.Set("Content-Type", c.contentType)
+			}
+			rr := httptest.NewRecorder()
+			h.ServeHTTP(rr, req)
+			if rr.Code != c.want {
+				t.Fatalf("status = %d, want %d", rr.Code, c.want)
+			}
+			if called != (c.want == http.StatusOK) {
+				t.Errorf("handler called = %v, want %v", called, c.want == http.StatusOK)
+			}
+		})
+	}
+}
+
+func TestRequireJSONBodySizeLimit(t *testing.T) {
+	s, _ := newTestServer(t)
+	big := `{"yaml":"` + strings.Repeat("a", maxRequestBodyBytes) + `"}`
+
+	// Declared length over the cap is rejected before the handler runs.
+	rr := s.do(httptest.NewRequest(http.MethodPost, "/api/v1/templates/validate", strings.NewReader(big)))
+	if rr.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("declared oversize: status = %d, want 413", rr.Code)
+	}
+
+	// A body with no declared length is cut off while decoding.
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/templates/validate", strings.NewReader(big))
+	req.ContentLength = -1
+	rr = s.do(req)
+	if rr.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("streamed oversize: status = %d, want 413", rr.Code)
+	}
+}
+
 // --- server construction + routing ---
 
 func TestNewAppliesDefaults(t *testing.T) {

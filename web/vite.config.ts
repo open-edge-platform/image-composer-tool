@@ -8,9 +8,9 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
-    // Listen on all interfaces so a remote browser (e.g. over SSH) can reach the
-    // dev server at the host's IP without a tunnel. Harmless for local use.
-    host: true,
+    // Loopback only: the dev server proxies to an API that can start privileged
+    // builds. Reach it from a remote browser with an SSH tunnel (see web/README.md).
+    host: 'localhost',
     // Pin the dev-server port so the SSH port-forward is deterministic; fail
     // fast instead of silently hopping to the next free port.
     port: 5174,

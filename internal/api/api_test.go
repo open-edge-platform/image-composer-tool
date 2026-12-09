@@ -104,6 +104,9 @@ targets:
 
 // do routes a request through the full mux + middleware and returns the recorder.
 func (s *Server) do(req *http.Request) *httptest.ResponseRecorder {
+	if req.Method == http.MethodPost && req.Header.Get("Content-Type") == "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	rr := httptest.NewRecorder()
 	withMiddleware(s.routes()).ServeHTTP(rr, req)
 	return rr

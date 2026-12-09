@@ -5,15 +5,45 @@ package api
 
 import (
 	"encoding/json"
+	"mime"
 	"net/http"
 	"net/url"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/logger"
 )
 
-// withMiddleware wraps the mux with CORS, request logging, and panic recovery.
+// maxRequestBodyBytes caps request bodies; the largest bundled template is ~23 KiB.
+const maxRequestBodyBytes = 1 << 20
+
+// withMiddleware wraps the mux with CORS, request-body checks, request logging,
+// and panic recovery.
 func withMiddleware(next http.Handler) http.Handler {
-	return recoverPanic(logRequests(cors(next)))
+	return recoverPanic(logRequests(cors(requireJSONBody(next))))
+}
+
+// requireJSONBody rejects state-changing requests that are not
+// application/json (415) or whose body exceeds maxRequestBodyBytes (413).
+// Requiring JSON forces a CORS preflight, so a cross-origin page cannot slip a
+// text/plain "simple request" past the browser's CORS checks.
+func requireJSONBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		default:
+			next.ServeHTTP(w, r)
+			return
+		}
+		if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != "application/json" {
+			writeError(w, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", "Content-Type must be application/json")
+			return
+		}
+		if r.ContentLength > maxRequestBodyBytes {
+			writeError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "request body too large")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+		next.ServeHTTP(w, r)
+	})
 }
 
 // cors permits cross-origin calls only from localhost origins (e.g. the Vite dev

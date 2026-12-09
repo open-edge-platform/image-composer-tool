@@ -18,6 +18,21 @@ import (
 // to the generated response type, and encodes it — no business logic here.
 var _ httpapi.ServerInterface = (*Server)(nil)
 
+// decodeJSONBody decodes the request body into v, writing a 413 for a body over
+// the size cap and a 400 for malformed JSON. It reports whether decoding succeeded.
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "request body too large")
+			return false
+		}
+		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid JSON body")
+		return false
+	}
+	return true
+}
+
 // GetManifest handles GET /manifest.
 func (s *Server) GetManifest(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, fromManifest(s.svc.Manifest()))
@@ -26,8 +41,7 @@ func (s *Server) GetManifest(w http.ResponseWriter, _ *http.Request) {
 // ComposeTemplate handles POST /templates/compose.
 func (s *Server) ComposeTemplate(w http.ResponseWriter, r *http.Request) {
 	var req httpapi.ComposeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid JSON body")
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	res, err := s.svc.Compose(toSelection(req))
@@ -41,8 +55,7 @@ func (s *Server) ComposeTemplate(w http.ResponseWriter, r *http.Request) {
 // StartBuild handles POST /builds.
 func (s *Server) StartBuild(w http.ResponseWriter, r *http.Request) {
 	var req httpapi.BuildRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid JSON body")
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	acc, err := s.svc.StartBuild(toBuildRequest(req))
@@ -188,8 +201,7 @@ func (s *Server) SearchPackages(w http.ResponseWriter, r *http.Request, params h
 // empty template yields a 4xx.
 func (s *Server) ValidateTemplate(w http.ResponseWriter, r *http.Request) {
 	var req httpapi.ValidateTemplateJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid JSON body")
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	res, err := s.svc.ValidateTemplate(req.Yaml)
