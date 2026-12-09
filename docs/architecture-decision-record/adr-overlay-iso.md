@@ -1,0 +1,475 @@
+# ADR: Overlay Mode for Ubuntu Installer ISOs
+
+**Status**: Proposed
+**Date**: 2026-11-27
+**Updated**: 2026-12-09 — adds the preflight kernel rules (a declared second kernel,
+and a check on `grubDefault`), the same destination rule for local and downloaded
+files, the Ubuntu 24.04 and 26.04 test results, and the RAW-payload installer in
+the alternatives.
+**Authors**: Image Composer Tool Team
+**Technical Area**: Image Composition / Overlay
+**Parent ADR**: [Baseline Image Overlay and ISO Composition Boundaries](adr-image-extension.md)
+
+---
+
+## Summary
+
+Overlay mode takes an existing image and adds packages to it. Until now the
+baseline had to be a RAW disk image (or one convertible to RAW) and the output was
+always RAW. Teams that ship an **installer ISO** could not use overlay mode: an
+installer ISO is not an installed system, so there is no disk image to mount and no
+way to turn a RAW result back into the vendor's ISO.
+
+This ADR adds an **ISO in, ISO out** path for **Ubuntu** installer ISOs (24.04 and
+later layout, validated on 26.04.1 desktop). The baseline is the unmodified Ubuntu
+ISO. The output is the same ISO with an extra root-filesystem layer, an extended
+package pool, and an `autoinstall.yaml` that makes the installer use them. The
+overlay runs offline on the target: everything the installer needs is on the media.
+
+The same change adds two ways to bring in content that is not in an apt repository
+(developmental builds), because BKC and platform images need it: pinned downloads
+in `packageRepositories`, and pinned downloads in `systemConfig.additionalFiles`.
+
+## Context
+
+- Ubuntu installer ISOs are hybrid images (El Torito for BIOS and UEFI, plus a GPT
+  with an appended EFI partition so they boot from a USB stick).
+- The installer's root filesystem is a stack of read-only squashfs layers in
+  `/casper`, described by `/casper/install-sources.yaml`. The layer stack is read
+  from the dotted prefixes of the layer file name: `minimal.standard.en.squashfs` is
+  the layers `minimal`, `minimal.standard` and `minimal.standard.en`.
+- The ISO carries an apt repository (`/pool`, `/dists`) that the installer uses to
+  install the kernel and any requested packages without a network. The installed
+  system trusts it through `/etc/apt/sources.list.d/cdrom.sources`. Its `Signed-By`
+  field holds the public key inline (on the 26.04.1 live-server ISO it is named
+  "Ubuntu ISO One-Time Signing Key") instead of pointing at a keyring file.
+- The installer reads an optional `/autoinstall.yaml` at the ISO root. `source.id`,
+  `kernel.package` and `packages` are honoured. This file is Ubuntu's way of telling
+  the installer **which** source, kernel and packages to install; it does not add a
+  layer. The overlay adds its layer through the layered installer catalog
+  (`/casper/install-sources.yaml` and the layer file names, described above), which
+  is how Ubuntu builds its own ISOs, and uses `autoinstall.yaml` to select it. We
+  know of no documented extension API for adding a layer, so the overlay depends on
+  these formats (see the consequences).
+- Many vendors ship their own ISO format, and Ubuntu is the large majority of
+  our images. The decision is to do Ubuntu first and add other operating systems
+  later behind the same builder interface (see [Follow-ups](#follow-ups)).
+
+## Decision
+
+### Selecting the mode
+
+`baseline.source.format: iso` selects the ISO path. It requires
+`target.imageType: iso` and `target.os: ubuntu`, and the other direction is also
+enforced: an ISO output needs an ISO baseline, because a disk image cannot be
+turned into an installer. `baseline.source` accepts `path` or `url`, plus an
+optional `sha256` that is always verified.
+
+The providers get their builder through `overlay.NewImageBuilder`, which returns the
+existing disk-image `Builder` or the new `ISOBuilder` behind one three-phase
+interface (`Preprocess`, `Build`, `Postprocess`). The disk-image path is unchanged.
+
+### Working on an ISO without extracting it
+
+`Preprocess` mounts the ISO read-only, reads `install-sources.yaml`, picks the
+installer's default source and mounts each squashfs layer of its stack read-only.
+An overlayfs on top of the stack gives the existing overlay stages (baseline
+detection, user validation, dependency resolution, preflight, users,
+configurations, proxy, additional files) an ordinary writable root. Everything they
+write lands in the overlay's upper directory.
+
+### Packages go in the ISO's pool, except approved downgrades
+
+In **pool mode** (the only mode) the requested packages are not installed into the
+overlay root; the installer installs them from the pool. The one exception is an
+approved downgrade (see "Downgrades are installed in the layer" below), which has to
+be installed in the root. `Build` does three things with packages:
+
+1. Packages the preflight approved for removal (the replaced kernel family) are
+   removed from the root. That removal is recorded in the upper directory as
+   overlayfs whiteouts, so the installed system does not get the stock kernel.
+2. Every package of the resolution plan (the requested packages and their
+   dependencies) is copied into `/pool` in a staging tree, and their entries are
+   appended to the suite's `Packages` index. `Packages.gz` and the checksums in
+   `Release` are refreshed.
+3. With `overlayPolicy.allowDowngrade`, the approved downgrades (and the new
+   packages they need) are installed in the overlay root with `dpkg -i`, because the
+   installer will not replace a package with an older version. They are also in the
+   pool. Without approved downgrades nothing is installed in the root.
+
+The changed `Release` is signed with a **per-build ed25519 key** that lives in a
+private GPG home and is deleted when the build ends. This mirrors how Canonical
+signs the pool (a one-time key). The signature is a detached `Release.gpg` next to
+`Release`, written ASCII-armored (`gpg --armor --detach-sign`), the same form the
+ISO ships. We did not use a clearsigned `InRelease`, although apt accepts that too.
+The armor matters: in a test with apt 2.8.4 a binary detached `Release.gpg` was
+rejected ("not signed"), while the armored one and `InRelease` were accepted. The
+public key goes into the overlay layer by replacing the inline `Signed-By` key of
+`cdrom.sources`, so the installed system trusts the new pool. No signing secret is
+stored or managed.
+
+Ubuntu 24.04 media has a different layout, and the design covers both:
+
+| | 26.04 (ships `cdrom.sources`) | 24.04 (ships none) |
+|---|---|---|
+| Apt source of the pool | the ISO's `cdrom.sources` | written by the installer itself, with no `Signed-By` |
+| Where the trust comes from | the inline `Signed-By` key, which the overlay replaces | the keys in `/etc/apt/trusted.gpg.d`; the overlay layer adds the pool's key as `ict-overlay-iso.asc` |
+| Suite of the pool | the `Suites` field of `cdrom.sources` | the one suite with a `Release` under `/dists` (the build fails if there are none or several) |
+
+The overlay layer therefore carries either a changed `cdrom.sources` or the key file,
+never both.
+
+### The layer, the catalog and the autoinstall file
+
+`Postprocess` releases the overlay mounts, then builds:
+
+- **The delta layer**: `mksquashfs` of the upper directory, named
+  `<stack base>.<layerName>.squashfs` (default `layerName` is `ict`). It is stacked
+  on top of the layers the installer already uses, so the language layer stays
+  below it.
+- **`install-sources.yaml`** that lists **only** a new source `<id>-<layerName>`,
+  pointing at the layer, with `kernel.default` set to the replacement kernel. This
+  applies only when the template replaces the kernel, and only when the catalog has
+  such a field (Ubuntu 24.04's is a plain list of sources and has none; the kernel
+  then comes from `autoinstall.yaml`). Without kernel replacement the catalog keeps
+  the stock kernel setting. The ISO's other sources are removed
+  from the catalog: they have no overlay layer, so choosing one would install a
+  system the build never checked (its stock kernel, none of the template's files,
+  and a package set the pool check did not simulate). The source the overlay is
+  built on is the ISO's default one, or the one named by `overlayPolicy.iso.source`
+  (for example `ubuntu-desktop` for the full desktop instead of the minimized
+  default). It must be of type `fsimage-layered`; an unknown id fails the build and
+  the error lists the sources the ISO offers. The layer files of the removed
+  sources stay on the media.
+- **`/autoinstall.yaml`** with `source.id`, `kernel.package` (only when the template
+  replaces the kernel) and `packages` as exact `name=version` pins of the requested
+  packages. Dependencies are left to apt, which finds them in the pool and chooses
+  their versions by its usual rule (the highest candidate). If the ISO's original
+  pool holds a version of a dependency that apt prefers over the one the preflight
+  resolved, the installed system gets that version. The pool check below tests that
+  the pins install, not that apt's choices equal the approved plan (see Follow-ups).
+- **`md5sum.txt`** updated for every file the overlay adds or changes.
+
+The overlay's `kernelCmdline` and `grubDefault` are written as
+`/etc/default/grub.d/99-ict-overlay.cfg` inside the layer, which the installed
+system's `grub-mkconfig` reads.
+
+### Checking that the pool installs
+
+The installer installs the `autoinstall.yaml` pins offline, from the pool. A pin
+set that apt cannot satisfy (a dependency that is in no repository, two packages
+that conflict, a downgrade that leaves a package without its partner) fails only
+there, on the target machine, after a long build. So the build checks it first, in
+the stage **Verify Package Pool**, which runs between the layer and the ISO write.
+
+The stage mounts the new layer on top of the ISO's layers under a scratch
+overlayfs, which is the root the installer sees, and binds the merged ISO and
+staged tree at `/cdrom`. Inside that root, with only the pool as an apt source (the
+layer's `cdrom.sources`, or on 24.04 the source line
+`deb [check-date=no] file:///cdrom <suite> main restricted`, which relies on the key
+in `trusted.gpg.d`), apt works in its own empty scratch lists directory
+(`Dir::State::Lists`), so no cached package list of the ISO is used. It first runs
+`apt-get update`, which reads the staged pool's indexes and checks the new `Release`
+signature and the index checksums; an error there stops the build with a message
+that the pool's index or signature is wrong. Only then does it run `apt-get -s
+install` (a simulation; nothing is installed) for the kernel and the pins. If the
+combined run fails, each pin is tried alone, so the error names the pins that cannot
+be installed and the reasons apt gives, or says that every pin installs alone but not
+together. The scratch root
+is discarded and the image is not changed. A failure stops the build before the ISO
+is written.
+
+### Kernel rules in the preflight
+
+The overlay replaces the stock kernel, so the preflight decides which kernels the
+installed system may end up with. Two rules matter for an ISO.
+
+- **One new kernel, unless the template declares more.** A resolved plan that
+  installs a second kernel image next to the chosen replacement is rejected,
+  because GRUB would boot the first entry and the wrong kernel could be the
+  default. The exception is a kernel that is listed in
+  `replaceKernel.additionalPackages` when `overlayPolicy.grubDefault` is also set:
+  the template then says which entry boots, so a second kernel (for
+  example a real-time kernel) is a deliberate choice. A kernel that only arrives as
+  a dependency or through `systemConfig.packages` is still rejected. Every
+  declared kernel is installed and `grub-mkconfig` lists it in the menu; only
+  `grubDefault` decides which one boots without a choice. Booting a second (real-time)
+  kernel has not been tested yet.
+- **`grubDefault` must name a kernel the build installs.** When `grubDefault` is a
+  menu entry title, it must mention the release of at least one installed kernel;
+  otherwise the build fails, because GRUB would ignore a title it cannot find and
+  boot its own default. The check is a text match on the title, not proof that
+  the entry exists. It is skipped when it cannot judge: `grubDefault` unset, a
+  number or `saved`, a package family other than apt, or no readable kernel
+  release in the package names.
+
+### The server installer
+
+The live-server installer reads `/autoinstall.yaml` on the media as a complete,
+unattended configuration. A file that only names the source, kernel and packages
+made it stop with "neither identity nor user-data provided", where the desktop
+installer takes what it finds and asks for the rest. For a source whose `variant` is
+`server`, the generated file therefore also sets `interactive-sections: ["*"]`: the
+installer asks for language, keyboard, network, storage and the user as it would for
+a stock ISO, with the overlay's source preselected, and installs the kernel and
+pins named in the file. A fully unattended server install needs a template that
+provides the rest of `autoinstall.yaml` itself, which the overlay does not offer.
+
+### Writing the ISO
+
+The new ISO is written by `xorriso -as mkisofs`, from a read-only overlay of the
+original ISO's files with the staged files on top. The boot setup is replayed from
+what xorriso reports for the original (`-report_el_torito as_mkisofs`): El Torito
+entries, the hybrid MBR and GPT, and the appended EFI partition. The result boots
+as a CD and as a USB stick. The modification date is not carried over.
+
+### Content that is not in an apt repository
+
+Two template additions, both for **developmental packages and files**; apt
+repositories remain the normal path.
+
+- `packageRepositories[].downloads` fetches `.deb` files (or archives of `.deb`
+  files) over https into a local repository. The existing local-repository
+  machinery (`packages:` entries) already feeds the resolver for overlay builds, so
+  these packages get dependency resolution, version selection, preflight, the
+  pool, the `autoinstall.yaml` pins and the SBOM like any other package. What was
+  missing is the supply-chain controls, which `downloads` adds.
+- `systemConfig.additionalFiles[].download` fetches any file, or extracts a
+  `.tar`/`.tar.gz`/`.tgz`, into the image (overlay builds only).
+
+A file taken from the build host (`additionalFiles[].local`) uses the same
+destination rule as a download: the path is resolved inside the image root, so an
+image link such as `/lib -> usr/lib` is followed, a path that would leave the root
+is refused, and a link at the final component is replaced, not written through.
+Before this change local files were refused whenever any component of the path was
+a link, which made Ubuntu paths under `/lib` unusable.
+
+Both take the same fields: `url`, a required `sha256`, `tokenEnv` (the name of an
+environment variable holding a bearer token), `headers`, and `caCert` (one extra
+trusted CA for that download only).
+
+## Alternatives considered
+
+- **Convert the ISO to a RAW image, overlay it, convert back.** Not possible: an
+  installer ISO holds installer media, not an installed disk, and the vendor's boot
+  setup is lost on the way back.
+- **Install the packages into the layer instead of the pool.** Works, but the
+  kernel then has to be built and installed in a chroot of the live root, and every
+  package is installed in the live layer rather than by the installer. The pool route
+  keeps installation with the installer and keeps the layer small (a 4 MB layer in
+  the validation build).
+- **xorriso modify mode** (`-indev` and `-outdev` on the same ISO). With the default
+  settings, and with `-boot_image any keep`, it drops the appended EFI partition, so
+  the ISO would not boot from USB. It can keep that partition when the boot options
+  are set explicitly (the GRUB MBR, the partition offset, the appended GPT partition
+  and the EFI image path), and an ISO built that way booted from USB in QEMU. We did
+  not choose it because ICT would have to extract the boot code and EFI image from
+  each ISO and pass every setting itself, and one wrong setting gives an ISO that
+  boots as a CD but not from USB. `xorriso -as mkisofs` replays the boot setup that
+  xorriso reports for the original, so there is nothing to extract or set by hand.
+- **Extract the ISO into a directory tree and repack it.** Needs about 6 GB of extra
+  disk and time for every build. The read-only overlay of the original with the
+  staged files on top needs neither.
+- **Add loose `.deb` files to the plan after resolution.** Would bypass the
+  resolver, so their dependencies and the kernel name would have to be guessed. The
+  local repository gives the same result through the existing resolver.
+- **A new `downloads` mechanism separate from `packages:`.** Rejected in favour of
+  extending `packageRepositories`, which the resolver already understands.
+- **Wrap a finished RAW image in an ICT installer ISO** (a RAW payload that the live
+  installer writes to the disk; proposed in PR #915, closed without merging). It
+  gives the exact image that was tested and does not need the target to resolve
+  packages. It is a different product: the user gets ICT's installer, not the
+  vendor's, so Ubuntu's own installer, its catalog and its autoinstall flow are
+  not used, and the ISO holds the whole image instead of a 4 MB layer plus
+  packages. It remains a valid choice when a vendor installer is not needed (for
+  example for a remote mount of one ISO on an edge device); this ADR does not
+  decide against it.
+
+## Consequences and limitations
+
+- **Ubuntu only.** The ISO must have the layered `install-sources.yaml` layout, and
+  its default source must be of type `fsimage-layered` (the build refuses any other
+  type, since the overlay layer would become the whole root filesystem). Validated
+  on 24.04.5, 26.04 and 26.04.1 desktop and live-server ISOs (see
+  [Validation](#validation)). The official Ubuntu flavours are not tested; Kubuntu,
+  Lubuntu and Ubuntu Unity have no layered installer catalog and are not supported.
+- **Pool mode only.** `disk.maxSize` and
+  `overlayPolicy.replaceKernel.enableExtraModules` are rejected for an ISO: there
+  is no disk to grow, and the installer builds the initramfs of the installed
+  system.
+- **Downgrades are installed in the layer.** The installer will not replace a
+  package with an older version, so with `overlayPolicy.allowDowngrade` the
+  approved downgrades (selected by exact `name_version` pins, as for any overlay)
+  are installed in the overlay layer with the existing `dpkg -i` step and its
+  dependency audit. The new packages a downgrade needs go in with it. The layer
+  grows by the size of those packages, which stay in the pool as well, and the
+  installer finds them already installed at the pinned version. **The overlay does
+  not hold the downgraded packages** (decided: a hold would also stop their
+  security updates, and that should be the image owner's choice). Once the installed
+  system has a network repository, `apt upgrade` sees the distribution's newer
+  version as an upgrade and replaces the downgraded package. An image that must
+  keep the older version needs `apt-mark hold <package>` (or an apt pin) in its own
+  first-boot or post-install step.
+- **One layer, one language.** The overlay source is a single variation on the
+  English layer (or `no-languages`). Other language layers and the enhanced
+  secure-boot variations of the original are not offered by the overlay's source.
+- **The stock kernel stays on the media.** It is removed from the installed system
+  by whiteouts, but its bytes remain in the base layers. Dropping them needs a
+  flattened layer and is not done.
+- **Secure Boot needs a signed kernel.** With Secure Boot enforcing, Ubuntu's shim
+  and GRUB reject a kernel that is not signed by a key the firmware trusts. The
+  per-build key signs only the apt pool, which gives the installed system apt trust
+  and no boot trust. An overlay that replaces the stock kernel (signed by Canonical)
+  with an unsigned one therefore produces an installed system that does not boot
+  under Secure Boot, unless Secure Boot is disabled on the target or the kernel is
+  signed with a key the target trusts (enrolled in the firmware database or as a
+  MOK). The overlay does not sign kernels or enrol keys. The installer session
+  itself boots the stock signed kernel and is not affected.
+- **The overlay depends on Ubuntu's installer formats.** `install-sources.yaml`, the
+  layer naming and the `autoinstall.yaml` keys are read by Ubuntu's installers and
+  can change between releases. Each new Ubuntu release needs a test run, for desktop
+  and server.
+- **The live session is unchanged.** The installer's live session still boots the
+  stock kernel from `/casper`. Whether it boots on new hardware is a separate
+  question that the overlay does not address.
+- **`configurations` run in the live layer.** A command that needs a package that
+  the overlay adds through the pool cannot see it, because the installer installs
+  that package later.
+- **The autoinstall file is partial.** It sets the source, kernel and packages;
+  the installer still asks for the rest (language, user, disk) and waits on its
+  "Ready to install" page.
+- **SBOMs.** The delta SBOM lists the overlay's packages. A complete SBOM is
+  written only when a base SBOM is available (`baseline.source.sbomPath`, or one in
+  the ISO), which the stock Ubuntu ISO does not carry. The delta does not list the
+  packages that the replaced kernel removed. The SBOM follows the approved plan, so it
+  can differ from the installed system where apt chose another version of an unpinned
+  dependency (see "Checking that the pool installs" and Follow-ups).
+- **Do not vendor copies of Ubuntu packages.** A downloaded copy of an Ubuntu package
+  (for example `libc6` or `libx11-6`, taken from a vendor drop) is pinned to one
+  version, while the Ubuntu archive moves on. Its exact-version dependencies then
+  conflict with the archive's updated packages and the resolution fails. Packages
+  that Ubuntu ships should come from the archive by name; only the vendor's own
+  builds belong in `downloads`. The NVL-S template follows this rule.
+- **Root is required**, as for other overlay builds: mounts, overlayfs, `chroot`.
+  `xorriso`, `mksquashfs`, `gpg` and `dpkg-deb` must be installed on the host.
+
+## Security considerations
+
+- The pool is signed with a per-build key that never leaves the build; the public
+  half is the only trust the installed system gets from the overlay.
+- Downloads are pinned: a download fails, and its file is deleted, when the SHA-256
+  differs. `insecureSkipVerify` is not offered; a private CA is added per download
+  with `caCert`.
+- A token is read from the environment, sent only as an `Authorization: Bearer`
+  header, and never appears in templates, logs or error messages (query strings are
+  dropped from messages too). The token and the custom headers go only to the host
+  the download started at: a redirect to another host drops them, and a redirect to a
+  URL that is not https is refused (net/http alone would keep the token across an
+  https-to-http redirect on the same host). A missing token variable fails the build
+  with a hint to use `sudo -E`.
+- Archives are unpacked with every name confined under the destination. Absolute
+  paths, `..`, hard links, device nodes, and links that leave the unpacked directory
+  are refused; entry count and file size are capped. No entry is written through a
+  link the archive created, and every link is resolved on disk after extraction, so a
+  chain of links (`a -> .`, `b -> a/..`) cannot lead out of the directory. Files are
+  copied into the image with `cp --remove-destination`, so a file already in the
+  image that is a link is replaced, not written through.
+- Everything the overlay writes into the ISO's root (the apt source that carries the
+  new key, the GRUB drop-in) is resolved inside the image the same way, and a link
+  there is replaced, so a crafted name or link in the ISO cannot redirect a write.
+  This confinement is not a sandbox; see the next item.
+- **The baseline ISO must be trusted.** The build runs the ISO's own programs as
+  root: the template's `configurations` and the `dpkg -i` step for downgrades run in
+  a chroot of the ISO's root, and the pool check runs the ISO's `apt-get` there. The
+  executor's chroot (`internal/utils/shell`) separates paths only; it does not
+  isolate the kernel, devices or network, so a malicious ISO could attack the build
+  host. The overlay therefore accepts only baseline media the image owner trusts:
+  use the official Ubuntu ISO, set `baseline.source.sha256` to the value in
+  Canonical's `SHA256SUMS` (the check runs whenever the field is set, and it should
+  always be set for a `url`), and run the build in a disposable VM or CI runner, not
+  on a shared host. Running an untrusted ISO would need real isolation (for example
+  a throwaway VM per build), which this ADR does not provide.
+- A build that was killed leaves its mounts behind. Before the work directory is
+  deleted, the mounts under it are unmounted, and the build stops without deleting
+  anything if one cannot be. The session's mounts are also registered with the
+  build's cancel handler, so Ctrl-C unmounts them even while the ISO is being written.
+- A downloaded file's destination in the image is resolved with the existing
+  root-confined resolver. It follows the image's own symlinks (`/lib` is a link to
+  `usr/lib` on Ubuntu) but cannot leave the image root. A symlink at the final
+  component (Ubuntu ships some firmware files that way) is replaced by the new file,
+  as `install` does, and never written through, because an absolute link target would
+  name a path on the host. The link is removed only after the checksum has been
+  verified, and an archive is refused when its destination is a link.
+- The shell allowlist gains `dpkg-deb`, `mksquashfs` and `unsquashfs`. `gpg`,
+  `gpgconf`, `xorriso`, `mount` and `umount` were already allowed.
+- The ISO's mount points and the overlayfs options are validated against a strict
+  character set before use.
+
+## Validation
+
+Built and tested on the Ubuntu 26.04.1 desktop ISO:
+
+- An overlay with the Intel 7.3 kernel (replacing the stock kernel) and `hello`.
+  The kernel is the package `linux-image-7.3-intel` and its `linux-headers-7.3-intel`,
+  from the `kernels` component of Intel's edge apt repository; GRUB's default entry
+  is "Advanced options for Ubuntu>Ubuntu, with Linux 7.3-intel". To reproduce a run
+  exactly, pin the version in `replaceKernel.package`
+  (`linux-image-7.3-intel_<version>`). The overlay
+  built in about 2m20s. The installer showed the overlay's source, kernel and
+  packages on its summary page and installed offline in about 11 minutes. The
+  installed disk's `/boot` held only the Intel kernel, GRUB had the template's
+  command line and default entry, and the system booted to first-run setup.
+- A package that is in no apt repository, supplied through `packageRepositories`,
+  reached the pool, the `autoinstall.yaml` pins and the SBOM.
+- Token, header, private CA and hash-pinned downloads worked against a local
+  https server; a missing token variable failed with a clear message.
+- A downloaded file and an unpacked archive landed in the overlay layer.
+- The 26.04.1 live-server ISO with the Intel 7.3 kernel and `hello`: the build
+  passed every stage, and the installer offered the overlay's source as the default
+  ("Ubuntu Server (ict)"). It installed offline from the media; the installed disk had
+  only the Intel kernel in `/boot`, `hello` and the kernel headers installed and
+  configured, and the template's GRUB command line and default entry. See "The server
+  installer" below for the one change the server needed.
+- Downgrades (`allowDowngrade`) on the 26.04.1 desktop ISO: the edge GStreamer
+  build replaced the ISO's newer Ubuntu one in the layer (dpkg log: `upgrade
+  1.28.2-1ubuntu1.1 1.28.2-1ppa1~resolute13`), and the offline install finished with
+  every package configured.
+
+Later runs, in QEMU with OVMF, each installed offline from the media and checked on
+the installed disk:
+
+- 26.04 (GA) desktop and live-server, and 26.04.1 desktop with the full-desktop
+  source (`overlayPolicy.iso.source: ubuntu-desktop`) as well as the default one.
+- 24.04.5 live-server (both boot entries, the GA kernel and the HWE kernel) and
+  24.04.5.1 desktop.
+- The NVL-S combined ISO (26.04.1 desktop, Intel 7.3.4 kernels, non-RT and RT, client
+  graphics, media, NPU and NVL-S firmware): the build passed every stage and the
+  installer installed both kernels offline. The installed system booted the default
+  7.3.4 kernel to the login screen. In that 26.04.1 desktop build the measured stage
+  times were dependency resolution 31 s, package removal 14 s, pool 0.3 s, layer 6 s,
+  pool check 9 s and ISO write 10 s.
+
+Not yet validated: booting a signed replacement kernel under Secure Boot (an
+unsigned one is expected to be rejected, see the consequences), boot order on real
+hardware (the validation boots started the installed bootloader from the UEFI shell),
+booting the RT kernel, the live session on new hardware, official flavours, arm64, and a
+remote mount of the ISO through vPro.
+
+## Follow-ups
+
+- Make the pool check compare what apt would install with the approved plan. The
+  simulation (`apt-get -s install`) lists every package it would install or upgrade
+  and its version; the stage would reject any package or version that is not in the
+  plan, and name it. The alternative is to pin every planned install and upgrade in
+  `autoinstall.yaml`, not only the requested packages, which makes the list long and
+  leaves nothing for apt to choose. Until then the ADR's statement stands: the check
+  proves the pins install, not that the result equals the plan.
+- Sign the replacement kernel for Secure Boot (or document the key enrolment flow
+  for the image owner), and test the installed system with Secure Boot enforcing.
+- Require `baseline.source.sha256` for a `url` baseline, so an unverified download is
+  never overlaid.
+- Fetch each download once per build: the resolver prepares local repositories
+  twice, so the same files are fetched twice.
+- A provider-style adapter per operating system, so that other vendors' ISO formats
+  can sit behind the same `ImageBuilder` interface.
+- Flattened layers, to drop a replaced kernel's bytes from the media.
