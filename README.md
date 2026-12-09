@@ -101,6 +101,29 @@ Check a template for errors before starting a build:
 ./image-composer-tool validate image-templates/azl3/azl3-x86_64-edge-raw.yml
 ```
 
+### 5. Check the OEP Installer on the Device (OEP Installer Templates)
+
+An image built from a template with `systemConfig.oepInstaller`, such as the Fed
+Aero blueprint templates, runs the OEP Installer (`openedge-cli`) on first boot.
+On the deployed system:
+
+```bash
+# Completed? (a failure also shows a notice at the next login; on an
+# `imageType: img` image these files do not survive a reboot, use the journal)
+ls /var/lib/image-composer-tool/provisioned/oep-installer        # exists when it completed
+ls /var/lib/image-composer-tool/provisioning-failed/oep-installer # exists when it failed
+
+# Logs
+sudo journalctl -u 'ict-provision-*-oep-installer.service'
+ls ~admin/.local/open-edge-platform/openedge-cli/*.logs
+
+# Run it again after fixing a failure
+sudo /usr/libexec/ict-provision-report retry oep-installer
+```
+
+See [Check the OEP Installer on a Deployed System](./docs/user-guide/get-started/oep-installer.md)
+for the states, the logs, recovery, and how to verify the installation.
+
 ## Image Templates
 
 Templates are YAML files that define what goes into your image — OS, packages,
@@ -145,6 +168,7 @@ see [Creating and Reusing Image Templates](./docs/user-guide/architecture/image-
 |-------|-------------|
 | [Installation Guide](./docs/user-guide/get-started/installation.md) | Build options, Debian packaging, prerequisites |
 | [Usage Guide](./docs/user-guide/get-started/usage-guide.md) | CLI commands, configuration, shell completion |
+| [Check the OEP Installer](./docs/user-guide/get-started/oep-installer.md) | Check, troubleshoot, rerun, and verify the OEP Installer on a deployed system |
 | [CLI Reference](./docs/user-guide/architecture/image-composer-tool-cli-specification.md) | Complete command-line specification |
 | [Image Templates](./docs/user-guide/architecture/image-composer-tool-templates.md) | Template system and customization |
 | [Build Process](./docs/user-guide/architecture/image-composer-tool-build-process.md) | How image composition works, troubleshooting |

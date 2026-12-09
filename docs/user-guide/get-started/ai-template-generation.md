@@ -142,6 +142,10 @@ Found 5 matching templates:
 If the output filename matches one of the reference templates returned by
 the current search results, you will be prompted before overwriting.
 
+To build the saved template, see the [Usage Guide](./usage-guide.md). To put an
+ISO that you built on a device, see
+[Install an ICT-Built ISO on a Device](./install-iso-on-device.md).
+
 ### Cache Management
 
 Embeddings are cached to avoid recomputation on each run. The cache

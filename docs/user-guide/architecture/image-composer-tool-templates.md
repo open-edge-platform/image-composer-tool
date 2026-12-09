@@ -1516,10 +1516,12 @@ without sudo rights of their own. A user who has sudo can instead run
 `sudo /usr/libexec/ict-provision-report done oep-installer` to clear the
 notice. An `imageType: img` image keeps no state across boots, so there the
 script has neither `stopOnFailure` nor a hint and runs again at every boot until
-it succeeds. ICT
-copies the CLI to `/usr/local/share/oep-installer/` and adds `sudo` to the
-image's packages. Samples that run on top of a blueprint are not part of the
-image; install them afterwards with `openedge-cli install <sample>`.
+it succeeds. ICT copies the CLI to `/usr/local/share/oep-installer/` and adds
+`sudo` to the image's packages. Samples that run on top of a blueprint are not
+part of the image; install them afterwards with `openedge-cli install <sample>`.
+How to check the run, read its logs, rerun it, and verify the result on the
+device is in
+[Check the OEP Installer on a Deployed System](../get-started/oep-installer.md).
 
 To download from a private GitHub repository, provide a GitHub token with
 read access, for example the one the GitHub CLI stores

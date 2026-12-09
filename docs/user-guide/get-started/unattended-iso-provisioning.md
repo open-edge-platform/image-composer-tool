@@ -219,7 +219,9 @@ GitHub tokens for private repositories, and recovery are described in
 The Fed Aero OEP Installer blueprint templates, such as
 `ubuntu24-x86_64-fedaero-handheld-blueprint-docker-unattended-iso.yml`, extend
 these EdgePack templates this way with a public package list, so they need no
-GitHub token.
+GitHub token. To check, troubleshoot, rerun, or verify the OEP Installer on the
+installed system, see
+[Check the OEP Installer on a Deployed System](./oep-installer.md).
 
 ### Boot entry
 
@@ -297,6 +299,13 @@ efibootmgr                                        # ICT first in BootOrder
 apt-cache policy; apt-get -s upgrade              # upgrade policy
 ```
 
+## 4. Install on a device
+
+Write the ISO to a USB drive and boot the target device from it. The firmware
+settings (UEFI mode, Secure Boot off), the warning that the target disk is
+erased, the network the first boot needs, and network boot are in
+[Install an ICT-Built ISO on a Device](./install-iso-on-device.md).
+
 ## Troubleshooting
 
 - The installer log is `/tmp/unattended-installer.log` in the installer
@@ -307,10 +316,10 @@ apt-cache policy; apt-get -s upgrade              # upgrade policy
   The other consoles follow the installer log until the install finishes or
   fails, so a failure such as a disk too small for the layout shows on every
   console.
-- A failed first-boot script: `journalctl -u ict-provision-<NNN>-<name>`. Fix
-  the cause and reboot to run it again, or, for a script with `stopOnFailure`,
-  run `sudo /usr/libexec/ict-provision-report retry <name>`. To run a script
-  that succeeded again, remove its stamp in
+- A failed first-boot script: the journal, retry and recovery commands in
+  [Check the OEP Installer on a Deployed System](./oep-installer.md#run-the-installer-again-after-a-failure)
+  work for any provisioning script, with its name in place of `oep-installer`.
+  To run a script that succeeded again, remove its stamp in
   `/var/lib/image-composer-tool/provisioned/` and reboot.
 - cloud-init did not run: check `/var/lib/cloud/seed/nocloud/` and
   `/etc/cloud/cloud.cfg.d/90_ict_datasource.cfg` on the installed system.
