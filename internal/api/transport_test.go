@@ -262,7 +262,6 @@ func TestAllowedOriginsFollowsListenPort(t *testing.T) {
 	}
 }
 
->>>>>>> parent of af52a0e0 (fix(api): send a Content Security Policy and security headers)
 func TestRecoverPanic(t *testing.T) {
 	h := withTestAuth(withMiddleware(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		panic("boom")
