@@ -196,8 +196,8 @@
      work tree for later builds. See the
      [CLI Quick Start (Docker)](./get-started/cli-docker-quick-start.md).
    - **The container is privileged and has the host's `/dev` mounted, so it is
-     root-equivalent on the host.** The Web UI has no authentication of its
-     own; its port is published on `127.0.0.1` only, and should stay that way.
+     root-equivalent on the host.** The Web UI requires the API token printed
+     at startup; its port is published on `127.0.0.1` only, and should stay that way.
 
 3. **Install ICT from a GitHub release**
 
@@ -683,8 +683,8 @@
 - In the Web UI, the Real-time Edge Pack runtime is not yet available, MBR
   partition tables cannot be selected in the Disk step, and Edge Packs are
   not offered for overlay templates.
-- The Web UI has no authentication, and its container is root-equivalent on
-  the host (see item 2 under **New**).
+- The Web UI container is root-equivalent on the host (see item 2 under
+  **New**).
 
 ## Version 2026.2
 

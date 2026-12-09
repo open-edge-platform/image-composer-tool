@@ -14,6 +14,7 @@ import type {
   HistoryItem,
   Artifact,
 } from './types'
+import { authHeaders } from './auth'
 
 const BASE = '/api/v1'
 // Names per lookupPackages request: well under both the server's cap (1000)
@@ -29,7 +30,7 @@ async function jsonFetch<T>(path: string, init?: RequestInit): Promise<T> {
 async function jsonFetchRaw(path: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(BASE + path, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+    headers: { 'Content-Type': 'application/json', ...authHeaders(), ...(init?.headers || {}) },
   })
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`
@@ -205,7 +206,23 @@ export const api = {
 
   // Fetch the persisted compose log as text (for displaying past builds' logs).
   logFileText: (buildId: string) =>
-    fetch(`${BASE}/builds/${buildId}/logfile`).then((r) =>
+    fetch(`${BASE}/builds/${buildId}/logfile`, { headers: authHeaders() }).then((r) =>
       r.ok ? r.text() : Promise.reject(new Error(`${r.status}`)),
     ),
+
+  // Download a build file by its link (href). A browser download cannot send
+  // the Authorization header, so trade it for a single-use ticket for this one
+  // path, then let the browser stream the file to disk.
+  downloadFile: async (href: string, filename: string) => {
+    const { ticket } = await jsonFetch<{ ticket: string }>('/download-tickets', {
+      method: 'POST',
+      body: JSON.stringify({ path: decodeURIComponent(href) }),
+    })
+    const a = document.createElement('a')
+    a.href = `${href}?ticket=${encodeURIComponent(ticket)}`
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+  },
 }

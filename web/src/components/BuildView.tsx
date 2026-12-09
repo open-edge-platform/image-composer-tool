@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import type { MouseEvent } from 'react'
 import { api } from '../api/client'
+import { openEventStream, type AuthEventSource } from '../api/auth'
 import type {
   Artifact,
   BuildDetails,
@@ -45,6 +47,16 @@ type Status =
 // the cost per burst bounded instead.
 export const LOG_FLUSH_MS = 100 // coalesce arrivals into ~10 state updates a second
 export const LOG_RENDER_LIMIT = 5000 // most recent lines kept in the DOM
+
+// startDownload replaces a download link's plain navigation, which cannot carry
+// the API token, with a ticketed download of the same file.
+function startDownload(e: MouseEvent<HTMLAnchorElement>) {
+  e.preventDefault()
+  const link = e.currentTarget
+  api
+    .downloadFile(link.getAttribute('href') ?? '', link.getAttribute('download') ?? '')
+    .catch((err: unknown) => window.alert(`Download failed: ${err instanceof Error ? err.message : err}`))
+}
 
 export function BuildView({
   buildId,
@@ -108,7 +120,7 @@ export function BuildView({
       return
     }
 
-    let es: EventSource | null = null
+    let es: AuthEventSource | null = null
     let closed = false // set on unmount so a reconnect isn't scheduled after teardown
 
     // Buffer arrivals and hand them to React a burst at a time. Lines are
@@ -162,7 +174,7 @@ export function BuildView({
 
     const connect = () => {
       if (closed) return
-      es = new EventSource(api.logsUrl(buildId))
+      es = openEventStream(api.logsUrl(buildId))
 
       // A reconnect replays the full buffered log, so reset to avoid duplicates.
       setLogs([])
@@ -464,6 +476,7 @@ export function BuildView({
                     className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-700"
                     href={api.templateUrl(buildId)}
                     download={details.template}
+                    onClick={startDownload}
                     title="Download template"
                   >
                     <DownloadIcon className="h-4 w-4" />
@@ -502,6 +515,7 @@ export function BuildView({
               className="rounded-md border border-slate-300 bg-white p-1.5 text-slate-600 shadow-sm hover:bg-slate-100 hover:text-slate-900"
               href={api.logFileUrl(buildId)}
               download={`compose-${buildId}.log`}
+              onClick={startDownload}
               title="Download logs as a file"
             >
               <DownloadIcon className="h-4 w-4" />
@@ -569,6 +583,7 @@ export function BuildView({
                       title={a.path ? `Download ${a.name}\nOn disk: ${a.path}` : `Download ${a.name}`}
                       href={`/api/v1/builds/${buildId}/artifacts/${encodeURIComponent(a.name)}`}
                       download={a.name}
+                      onClick={startDownload}
                     >
                       <span
                         aria-hidden="true"

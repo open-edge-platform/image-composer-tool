@@ -474,8 +474,13 @@ Without a server token, each user can instead enter their own token in the
 **Users and credentials** dialog when they compose such a template; it is used
 for that build only.
 
-The server binds to localhost by default and has no authentication of its own.
-Because the API can start privileged builds, exposing it with
+The server binds to localhost by default and requires an API token. At startup
+`serve` prints the address to open, `http://localhost:<port>/#token=<token>`.
+The UI takes the token from that address, removes it from the address bar, and
+sends it with every API call; requests without it are rejected with `401`. The
+token is kept only in the page's memory and a new one is generated each time
+`serve` starts, so after a page reload or a restart, open the printed address
+again. Because the API can start privileged builds, exposing it with
 `--host 0.0.0.0` should be a deliberate decision, not a convenience.
 
 The API accepts browser requests only from `http://localhost:<port>` (the UI
@@ -517,7 +522,8 @@ checkout:
 docker compose up --build
 ```
 
-Then open <http://localhost:8080>. The
+Then open the address the container prints, which carries the API token; show
+it with `docker compose logs ict`. The
 [Web UI Quick Start](./web-ui-quick-start.md) walks through this step by step,
 including where to find the OS images you build.
 
@@ -525,8 +531,9 @@ including where to find the OS images you build.
 > host.** Building an OS image creates loop devices, mounts filesystems, and
 > chroots into them, so the container runs with `privileged: true` and the
 > host's `/dev` mounted. Every build runs as root with access to all of the
-> host's devices, and the web UI has no authentication of its own: anyone who
-> can reach the port can start a build. The port is therefore published on the
+> host's devices, and anyone who can reach the port with the API token can
+> start a build. The token is printed in the container log, which anyone who
+> can run `docker` on the host can read. The port is therefore published on the
 > host's `127.0.0.1` only. Do not change that binding to expose the UI on a
 > network, and run the container only on a machine where you would trust
 > everyone who can reach the UI with root.

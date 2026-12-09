@@ -14,8 +14,9 @@
 # SECURITY: the container is privileged and has the host's /dev mounted,
 # because building an OS image creates loop devices, mounts filesystems and
 # chroots into them. A privileged container is root-equivalent on the host, and
-# the web UI has no authentication: anyone who can reach its port can run builds
-# as root on this machine. The port is therefore published on 127.0.0.1 only.
+# anyone who can reach its port with the API token (printed in the container
+# log at startup) can run builds as root on this machine. The port is therefore
+# published on 127.0.0.1 only.
 
 services:
   ict:

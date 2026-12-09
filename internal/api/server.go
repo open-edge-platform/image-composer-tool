@@ -15,7 +15,10 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -64,6 +67,8 @@ type Config struct {
 	// EdgePackPath is an optional Edge Pack catalog file; empty uses the
 	// embedded copy.
 	EdgePackPath string
+	// APIToken authenticates API calls; empty generates a random one.
+	APIToken string
 }
 
 // Server holds the HTTP server's dependencies: its listen address and the
@@ -71,7 +76,18 @@ type Config struct {
 type Server struct {
 	addr    string
 	origins map[string]bool
+	token   string
+	auth    *apiAuth
 	svc     *service.Service
+}
+
+// newAPIToken returns a random 256-bit token, URL-safe so it can sit in a fragment.
+func newAPIToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generating API token: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
 // New constructs a Server, building the underlying service (which loads and
@@ -91,7 +107,24 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Server{addr: cfg.Addr, origins: allowedOrigins(cfg.Addr), svc: svc}, nil
+	token := cfg.APIToken
+	if token == "" {
+		if token, err = newAPIToken(); err != nil {
+			return nil, err
+		}
+	}
+	return &Server{addr: cfg.Addr, origins: allowedOrigins(cfg.Addr), token: token, auth: newAPIAuth(token), svc: svc}, nil
+}
+
+// UIURL returns the address that opens the UI with the API token in its fragment.
+// Browsers never send the fragment to the server, so it stays out of request logs.
+func (s *Server) UIURL() string {
+	return "http://localhost:" + listenPort(s.addr) + "/#token=" + s.token
+}
+
+// DevUIURL is UIURL for the Vite development server.
+func (s *Server) DevUIURL() string {
+	return viteDevOrigin + "/#token=" + s.token
 }
 
 // Start registers routes and serves HTTP until ctx is cancelled or the
@@ -107,7 +140,7 @@ func New(cfg Config) (*Server, error) {
 // instead of being torn down with it.
 func (s *Server) Start(ctx context.Context) error {
 	log := logger.Logger()
-	handler := withMiddleware(s.routes(), s.origins)
+	handler := withMiddleware(s.routes(), s.origins, s.auth)
 
 	srv := &http.Server{
 		Addr:              s.addr,

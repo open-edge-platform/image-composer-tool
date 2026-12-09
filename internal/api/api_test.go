@@ -108,7 +108,7 @@ func (s *Server) do(req *http.Request) *httptest.ResponseRecorder {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	rr := httptest.NewRecorder()
-	withMiddleware(s.routes(), s.origins).ServeHTTP(rr, req)
+	withTestAuth(withMiddleware(s.routes(), s.origins, s.auth), s.token).ServeHTTP(rr, req)
 	return rr
 }
 

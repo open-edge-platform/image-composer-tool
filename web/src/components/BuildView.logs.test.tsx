@@ -18,6 +18,14 @@ const buildDetails = vi.fn()
 const buildArtifacts = vi.fn()
 const logFileText = vi.fn()
 
+// The view opens its stream through openEventStream; hand it the EventSource
+// stub each test installs, so the fake below drives the view as before.
+vi.mock('../api/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/auth')>()),
+  openEventStream: (url: string) =>
+    new (globalThis as unknown as { EventSource: new (u: string) => unknown }).EventSource(url),
+}))
+
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>()
   return {

@@ -17,6 +17,14 @@ const logFileText = vi.fn()
 
 // Stub only the three calls this view makes to load a build; the rest of the
 // client (URL builders) stays real so the mock doesn't drift as it grows.
+// The view opens its stream through openEventStream; hand it the EventSource
+// stub each test installs, so the fake below drives the view as before.
+vi.mock('../api/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/auth')>()),
+  openEventStream: (url: string) =>
+    new (globalThis as unknown as { EventSource: new (u: string) => unknown }).EventSource(url),
+}))
+
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>()
   return {

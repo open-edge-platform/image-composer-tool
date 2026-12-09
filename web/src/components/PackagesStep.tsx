@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore, confirmRepoRelease } from '../store'
 import { api } from '../api/client'
+import { openEventStream, type AuthEventSource } from '../api/auth'
 import type { EdgePack, PackageRepo, PackageSearchResult, PackageVersion } from '../api/types'
 import { EdgePackBrowser } from './EdgePackBrowser'
 import { PackageRepoBrowser } from './PackageRepoBrowser'
@@ -469,7 +470,7 @@ function PackageSearch({
     }
     setLoading(true)
     setResults([])
-    let es: EventSource | null = null
+    let es: AuthEventSource | null = null
     let cancelled = false
     const debounce = setTimeout(() => {
       // Recorded here, not on every keystroke: the debounce only fires once
@@ -481,7 +482,7 @@ function PackageSearch({
       // doesn't jump around as later repositories report.
       const byRepo = new Map<string, PackageSearchResult[]>()
       const priorityOf = (repoId: string) => repos.find((r) => r.id === repoId)?.priority ?? 0
-      es = new EventSource(api.searchStreamUrl({ q, os, limit: SEARCH_LIMIT }))
+      es = openEventStream(api.searchStreamUrl({ q, os, limit: SEARCH_LIMIT }))
 
       es.addEventListener('hits', (e) => {
         const data = JSON.parse((e as MessageEvent).data) as {

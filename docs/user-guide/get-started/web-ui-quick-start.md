@@ -14,8 +14,9 @@ of those programs, and you do not set up sudo rules.
 > **Warning: the container is privileged, and therefore root-equivalent on the
 > host.** Building an OS image creates loop devices, mounts filesystems, and
 > chroots into them, so the container runs with `privileged: true` and the
-> host's `/dev` mounted. The web UI has no authentication of its own, so anyone
-> who can reach it can run builds as root on your machine. The port is
+> host's `/dev` mounted. Anyone who can reach the UI with its API token can run
+> builds as root on your machine, and the token is printed in the container log.
+> The port is
 > published on `127.0.0.1` only, so only this host can reach it. Keep it that
 > way, and run the container only on a machine where you would trust everyone
 > who can reach the UI with root.
@@ -62,8 +63,17 @@ docker compose logs -f
 
 ## 2. Open the UI
 
-Browse to <http://localhost:8080>. If Docker runs on another machine, forward
-the port over SSH, then browse to the same address on your own machine:
+Open the address the container prints at startup. It carries the API token the
+UI needs, `http://localhost:8080/#token=<token>`; show it with:
+
+```bash
+docker compose logs ict | grep '#token='
+```
+
+A new token is generated each time the container starts, so open the newly
+printed address after a restart or a page reload. If Docker runs on another
+machine, forward the port over SSH to the same local port, then open the
+printed address on your own machine:
 
 ```bash
 ssh -L 8080:127.0.0.1:8080 <user>@<docker-host>

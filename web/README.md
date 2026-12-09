@@ -242,7 +242,10 @@ enough. Template paths inside a manifest are relative to `--templates-dir`
 
 ### 5. Open the UI
 
-- **Local machine:** browse to <http://localhost:8080>.
+- **Local machine:** open the address `serve` prints at startup,
+  `http://localhost:8080/#token=<token>`. The token authenticates the UI's API
+  calls; a new one is generated each time `serve` starts, so open the newly
+  printed address after a restart or a page reload.
 - **Remote build host (port forwarding):** the server listens only on the host's
   loopback, so forward the port over SSH from your workstation:
 
@@ -250,9 +253,10 @@ enough. Template paths inside a manifest are relative to `--templates-dir`
   ssh -L 8080:localhost:8080 <user>@<build-host>
   ```
 
-  Keep that SSH session open, then browse to <http://localhost:8080> on your
-  workstation. (Change the left-hand `8080` if that port is busy locally, e.g.
-  `-L 9090:localhost:8080` → browse to `http://localhost:9090`.)
+  Keep that SSH session open, then open the printed address on your
+  workstation. Keep the local port the same as the server's: the API accepts
+  only the exact origin `http://localhost:<serve port>`. If `8080` is busy
+  locally, start `serve --port 9090` and forward `-L 9090:localhost:9090`.
 
 > Redeploying after a UI change: repeat step 3 (rebuild + re-stage + `go build`),
 > restart `serve`, and hard-refresh the browser (Ctrl/Cmd+Shift+R) to bypass the
@@ -289,7 +293,7 @@ go run ./cmd/image-composer-tool serve --sudo
 
 # Terminal 2 — Vite dev server
 cd web && npm ci && npm run dev
-# UI with hot-reload at http://localhost:5174
+# Open the address serve printed: http://localhost:5174/#token=<token>
 ```
 
 Port-forward `5174` (and `8080`) the same way if the backend is on a remote host.

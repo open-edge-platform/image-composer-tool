@@ -49,7 +49,9 @@ configured at all.
 `docker compose up` runs the web UI in a container that is privileged and has
 the host's `/dev` mounted, because building an OS image creates loop devices,
 mounts filesystems, and chroots into them. The container is therefore
-root-equivalent on the host, and the web UI has no authentication of its own.
+root-equivalent on the host. The web UI's API requires a token that the server
+generates at startup and prints in the container log; the UI receives it in the
+URL fragment and sends it with every call.
 The compose file publishes the port on `127.0.0.1` only, so only users of the
 host itself can reach it. The container image does not store the proxy
 settings of the host that built it; the proxy comes from the environment each

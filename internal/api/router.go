@@ -39,6 +39,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/builds/{id}/logfile", s.handleBuildLogFile)
 	mux.HandleFunc("GET /api/v1/builds/{id}/artifacts/{name}", s.handleBuildArtifactDownload)
 	mux.HandleFunc("POST /api/v1/builds/{id}/retry", s.handleRetryBuild)
+	mux.HandleFunc("POST /api/v1/download-tickets", s.handleCreateDownloadTicket)
 
 	// Web UI: serve the embedded SPA at the root. API routes above are more
 	// specific and take precedence in the mux. Only mounted when a real build is

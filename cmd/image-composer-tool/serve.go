@@ -10,6 +10,7 @@ import (
 
 	"github.com/open-edge-platform/image-composer-tool/internal/api"
 	"github.com/open-edge-platform/image-composer-tool/internal/api/service"
+	"github.com/open-edge-platform/image-composer-tool/internal/webui"
 	"github.com/spf13/cobra"
 )
 
@@ -131,6 +132,12 @@ func executeServe(cmd *cobra.Command, args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+	// Stdout only, never the log file: the address carries the API token.
+	if webui.HasRealBuild() {
+		fmt.Printf("Open the ICT web UI at:\n  %s\n", srv.UIURL())
+	} else {
+		fmt.Printf("Open the ICT web UI (Vite dev server) at:\n  %s\n", srv.DevUIURL())
 	}
 	return srv.Start(cmd.Context())
 }

@@ -789,9 +789,10 @@ home directory under `sudo`. Start it from the repository root;
 started from elsewhere, template selections fail with
 `matched template file not found on disk`.
 
-The server binds to localhost by default. The API can start privileged builds,
-so treat exposing it on a routable address as a deliberate decision rather than
-a convenience — it has no authentication of its own.
+The server binds to localhost by default and requires the API token it prints
+at startup (`http://localhost:<port>/#token=<token>`). The API can start
+privileged builds, so treat exposing it on a routable address as a deliberate
+decision rather than a convenience.
 
 The repository's `docker-compose.yml` runs `image-composer-tool serve --host
 0.0.0.0` in a privileged container built from `build/ict/Dockerfile`. Inside

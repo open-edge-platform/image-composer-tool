@@ -19,20 +19,24 @@ const maxRequestBodyBytes = 1 << 20
 // viteDevOrigin is the Vite development server (web/vite.config.ts).
 const viteDevOrigin = "http://localhost:5174"
 
+// listenPort returns the port of a listen address, defaulting to 8080.
+func listenPort(addr string) string {
+	if _, p, err := net.SplitHostPort(addr); err == nil && p != "" {
+		return p
+	}
+	return "8080"
+}
+
 // allowedOrigins returns the browser origins accepted by the API: the UI served
 // by ICT on its listen port (8080 by default) and the Vite development server.
 func allowedOrigins(addr string) map[string]bool {
-	port := "8080"
-	if _, p, err := net.SplitHostPort(addr); err == nil && p != "" {
-		port = p
-	}
-	return map[string]bool{"http://localhost:" + port: true, viteDevOrigin: true}
+	return map[string]bool{"http://localhost:" + listenPort(addr): true, viteDevOrigin: true}
 }
 
-// withMiddleware wraps the mux with security headers, origin checks,
-// request-body checks, request logging, and panic recovery.
-func withMiddleware(next http.Handler, origins map[string]bool) http.Handler {
-	return recoverPanic(securityHeaders(logRequests(cors(requireJSONBody(next), origins))))
+// withMiddleware wraps the mux with security headers, origin checks, API token
+// authentication, request-body checks, request logging, and panic recovery.
+func withMiddleware(next http.Handler, origins map[string]bool, auth *apiAuth) http.Handler {
+	return recoverPanic(securityHeaders(logRequests(cors(requireToken(requireJSONBody(next), auth), origins))))
 }
 
 // contentSecurityPolicy lets the UI load only its own bundled scripts, styles,
@@ -93,7 +97,7 @@ func cors(next http.Handler, origins map[string]bool) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
