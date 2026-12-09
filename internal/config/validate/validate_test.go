@@ -2035,3 +2035,90 @@ systemConfig:
 		t.Errorf("expected disk.maxSize with extends set to defer the mode check, got: %v", err)
 	}
 }
+
+// TestQcow2ClusterCompressionSchema checks the schema accepts clusterCompression as a
+// boolean on a disk artifact and rejects any other type.
+func TestQcow2ClusterCompressionSchema(t *testing.T) {
+	const tmpl = `image:
+  name: test-qcow2-image
+  version: "1.0.0"
+
+target:
+  os: ubuntu
+  dist: ubuntu24
+  arch: x86_64
+  imageType: raw
+
+disk:
+  name: default
+  artifacts:
+    - type: qcow2
+      clusterCompression: %s
+
+systemConfig:
+  name: default
+  packages:
+    - ubuntu-minimal
+`
+	for _, tt := range []struct {
+		value   string
+		wantErr bool
+	}{
+		{"false", false},
+		{"true", false},
+		{`"no"`, true},
+	} {
+		t.Run(tt.value, func(t *testing.T) {
+			var raw interface{}
+			if err := yaml.Unmarshal([]byte(fmt.Sprintf(tmpl, tt.value)), &raw); err != nil {
+				t.Fatalf("yml parsing error: %v", err)
+			}
+			dataJSON, err := json.Marshal(raw)
+			if err != nil {
+				t.Fatalf("json marshaling error: %v", err)
+			}
+			err = ValidateImageTemplateJSON(dataJSON)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("clusterCompression: %s: error = %v, wantErr %v", tt.value, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// TestWSL2ArtifactRejectsClusterCompression pins that the strict WSL2 artifact schema
+// (tar + gz only) rejects clusterCompression, which applies to qcow2 only.
+func TestWSL2ArtifactRejectsClusterCompression(t *testing.T) {
+	const wsl2TemplateYAML = `image:
+  name: test-wsl2-image
+  version: "1.0.0"
+
+target:
+  os: ubuntu
+  dist: ubuntu24
+  arch: x86_64
+  imageType: wsl2
+
+disk:
+  name: wsl2-rootfs
+  artifacts:
+    - type: tar
+      compression: gz
+      clusterCompression: false
+
+systemConfig:
+  name: default
+  packages:
+    - ubuntu-minimal
+`
+	var raw interface{}
+	if err := yaml.Unmarshal([]byte(wsl2TemplateYAML), &raw); err != nil {
+		t.Fatalf("yml parsing error: %v", err)
+	}
+	dataJSON, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatalf("json marshaling error: %v", err)
+	}
+	if err := ValidateImageTemplateJSON(dataJSON); err == nil {
+		t.Error("expected a WSL2 tar artifact with clusterCompression to fail validation, but it passed")
+	}
+}
