@@ -612,7 +612,7 @@ func TestResolveBuildTemplate(t *testing.T) {
 	}
 
 	// yaml path -> writes template.yml into the work dir
-	path, name, _, err = s.resolveBuildTemplate(&BuildRequest{YAML: "image:\n  name: x\n"}, wd)
+	path, name, _, err = s.resolveBuildTemplate(&BuildRequest{YAML: minimalTemplate}, wd)
 	if err != nil || name != "template.yml" {
 		t.Fatalf("yaml resolve = %q %q %v", path, name, err)
 	}

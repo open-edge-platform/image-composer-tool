@@ -400,6 +400,9 @@ func (s *Service) StartBuild(req BuildRequest) (*BuildAccepted, error) {
 		if errors.Is(err, errCredentialRequired) {
 			return nil, newError(http.StatusBadRequest, "CREDENTIALS_REQUIRED", err.Error())
 		}
+		if errors.Is(err, errTemplateInvalid) {
+			return nil, newError(http.StatusUnprocessableEntity, "TEMPLATE_INVALID", err.Error())
+		}
 		if errors.Is(err, errBadBuildRequest) {
 			return nil, newError(http.StatusBadRequest, "NO_MATCH", err.Error())
 		}
@@ -924,6 +927,8 @@ var errBadBuildRequest = errors.New("bad build request")
 // matches it.
 var errCredentialRequired = fmt.Errorf("%w: credential required", errBadBuildRequest)
 
+var errTemplateInvalid = errors.New("template invalid")
+
 // resolveBuildTemplate returns the on-disk template path to build. For {yaml} it
 // writes the body to the work dir; for {compose} it looks up the manifest.
 //
@@ -1030,12 +1035,12 @@ func (s *Service) resolveBuildTemplate(req *BuildRequest, workDir string) (path,
 // is what lets those templates be offered in the UI at all: the caller is told
 // to supply a credential instead of watching a long build fail.
 //
-// A load failure is not reported as a credential problem — Compose and the
-// build itself both surface template errors with their own wording.
+// A load failure is kept distinct from a missing credential so callers can
+// return the appropriate template-validation error.
 func (s *Service) checkTemplateCredentials(templatePath string) error {
 	merged, err := config.LoadAndMergeTemplate(templatePath)
 	if err != nil {
-		return nil
+		return fmt.Errorf("%w: %v", errTemplateInvalid, err)
 	}
 	if cerr := config.ValidateUserCredentials(merged.SystemConfig.Users); cerr != nil {
 		return fmt.Errorf("%w: %v", errCredentialRequired, cerr)

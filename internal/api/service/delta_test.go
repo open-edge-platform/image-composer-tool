@@ -4,6 +4,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -246,6 +247,49 @@ func TestResolveBuildTemplateInvalidImageNameOverride(t *testing.T) {
 	}
 
 	assertNoLeakedDeltas(t, s.cfg.TemplatesDir)
+}
+
+func TestResolveBuildTemplateRejectsMaxSizeForCreateMode(t *testing.T) {
+	s := newTestService(t)
+	s.manifest.Combinations = []Combination{{
+		Vertical: "robotics", SKU: "amr", Platform: "wcl", OS: "ubuntu24",
+		ImageType: "raw", Template: "robotics.yml",
+	}}
+
+	_, _, _, err := s.resolveBuildTemplate(&BuildRequest{Compose: &Selection{
+		Vertical: "robotics", SKU: "amr", Platform: "wcl", OS: "ubuntu24", ImageType: "raw",
+		Disk: &DiskOverride{Name: "Default_Raw", Size: "8GiB", MaxSize: "16GiB"},
+	}}, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "disk.maxSize is only supported") {
+		t.Fatalf("resolveBuildTemplate error = %v, want non-overlay maxSize validation", err)
+	}
+	if !errors.Is(err, errTemplateInvalid) {
+		t.Errorf("resolveBuildTemplate error = %v, want errTemplateInvalid", err)
+	}
+	assertNoLeakedDeltas(t, s.cfg.TemplatesDir)
+}
+
+func TestStartBuildRejectsMaxSizeForCreateMode(t *testing.T) {
+	s := newTestService(t)
+	s.manifest.Combinations = []Combination{{
+		Vertical: "robotics", SKU: "amr", Platform: "wcl", OS: "ubuntu24",
+		ImageType: "raw", Template: "robotics.yml",
+	}}
+
+	_, err := s.StartBuild(BuildRequest{Compose: &Selection{
+		Vertical: "robotics", SKU: "amr", Platform: "wcl", OS: "ubuntu24", ImageType: "raw",
+		Disk: &DiskOverride{Name: "Default_Raw", Size: "8GiB", MaxSize: "16GiB"},
+	}})
+	code, msg := assertServiceError(t, err, http.StatusUnprocessableEntity)
+	if code != "TEMPLATE_INVALID" {
+		t.Errorf("error code = %q, want TEMPLATE_INVALID", code)
+	}
+	if !strings.Contains(msg, "disk.maxSize is only supported") {
+		t.Errorf("error message = %q, want maxSize validation detail", msg)
+	}
+	if builds := s.tracker.all(); len(builds) != 0 {
+		t.Errorf("tracker has %d builds; invalid request must not be accepted", len(builds))
+	}
 }
 
 func TestResolveBuildTemplateKeepsDeltaUntilBuildFinishes(t *testing.T) {

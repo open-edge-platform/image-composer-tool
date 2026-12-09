@@ -6,6 +6,8 @@
 
 **New**:
 
+- **Fixed**: `POST /api/v1/builds` now rejects a compose whose merged template fails validation with `422 TEMPLATE_INVALID` before accepting the build. Previously, some invalid disk overrides could be accepted and later cause the build-template download to return `500 TEMPLATE_READ`.
+
 1. **Web UI for composing images**
 
    `image-composer-tool serve` serves a browser UI for composing images, at
