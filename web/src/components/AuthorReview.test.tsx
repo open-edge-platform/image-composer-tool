@@ -10,8 +10,8 @@ import { useState } from 'react'
 import { AuthorReview } from './AuthorReview'
 import type { SavedFile } from '../lib/saveFile'
 
-function Harness({ text }: { text: string }) {
-  const [saved, setSaved] = useState<{ file: SavedFile; text: string } | null>(null)
+function Harness({ text, initial = null }: { text: string; initial?: { file: SavedFile; text: string } | null }) {
+  const [saved, setSaved] = useState<{ file: SavedFile; text: string } | null>(initial)
   return (
     <AuthorReview
       templateName="ubuntu26/nvl.yml"
@@ -77,6 +77,22 @@ describe('AuthorReview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Template' }))
     await waitFor(() => expect(written['two.yml']).toHaveLength(2))
     expect(picker).toHaveBeenCalledTimes(2)
+  })
+
+  it('names the saved file in the Template header, not the matched template', async () => {
+    fakePicker(['mine.yml'])
+    render(<Harness text={'a: 2\n'} />)
+    expect(screen.getByRole('button', { name: /Template.*nvl\.yml/ })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save As…' }))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved to mine.yml'))
+    expect(screen.getByRole('button', { name: /Template.*mine\.yml/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Template.*nvl\.yml/ })).toBeNull()
+  })
+
+  it('names an opened file in the Template header', () => {
+    render(<Harness text={'a: 2\n'} initial={{ file: { name: 'opened.yml' }, text: 'a: 2\n' }} />)
+    expect(screen.getByRole('button', { name: /Template.*opened\.yml/ })).toBeTruthy()
   })
 
   it('downloads when the browser has no save dialog', async () => {

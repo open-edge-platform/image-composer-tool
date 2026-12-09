@@ -29,6 +29,9 @@ export function AuthorReview({
   const [error, setError] = useState<string | null>(null)
   const file = saved?.file ?? null
   const suggestedName = templateName.split('/').pop() || 'template.yml'
+  // The header names the file being edited: the one saved or opened last,
+  // else the matched template, matching the status beside Save.
+  const shownName = file?.name ?? suggestedName
   const changed = text !== original
   const unsaved = saved ? text !== saved.text : changed
 
@@ -60,7 +63,7 @@ export function AuthorReview({
           <span className="text-[10px] text-slate-400">{showTemplate ? '▼' : '▶'}</span>
           <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Template</span>
           <span className="text-[11px] text-slate-400">
-            — {suggestedName}
+            — {shownName}
             {changed ? ', with your changes' : ', as written'}
           </span>
         </button>
