@@ -207,8 +207,9 @@ const advanced: GuideTopic = {
           <li>
             Or browse: the <Ui>Edge Packs</Ui> tab lists ready-made Intel software bundles, and the{' '}
             <Ui>Repositories</Ui> tab shows the packages of the repository you pick from the{' '}
-            <Ui>Repository</Ui> list. It lists the <Ui>Always on</Ui> repositories first, then the{' '}
-            <Ui>Optional</Ui> ones, with a tick beside each optional repository in use.
+            <Ui>Choose repository</Ui> list. It groups repositories under{' '}
+            <Ui>Currently in template</Ui> and <Ui>Available (not in template)</Ui>, with a tick
+            beside each available repository in use.
           </li>
           <li>
             Tick a package, or pick a version, to add it. A repository you add a package from is
@@ -216,10 +217,9 @@ const advanced: GuideTopic = {
           </li>
           <li>
             Everything you added shows in the <Ui>Selected</Ui> panel on the right, under{' '}
-            <Ui>You are adding</Ui>. Packages the image already has are listed under{' '}
-            <Ui>Already in template</Ui>. Tick <Ui>Show only selected</Ui> in the{' '}
-            <Ui>Repositories</Ui> tab to list just the packages selected from the repository you
-            are browsing.
+            <Ui>You are adding</Ui>. Packages the template already includes are checked in the{' '}
+            <Ui>Repositories</Ui> tab. Tick <Ui>Show only selected</Ui> there to list selected and
+            template packages from the repository you are browsing.
           </li>
         </Steps>
         <Tip>

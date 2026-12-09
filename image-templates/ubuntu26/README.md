@@ -16,8 +16,8 @@
 `ubuntu26-x86_64-nvl-bkc-overlay-raw.yml` is an overlay-mode template: it layers
 packages onto an installed Ubuntu 26.04 RAW image instead of building one from
 scratch. It is only a placeholder: it adds a single package (`vim`) and uses
-no internal repositories, so the web UI's **Platform Enablement - BKC** /
-**BKC** entry for NVL (Nova Lake) has a template to build. The real NVL
+no internal repositories, so the web UI's **Platform Enablement** /
+**Upstream BKC** entry for NVL (Nova Lake) has a template to build. The real NVL
 BKC template is kept in the internal template repository, because it needs
 internal package repositories, and replaces this file under the same name
 where it is deployed.

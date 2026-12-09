@@ -1,6 +1,6 @@
 # Ubuntu 24.04 templates
 
-`target.dist: ubuntu24` — 33 templates.
+`target.dist: ubuntu24` — 34 templates.
 
 | Template | Arch | Type | Purpose | CI |
 |---|---|---|---|---|
@@ -78,7 +78,7 @@ them under **Fed Aero**.
 
 ## CI coverage
 
-6 of 33 templates here are built on every pull request (via `scripts/build_*.sh`). The others are schema-validated only, so build them locally before opening a PR.
+6 of 34 templates here are built on every pull request (via `scripts/build_*.sh`). The others are schema-validated only, so build them locally before opening a PR.
 
 The `build-edgepack.yml` workflow also builds `ubuntu24-x86_64-edgepack-raw.yml`
 and `ubuntu24-x86_64-edgepack-server-raw.yml` when a pull request changes an
