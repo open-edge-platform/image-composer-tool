@@ -299,6 +299,73 @@ efibootmgr                                        # ICT first in BootOrder
 apt-cache policy; apt-get -s upgrade              # upgrade policy
 ```
 
+## 4. Install on a device
+
+### Before you start
+
+- **UEFI firmware.** The installer ISO boots in UEFI mode.
+- **Secure Boot off.** The ISO's EFI boot loader (`EFI/BOOT/BOOTX64.EFI`) is a
+  GRUB image that ICT builds and does not sign, so firmware with Secure Boot
+  enabled refuses to start it. Disable Secure Boot in the firmware setup before
+  you boot the installer. For Secure Boot on the installed system, see
+  [Configure Secure Boot](../configuration/configure-secure-boot.md).
+- **The target disk is erased.** The installer selects the disk by
+  `disk.selectionPolicy` (see [Target disk](#target-disk)) and erases it
+  without confirmation. With `excludeRemovable: true`, as in the shipped
+  templates, the USB drive that holds the installer is not chosen. Disconnect
+  other disks that hold data you need.
+- **Network for the first boot.** The install itself needs no network access
+  to package repositories, but the
+  [boot-time provisioning scripts](#boot-time-provisioning-scripts) run on the
+  first boot of the installed system, and a script can need network access: for
+  example the Intel Root CA setup, which downloads the certificates, and the
+  OEP Installer, which downloads its modules. Connect the device to a network with internet access
+  (for example a wired Ethernet connection) before that first boot. If a
+  script fails because the network was not available, fix the connection and
+  run the script again (see the [Troubleshooting](#troubleshooting) section and
+  [Check the OEP Installer on a Deployed System](./oep-installer.md)).
+
+### Write the ISO to a USB drive
+
+The ISO is a hybrid image: it boots from optical media and, as a raw copy, from
+a USB drive. Write it to the whole device, not to a partition and not as a file
+on an existing filesystem. This replaces everything on the USB drive.
+
+```bash
+lsblk -o NAME,SIZE,MODEL,TRAN,RM          # find the USB drive, for example /dev/sdX
+sudo umount /dev/sdX?* 2>/dev/null        # unmount its partitions if they are mounted
+sudo dd if=<built.iso> of=/dev/sdX bs=4M conv=fsync status=progress
+sync
+sudo cmp -n "$(stat -c %s <built.iso>)" <built.iso> /dev/sdX && echo "write verified"
+```
+
+Check the device name twice: `dd` overwrites whatever `of=` points to. The
+drive must be at least as large as the ISO. On Windows, a tool such as Rufus
+writes the same image when you select its DD Image mode.
+
+### Boot the installer
+
+1. Plug the USB drive into the target device and power it on.
+2. Open the firmware's one-time boot menu (the key depends on the vendor, often
+   `F12`, `F10` or `Esc`) and select the USB drive's UEFI entry. Alternatively,
+   enter the firmware setup and move the USB drive to the top of the boot order.
+3. The installer runs without input, installs the system, creates the `ICT`
+   firmware boot entry as the first boot entry (see [Boot entry](#boot-entry)),
+   and reboots. Remove the USB drive when the installer reboots the device, so
+   that it starts the installed system.
+
+You can follow the installer on the screen or on a serial console. If it fails
+it stops at a shell instead of rebooting; see [Troubleshooting](#troubleshooting).
+
+### Network boot
+
+ICT builds the ISO only; it does not create PXE, HTTP-boot or iPXE files or a
+boot server, and this guide does not cover them. Network boot works only if your
+own infrastructure can boot an ISO in UEFI mode with Secure Boot disabled. To
+install without a USB drive, you can attach the ISO as virtual media through
+the device's BMC or remote-management interface, which the firmware then boots
+like a CD or USB drive.
+
 ## Troubleshooting
 
 - The installer log is `/tmp/unattended-installer.log` in the installer

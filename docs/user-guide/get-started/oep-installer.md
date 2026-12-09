@@ -8,6 +8,11 @@ Installer (`openedge-cli`) on the device's first boot. This guide shows how to
 tell whether that run has finished, where its logs are, how to run it again
 after a failure, and how to verify the result.
 
+The device needs a network connection with internet access at its first boot.
+How to install an unattended ISO on a device, including the firmware settings
+(UEFI mode, Secure Boot off), is in
+[Install on a device](./unattended-iso-provisioning.md#4-install-on-a-device).
+
 Run the commands on the deployed system. `admin` stands for the template's
 `systemConfig.oepInstaller.user`, which is `admin` in the shipped templates.
 
