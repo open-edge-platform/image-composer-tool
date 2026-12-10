@@ -1588,6 +1588,9 @@ whole. The section is rejected in overlay mode.
 systemConfig:
   users:
     - name: edge
+      sudo: true
+      sshAuthorizedKeysFiles:
+        - keys/edge.pub        # every user needs a password or an SSH key
   oepInstaller:
     url: https://raw.githubusercontent.com/<org>/oep-installer-cli/<commit>/rendered/openedge-cli-federal-aerospace
     sha256: <sha256 of the CLI>
@@ -1600,7 +1603,7 @@ systemConfig:
 ```
 
 The output file pins the kernel of the host it was generated on (for example
-`linux-headers-7.0.0-42-generic`), so the template must install that exact
+`linux-headers-7.0.0-38-generic`), so the template must install that exact
 kernel.
 
 **Following a branch.** While the OEP Installer is in development, a template

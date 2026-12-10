@@ -83,7 +83,8 @@ probably want `extends:` instead of a copy.
 
 ## Composed templates
 
-Eight templates inherit from another instead of restating it:
+Seven templates inherit from another instead of restating it (the table also
+lists the robotics overlay base that one of them extends):
 
 | Template | Inherits | Adds |
 |---|---|---|
