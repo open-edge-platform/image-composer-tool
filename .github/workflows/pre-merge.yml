@@ -10,6 +10,7 @@ on:  # yamllint disable-line rule:truthy
   pull_request:
     branches:
       - main
+      - 'release/**'
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -33,5 +34,5 @@ jobs:
       run_test: false
       run_validate_clean_folder: false
       run_docker_build: false
-      bootstrap_tools: "go,gotools,nodejs"
+      bootstrap_tools: "go,gotools"
       trivy_config_path: trivy.yaml

@@ -101,7 +101,7 @@ password hash to the template. `additionalfiles/base-platform/10-platform-bootst
 is a sample first-boot script; replace it with the provisioning your deployment
 needs.
 
-The unattended ISO templates are reachable from the web UI's Basic tab under
+The Web UI, which lives in its own repository, offers the unattended ISO templates under
 **Platform Enablement Upstream BKC** as the **EdgePack Minimal Desktop** and **EdgePack Minimal
 Server** SKUs. The standard-only template is built from the command line.
 
@@ -119,8 +119,8 @@ token is needed. ICT installs the list's packages at build time, and
 `openedge-cli install` finishes the blueprint as `admin` on first boot. A
 first-boot script, `additionalfiles/base-platform/05-intel-root-ca.sh`, trusts
 Intel's root certificates when the build's proxy is under `intel.com`. They
-inherit the `admin` login requirement described above. They are reachable from
-the web UI's Basic tab under **Fed Aero**, for PTL and WCL.
+inherit the `admin` login requirement described above. The Web UI, which lives in
+its own repository, offers them under **Fed Aero**, for PTL and WCL.
 
 ## CI coverage
 

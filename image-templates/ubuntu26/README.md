@@ -47,16 +47,16 @@ are the Ubuntu 26.04 counterparts of the Ubuntu 24.04 Fed Aero OEP Installer
 blueprint templates (Handheld, Uncrewed Aerial Vehicle, and Mission Sensing
 Service, each with Docker or with K3s). See
 [`../ubuntu24/README.md`](../ubuntu24/README.md#fed-aero-oep-installer-blueprints).
-They are reachable from the web UI's Basic tab under **Fed Aero**, for PTL and WCL.
+The Web UI, which lives in its own repository, offers them under **Fed Aero**, for PTL and WCL.
 
 ## Nova Lake BKC starter
 
 `ubuntu26-x86_64-nvl-bkc-overlay-raw.yml` is an overlay-mode template: it layers
 packages onto an installed Ubuntu 26.04 RAW image instead of building one from
 scratch. It is only a placeholder: it adds a single package (`vim`) and uses
-no internal repositories, so a web UI template list that offers the
+no internal repositories, so a template list that offers the
 **Platform Enablement - BKC** / **BKC** entry for NVL (Nova Lake) has a
-template to build. The template list shipped with the web UI does not offer it. The real NVL
+template to build. The Web UI's shipped template list does not offer it. The real NVL
 BKC template is kept in the internal template repository, because it needs
 internal package repositories, and replaces this file under the same name
 where it is deployed.

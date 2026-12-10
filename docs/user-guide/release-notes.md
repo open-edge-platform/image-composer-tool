@@ -6,187 +6,22 @@
 
 **New**:
 
-1. **Web UI for composing images**
+1. **Web UI moved out of this repository**
 
-   `image-composer-tool serve` serves a browser UI for composing images, at
-   <http://127.0.0.1:8080> by default. Run it from a checkout, or with only
-   Docker installed (item 2). See the
-   [Web UI Quick Start](./get-started/web-ui-quick-start.md).
-
-   - **Server**: `serve` takes `--host`, `--port`, `--templates-dir`,
-     `--work-dir`, and `--ict-binary`; `--manifest`, `--package-repos`, and
-     `--edge-pack` replace the shipped Basic-tab template list, repository
-     catalog, and Edge Pack catalog. With `--sudo`, builds run through `sudo`;
-     `serve --print-sudoers` prints the rules they need and
-     `scripts/install-sudoers.sh` installs them.
-   - **Proxy**: `serve` passes its own `HTTP_PROXY`, `HTTPS_PROXY`,
-     `FTP_PROXY`, and `NO_PROXY` to each build as `--http-proxy`,
-     `--https-proxy`, `--ftp-proxy`, and `--no-proxy`, so an image built behind
-     a proxy gets a matching `systemConfig.proxy` and first-boot provisioning
-     can reach the network. These override a template's own proxy and are not
-     passed for overlay templates. Proxy credentials are redacted in the logs.
-     The generated sudoers rules keep only these variables, and only for the
-     build command; only a variable that is set is forwarded.
-     `scripts/build-and-serve-webui.sh` removes `NO_PROXY` entries that would
-     send public Intel repository traffic around the proxy, logging each one
-     it drops, and reads other always-direct hosts from `EXTRA_NO_PROXY`.
-   - **Basic tab**: pick a Use Case, SKU, Platform, and Operating System, all
-     required, to build a curated template (a Kernel choice appears only when
-     the template list offers kernel variants). The shipped
-     template list offers two use cases, both on Ubuntu 24.04 and 26.04 for
-     Intel® Core™ Ultra Series 3 (formerly codenamed as Panther Lake) and
-     Wildcat Lake: **Platform Enablement Upstream BKC** (the EdgePack Minimal
-     Desktop and Minimal Server SKUs in item 6) and **Fed Aero** (the OEP
-     Installer blueprints in item 7). The Retail, Robotics, EdgePack
-     standard-only and Nova Lake BKC templates are not in the shipped list;
-     they still build from the command line, and a deployment that offers
-     them passes its own list with `serve --manifest FILE`. Choices
-     without a template yet are shown as *(coming soon)*.
-   - **Users and credentials**: **Compose Image** opens a **Users and
-     credentials** dialog on both tabs.
-     - It asks for a password or SSH public key for every template user that
-       has neither, except one whose login is a `startupScript`, instead of
-       letting the build fail minutes in.
-     - **+ Add user** adds an account with the options a template can set:
-       password and/or SSH key, sudo, groups, shell, home directory, startup
-       script, and password maximum age. An added account needs a password or
-       SSH key unless it is confined to a startup script, and a name the
-       template already declares is refused, so a login supplied for an
-       existing account never changes its privileges.
-     - Passwords are hashed on the host as soon as they are received and are
-       never written to disk, logged or archived in plain text. Logins are
-       asked for again for every build.
-     - When **Compose Image** is unavailable, the dialog names what is
-       missing.
-   - **Advanced tab**: start from the Basic selection and change the image
-     name, packages, and disk layout in four steps (Target, Packages, Disk,
-     Review). The changes are written to a generated `extends` template, so
-     the curated template is never changed. The step indicator turns Target
-     green once its fields are filled, Packages and Disk once something is
-     changed there, and a step red when its values will not build. **Next**
-     stays disabled until the required fields are filled, with a note naming
-     what is missing; required fields are marked with a red asterisk.
-   - **Packages step, Repositories tab**:
-     - Search every repository the target offers at once. Results appear as
-       each repository answers, and the list says when some repositories
-       could not be reached. Package indexes are cached, and every
-       repository's index starts downloading when the step opens.
-     - Browse one repository at a time, picked from the **Repository**
-       dropdown, which groups repositories under *Always on* and *Optional*.
-       The base repository, and any repository the matched template draws an
-       Edge Pack package from, are always on. An optional repository comes
-       into use when you add a package from it and is released when its last
-       package is removed; ✓ marks and an *N of M repositories in use* count
-       show which are in use. Only repositories in use are read at build time.
-     - Each package is listed once, with a **Latest** chip and a chip for
-       every version it is available at, newest first by the target's version
-       rules. **Latest** adds the package unpinned, and the row shows the
-       version it currently resolves to across the repositories in use; a
-       version chip pins that version. A package the matched template already
-       installs is marked **Already in template**, with its version, and a chip
-       picked for it overrides the template's entry.
-     - **Show only selected (N selected)** lists what is picked from the
-       browsed repository, plus what the matched template installs from it.
-       **Select all on this page** adds every package shown, and **Show
-       frequently used** narrows a repository with a curated list to its
-       common packages.
-     - **Update to latest version** pins every package you are adding, from
-       any repository and whether on **Latest** or an older version, to the
-       newest version the repositories in use offer, so the template records
-       that exact version. Packages already in the template are not changed.
-       Nothing changes if a repository cannot be read, and the step says
-       which one to retry for.
-     - The **Selected** panel has two sections: **You are adding**, for the
-       packages added or changed in this tab, and **Already in template**,
-       for the matched template's own packages, each grouped by the
-       repository it resolves from. **Resolve** fetches the version an
-       unpinned template package currently resolves to.
-     - Each catalog repository carries the signing key the shipped templates
-       use for it, so an Advanced build verifies it as a hand-written template
-       would. Package search accepts a repository's `Release` only when it is
-       signed by a key in that repository's keyring.
-     - The optional repository catalog is per target. `intel-oneapi` and
-       `mozilla-apt` are offered for every target, and Debian 13 and Ubuntu
-       26.04 Server have Docker CE, Gazebo, and ROS 2 Lyrical repositories.
-   - **Packages step, Edge Packs tab**: browse Intel Edge Pack packages by
-     capability rather than by repository.
-     - Choose a **Base Runtime**, then domains (**Media**, **Manageability**)
-       or individual packages in them, pinned the same way as on the
-       Repositories tab. No domain can be selected until a base runtime is
-       chosen. **Standard** is available; **Real-time** is shown, with the
-       reason it cannot be selected yet.
-     - A collapsible **Included with Standard Edge Pack Profile** list shows
-       what the runtime's metapackage installs, read from the repository
-       index so it always matches the build.
-     - A runtime or domain the matched template already installs is shown
-       checked and locked. One the target does not publish, or whose
-       prerequisite repositories are not offered for it, is shown locked with
-       the reason.
-     - Both tabs share one selection. Any Edge Pack package turns on
-       `systemConfig.dkms.enabled` in the generated template, so its Dynamic
-       Kernel Module Support (DKMS) modules are built for the image's kernel
-       (see item 6).
-     - Ubuntu 24.04 and 26.04 each use their own EdgePack repository. Edge
-       Packs are not offered for overlay templates.
-     - When the Edge Pack repository is slow, the tab waits at most 3 s and
-       lists the packages without versions until its index arrives.
-   - **Disk step**: edit the disk name and size, and add, remove, reorder, and
-     resize GPT partitions, either by size (offsets are calculated for you)
-     or by offset, including offsets from the end of the disk
-     (`end: "-20GiB"`). The output artifacts can be `raw`, `qcow2`, `vhd`,
-     `vhdx`, `vmdk`, or `vdi`, with optional `gz`, `xz`, or `zstd` compression,
-     for RAW images, and exactly one `tar` + `gz` artifact for WSL2. Values
-     are checked against what the builder accepts: overlapping partitions are
-     errors and gaps are warnings, and the 1 MiB the builder keeps before
-     end-relative partitions is counted. MBR is shown but not yet
-     selectable. The **Partitions** and **Output Artifacts** sections are
-     collapsed by default, with a one-line summary. For an overlay template,
-     the baseline's partition layout is kept, and only the size, maximum size,
-     and output artifacts can be changed. See
-     [ADR: Advanced mode Disk step](../architecture-decision-record/adr-web-ui-disk-step.md).
-   - **Review step**: an **Advanced customization** card lists what the build
-     changes: the image name, packages added, repositories enabled, the disk
-     layout, users added, and users given a login (names only). **Export
-     YAML** downloads the generated template.
-   - **Compose Image tab**:
-     - Follow a build's status and log. The log pane shows the latest 5,000
-       lines; copying or downloading the log gives the whole log.
-     - Only one build runs at a time. While one is running, the UI says
-       **additional concurrent builds are currently restricted**.
-     - **Artifacts** lists the images and the software bill of materials
-       (SBOM), in that order, under **Artifact**, **Name**, and **Size**. Click a name to download the file;
-       hover over it to see its path on disk.
-     - **Compose details** shows the Basic selection, the Advanced
-       customization card, and the template the build ran against, for
-       download. The download is always the full, merged template.
-     - **Retry compose** resubmits exactly what the build used, including
-       logins, added users, packages, and disk changes, even after a server
-       restart. A GitHub token for the OEP Installer is not reused.
-     - **History** is paged, 10 builds per page, newest first. Each row is
-       titled with the SKU and shows the use case, platform, OS and image
-       type beneath it.
-   - **User Guide**: the **?** button opens an in-app guide, with its own
-     address (`#guide/<topic>`), that walks through the Basic and Advanced
-     tabs and following a compose. It works even when the API server is
-     unreachable.
-   - **Shutdown**: when `serve` is stopped, it stops accepting builds,
-     cancels a running build and waits up to 20 s for it to clean up, so it
-     does not leave mounts and loop devices behind on the host.
+   This release does not include the Web UI or its `serve` command. The UI now
+   lives in its own repository, which builds against this one. Build images
+   with the CLI (`image-composer-tool build`), or in a container with
+   `scripts/build-in-container.sh` (item 2).
 
 2. **Run Image Composer Tool (ICT) with only Docker installed**
 
    - A new ICT container image, defined by `build/ict/Dockerfile`, holds
-     everything needed to build OS images: the `image-composer-tool` binary
-     with the Web UI compiled in, `live-installer`, `config/`,
+     everything needed to build OS images: the `image-composer-tool` binary,
+     `live-installer`, `config/`,
      `image-templates/`, and every program a build runs, under `/opt/ict` in
      the same layout as a checkout. Build it with `earthly +ict-image` (named
      `ict` unless you set `ICT_IMAGE_NAME`), and check that it has every
      program ICT may run with `earthly +ict-image-preflight`.
-   - Web UI: `docker compose up --build` from a checkout builds the image and
-     serves the UI at <http://127.0.0.1:8080>. Go, Node.js, build programs, and
-     sudoers rules are not needed on the host. Build history and OS images
-     are kept in Docker named volumes, so they survive `docker compose down`.
-     See the [Web UI Quick Start](./get-started/web-ui-quick-start.md).
    - CLI: `scripts/build-in-container.sh TEMPLATE OUTPUT_DIR` builds a
      template from the host inside the container and copies the OS image and
      its SBOM into `OUTPUT_DIR/<system-config-name>/`, owned by you.
@@ -196,8 +31,7 @@
      work tree for later builds. See the
      [CLI Quick Start (Docker)](./get-started/cli-docker-quick-start.md).
    - **The container is privileged and has the host's `/dev` mounted, so it is
-     root-equivalent on the host.** The Web UI has no authentication of its
-     own; its port is published on `127.0.0.1` only, and should stay that way.
+     root-equivalent on the host.**
 
 3. **Install ICT from a GitHub release**
 
@@ -282,15 +116,10 @@
      in order of precedence, from `build --oep-installer-token-file FILE`,
      `ICT_OEP_INSTALLER_TOKEN`, the file `ICT_OEP_INSTALLER_TOKEN_FILE`
      names, or the file the `oep_installer.token_file` setting in
-     `image-composer-tool.yml` names. A token file lets the Web UI build
-     such templates with `serve --sudo`, which does not pass the token
-     variable through `sudo`, and from Docker Compose through a secret that
-     `docker-compose.yml` shows commented out. Keep the file owned by root
-     with mode 0600; ICT warns when other users can read it.
-   - In the Web UI, the **Users and credentials** dialog has a **GitHub token
-     for the OEP Installer** field for a template with
-     `systemConfig.oepInstaller`. The token is used for that build only: it
-     is not stored, and **Retry compose** does not reuse it.
+     `image-composer-tool.yml` names. A token file also works for builds
+     run under `sudo`, which does not pass the token variable through. Keep
+     the file owned by root with mode 0600; ICT warns when other users can
+     read it.
    - When the OEP Installer fails on first boot, it is not run again at every
      boot. The login notice tells an administrator to fix the problem and run
      `sudo /usr/libexec/ict-provision-report retry oep-installer`, or to
@@ -345,11 +174,6 @@
      repository (`packages.mozilla.org`), pinned at priority 1001 for the
      `firefox` package only; Ubuntu's own `firefox` package installs nothing
      in an image build.
-   - In the Web UI Basic tab, the **Platform Enablement Upstream BKC** use case offers
-     **EdgePack Minimal Desktop** and **EdgePack Minimal Server** on Ubuntu
-     24.04 and 26.04, for Panther Lake and Wildcat Lake. They
-     build the unattended
-     ISOs, and the credentials dialog asks for the `admin` user's login.
    - The new `systemConfig.dkms` section builds and verifies the DKMS
      modules that installed packages register, such as EdgePack's
      `edge-gfx-dkms`, `edge-edac-dkms`, `edge-issei-dkms`, and
@@ -376,8 +200,7 @@
      Installer's public `edge-ai-libraries` repository, pinned to a commit and
      checked with `sbomSha256`, so no GitHub token is needed. A first-boot
      script trusts Intel's root certificates when the build's proxy is under
-     `intel.com`. The Web UI Basic tab offers them under **Fed Aero**, for
-     Panther Lake and Wildcat Lake.
+     `intel.com`.
    - `debian13-x86_64-bb-dracut-raw.yml` now boots a GNOME-on-Xorg desktop
      with a GDM login, with a dconf setting that works around a Mutter
      click-position bug. It also ships a sample first-boot systemd oneshot
@@ -450,7 +273,7 @@
   installer use the same checks; an explicit disk path bypasses the
   selection policy but not the layout check.
 - A template's `metadata` block (`description`, `use_cases`, `keywords`) is
-  kept in its resolved output, so it reaches `resolve --full`, the Web UI, and
+  kept in its resolved output, so it reaches `resolve --full` and
   `template-dump.yaml`. It is still not inherited: a child without
   `metadata` resolves to none, and a child with its own replaces the
   parent's whole block. Resolved templates list their top-level keys in the
@@ -531,8 +354,7 @@
   minimum key size, so `apt-get update` would fail on images that keep it.
   The repository is pinned at priority 1001 for the `firefox` package only.
 - The `Edge Node Infrastructure Blueprint BKC` template,
-  `ubuntu24-x86_64-minimal-ptl-pv-raw.yml`, is not offered in the Web UI; it
-  can still be built from the CLI.
+  `ubuntu24-x86_64-minimal-ptl-pv-raw.yml`, can be built from the CLI.
 
 *Security*
 
@@ -686,11 +508,6 @@
   stop-gap; packages should not assume `uname -r` is the target kernel.
 - `overlayPolicy.allowDowngrade` is not supported end-to-end for RPM overlay
   builds, and RPM baseline reverse-dependency repair is not implemented.
-- In the Web UI, the Real-time Edge Pack runtime is not yet available, MBR
-  partition tables cannot be selected in the Disk step, and Edge Packs are
-  not offered for overlay templates.
-- The Web UI has no authentication, and its container is root-equivalent on
-  the host (see item 2 under **New**).
 
 ## Version 2026.2
 
