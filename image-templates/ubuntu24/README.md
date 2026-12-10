@@ -65,8 +65,9 @@ are vendored from [`edge-node-infrastructure-blueprint`](https://github.com/open
 at tag `release-2026.2.0`. They differ from upstream in two places:
 
 - The `users:` block. Upstream ships `<USERNAME>`/`<PASSWORD>` placeholders,
-  which are filled here with `user` and an empty password (set at deploy time)
-  so the templates pass schema validation and stay buildable.
+  which are filled here with `user` and an empty password so the templates
+  pass schema validation. A user needs a credential to build, so pass
+  `--ssh-authorized-key user=FILE` or set a password before building.
 - The Firefox repository. Upstream takes Firefox from the Mozilla Team PPA,
   whose `InRelease` is signed with an rsa1024 key; here it comes from Mozilla's
   own repository (`https://packages.mozilla.org/apt`), limited to the `firefox`

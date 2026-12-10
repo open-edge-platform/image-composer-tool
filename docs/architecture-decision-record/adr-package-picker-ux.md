@@ -22,9 +22,10 @@ state shape, and layout ordering.
 > unpinned (stored as `name`, resolved at build time, with the row showing
 > *currently resolves to* a version); a version chip pins it
 > (`name_version`), and clicking the pinned chip again unpins it. A package
-> the matched template already installs is marked
-> **Already in template**, with the version it pins or currently resolves to,
-> and a chip picked for it overrides the template's entry. The **Selected**
+> the matched template already installs shows checked, with a checkbox that
+> cannot be cleared, and is tagged **Pinned** or **Unpinned** with the version
+> it pins or currently resolves to; a chip picked for it overrides the
+> template's entry. The **Selected**
 > rail lists **You are adding** for the packages added or changed
 > in the Advanced tab; the matched template's own packages are found via
 > **Show only selected** in the Repositories tab.
