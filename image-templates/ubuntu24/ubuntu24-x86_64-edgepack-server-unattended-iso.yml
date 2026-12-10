@@ -20,7 +20,7 @@ metadata:
 
 image:
   name: edgepack-server-os-image-ubuntu-unattended
-  version: "24.04.5"
+  version: "24.04.6"
 
 target:
   os: ubuntu
@@ -187,6 +187,9 @@ systemConfig:
     - thermald # Intel Dynamic Thermal Management daemon (thermald.service)
     - upower # UPower D-Bus service; intel_lpmd segfaults at startup without org.freedesktop.UPower
     - gnupg
+    # pollinate.service (enabled by ubuntu-standard/server) shells out to xxd; without it
+    # the unit exits 127 on first boot and leaves systemd in a degraded state.
+    - xxd
     # Required for Docker's bridge/NAT networking — install-docker.sh
     # (first-boot provisioning) drops static Docker binaries with no apt
     # dependency resolution, so dockerd needs iptables present already.
