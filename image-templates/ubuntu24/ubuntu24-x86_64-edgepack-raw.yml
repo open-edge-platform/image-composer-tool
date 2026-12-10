@@ -16,7 +16,7 @@ metadata:
 
 image:
   name: edgepack-os-image-ubuntu
-  version: "24.04.2"
+  version: "24.04.3"
 
 target:
   os: ubuntu
@@ -139,6 +139,9 @@ systemConfig:
     - upower # UPower D-Bus service; intel_lpmd segfaults at startup without org.freedesktop.UPower
     # ── Required for the platform minimal template ──
     - curl
+    # pollinate.service (enabled by ubuntu-standard/server) shells out to xxd; without it
+    # the unit exits 127 on first boot and leaves systemd in a degraded state.
+    - xxd
     - util-linux-extra
     - sg3-utils
     - libllvm18
