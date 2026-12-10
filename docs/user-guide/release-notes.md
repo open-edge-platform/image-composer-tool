@@ -672,6 +672,12 @@
   ICT-managed apt proxy file from the base image. Other apt files are
   unchanged.
 
+*Ubuntu 24.04 EdgePack*
+
+- The `ubuntu24-x86_64-edgepack-*` templates now install `xxd`. Without it,
+  `pollinate.service` exited 127 on first boot and `systemctl
+  is-system-running` reported `degraded`.
+
 **Known Issues**:
 
 - Builds need network access to their package repositories; offline builds
