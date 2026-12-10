@@ -2,10 +2,10 @@
 
 **Status**: Proposed
 **Date**: 2026-11-27
-**Updated**: 2026-12-09 — adds the preflight kernel rules (a declared second kernel,
+**Updated**: 2026-12-10 — adds the preflight kernel rules (a declared second kernel,
 and a check on `grubDefault`), the same destination rule for local and downloaded
-files, the Ubuntu 24.04 and 26.04 test results, and the RAW-payload installer in
-the alternatives.
+files, the Ubuntu 24.04 and 26.04 test results, the RAW-payload installer in
+the alternatives, and that DKMS is not supported.
 **Authors**: Image Composer Tool Team
 **Technical Area**: Image Composition / Overlay
 **Parent ADR**: [Baseline Image Overlay and ISO Composition Boundaries](adr-image-extension.md)
@@ -350,6 +350,17 @@ trusted CA for that download only).
   packages that the replaced kernel removed. The SBOM follows the approved plan, so it
   can differ from the installed system where apt chose another version of an unpinned
   dependency (see "Checking that the pool installs" and Follow-ups).
+- **No DKMS support (Ubuntu 24.04.5 and later).** The overlay ISO flow does not build
+  DKMS kernel modules. `systemConfig.dkms` is applied only to RAW builds, so the ISO
+  build **rejects** `systemConfig.dkms.enabled: true` (in template validation, so
+  `validate` fails too) instead of ignoring it. A DKMS source package left in
+  `packages` would be built by the installer on the target, in a chroot where
+  `uname -r` reports the live session's kernel and not the new one (RAW builds use a
+  temporary `uname` wrapper for this), with no build-time check and no Secure Boot
+  signing. Until DKMS is supported, a platform that needs an out-of-tree module
+  supplies it as a prebuilt kernel module package for the exact overlay kernel
+  (through `packageRepositories[].downloads`), which goes through the pool like any
+  package. See the follow-ups for the design of real support.
 - **Do not vendor copies of Ubuntu packages.** A downloaded copy of an Ubuntu package
   (for example `libc6` or `libx11-6`, taken from a vendor drop) is pinned to one
   version, while the Ubuntu archive moves on. Its exact-version dependencies then
@@ -463,6 +474,17 @@ remote mount of the ISO through vPro.
 
 ## Follow-ups
 
+- DKMS for the overlay ISO, if a platform needs it. The proposed design is to build at
+  ICT build time, not on the target: a new stage builds the modules against the
+  replacement kernel in a scratch root where the headers and toolchain are really
+  installed (today the overlay installs only approved downgrades), signs them with the
+  existing
+  `systemConfig.dkms.secureBoot` settings, packages the `.ko` files as a `.deb` for
+  that exact kernel version, and adds it to the pool and the `autoinstall.yaml` pins.
+  The DKMS source package stays installed so that later kernels rebuild on the target.
+  The existing `-k <version>` build, the module checks and the signing code in
+  `internal/image/imageos` can be reused; modules needed to boot also have to reach
+  the initramfs. Until then the build rejects `systemConfig.dkms`.
 - Make the pool check compare what apt would install with the approved plan. The
   simulation (`apt-get -s install`) lists every package it would install or upgrade
   and its version; the stage would reject any package or version that is not in the
