@@ -11,6 +11,7 @@ on:   # yamllint disable-line rule:truthy
     branches:
       - main
       - release-*
+      - 'release/**'
   workflow_dispatch:
 jobs:
   post-merge:
