@@ -53,7 +53,6 @@ golang-base:
     COPY config/ ./config
     COPY image-templates/ ./image-templates
     COPY scripts/ ./scripts
-    COPY api/ ./api
     RUN chmod +x ./scripts/*.sh || true
 
 version-info:
