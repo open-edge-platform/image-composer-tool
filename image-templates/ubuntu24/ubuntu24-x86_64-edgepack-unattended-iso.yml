@@ -19,7 +19,7 @@ metadata:
 
 image:
   name: edgepack-os-image-ubuntu-unattended
-  version: "24.04.6"
+  version: "24.04.7"
 
 target:
   os: ubuntu
@@ -166,6 +166,9 @@ systemConfig:
     - intel-edge-ipu # Intel IPU enablement (from the Edge Pack repo)
     # ── Required for the platform minimal template ──
     - curl
+    # pollinate.service (enabled by ubuntu-standard/server) shells out to xxd; without it
+    # the unit exits 127 on first boot and leaves systemd in a degraded state.
+    - xxd
     - util-linux-extra
     - sg3-utils
     - libllvm18

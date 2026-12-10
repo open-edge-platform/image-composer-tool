@@ -20,7 +20,7 @@ metadata:
 
 image:
   name: edgepack-standard-only-os-image-ubuntu-unattended
-  version: "24.04.3"
+  version: "24.04.4"
 
 target:
   os: ubuntu
@@ -152,6 +152,9 @@ systemConfig:
     - intel-edge-base-standard
     # ── Required for the platform minimal template ──
     - curl
+    # pollinate.service (enabled by ubuntu-standard/server) shells out to xxd; without it
+    # the unit exits 127 on first boot and leaves systemd in a degraded state.
+    - xxd
     - util-linux-extra
     - sg3-utils
     - libllvm18
