@@ -1409,7 +1409,7 @@ on a host running the target OS and kernel. At build time ICT installs the
 Debian packages and apt repositories that output lists; on first boot
 `openedge-cli install` completes the remaining installation. The interface is
 described in the
-[OEP Installer interface specification](../../architecture-decision-record/oep-installer-sbom-interface.md).
+[OEP Installer interface specification](https://github.com/open-edge-platform/image-composer-tool/blob/main/docs/architecture-decision-record/oep-installer-sbom-interface.md).
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
@@ -1455,7 +1455,7 @@ On first boot, a generated provisioning script
 `provisioning.scripts`) runs as `user`: the CLI's `setup` command, which saves
 it as `~/.local/bin/openedge-cli`, and then `openedge-cli install` with
 `modules` and `args`. The user has passwordless sudo only while the script
-runs; the grant is kept in `/run`, so it is removed when the script exits and is gone after any reboot, even on an immutable image. The sudoers file that includes the grant directory stays in the image, so a `tmpfiles.d` entry (`/etc/tmpfiles.d/ict-oep-installer.conf`) has systemd create the empty directory at every boot; on Ubuntu 26.04, whose `sudo` is sudo-rs, a missing directory would otherwise stop `sudo` for every user. The script runs again at the next boot only when
+runs; the grant is kept in `/run`, so it is removed when the script exits and is gone after any reboot, even on an immutable image. The sudoers file that includes the grant directory stays in the image, so a `tmpfiles.d` entry (`/etc/tmpfiles.d/ict-oep-installer.conf`) has systemd create the empty directory at every boot; on Ubuntu 26.04, whose `sudo` is sudo-rs, a missing directory would otherwise make every `sudo` command print a `cannot open sudoers file` error. The script runs again at the next boot only when
 `openedge-cli` reboots the system to finish an installation step. If
 `openedge-cli` fails, the script is not run again at boot (it has
 `stopOnFailure`): the login prompt and the message of the day tell an
@@ -1847,8 +1847,8 @@ and `yaml` (the two merged — what the build runs), which the Review step
 presents as "Your changes", "Base template" and "Resolved". A selection with no
 overrides generates no delta, so only `yaml` is returned.
 
-See [ADR: Advanced mode template modification via
-extends](../../architecture-decision-record/adr-web-ui-advanced-mode-extends.md)
+See
+[ADR: Advanced mode template modification via extends](https://github.com/open-edge-platform/image-composer-tool/blob/main/docs/architecture-decision-record/adr-web-ui-advanced-mode-extends.md)
 for the full design rationale, including why an image-type override is not
 supported the same way.
 
@@ -1919,9 +1919,9 @@ cannot, the step reports it as unreadable, as for a catalogued repository.
 
 ### See Also
 
-- [ADR: template `extends`](../../architecture-decision-record/adr-template-extends.md) — design rationale and full validation matrix
-- [ADR: package picker UX](../../architecture-decision-record/adr-package-picker-ux.md) — the Advanced tab's repository and package selection design
-- [ADR: Advanced mode template modification via extends](../../architecture-decision-record/adr-web-ui-advanced-mode-extends.md) — how the web UI applies overrides through a generated delta
+- [ADR: template `extends`](https://github.com/open-edge-platform/image-composer-tool/blob/main/docs/architecture-decision-record/adr-template-extends.md) — design rationale and full validation matrix
+- [ADR: package picker UX](https://github.com/open-edge-platform/image-composer-tool/blob/main/docs/architecture-decision-record/adr-package-picker-ux.md) — the Advanced tab's repository and package selection design
+- [ADR: Advanced mode template modification via extends](https://github.com/open-edge-platform/image-composer-tool/blob/main/docs/architecture-decision-record/adr-web-ui-advanced-mode-extends.md) — how the web UI applies overrides through a generated delta
 - [Resolve Command](./image-composer-tool-cli-specification.md#resolve-command) — CLI reference for `image-composer-tool resolve`
 - [Template Merge Behavior](#template-merge-behavior) — the two-layer user↔default merge rules an extends chain reuses at every level
 
