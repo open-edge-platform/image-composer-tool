@@ -68,8 +68,11 @@ in `packageRepositories`, and pinned downloads in `systemConfig.additionalFiles`
 `baseline.source.format: iso` selects the ISO path. It requires
 `target.imageType: iso` and `target.os: ubuntu`, and the other direction is also
 enforced: an ISO output needs an ISO baseline, because a disk image cannot be
-turned into an installer. `baseline.source` accepts `path` or `url`, plus an
-optional `sha256` that is always verified.
+turned into an installer. `baseline.source` accepts a local `path` or a
+`url`. A `url` **requires** `sha256`: template validation (`validate` and `build`)
+fails without it, so a downloaded ISO is never overlaid unverified. For a local
+`path` the checksum is optional, and the image owner is responsible for where the
+file came from; it is still verified whenever it is set.
 
 The providers get their builder through `overlay.NewImageBuilder`, which returns the
 existing disk-image `Builder` or the new `ISOBuilder` behind one three-phase
@@ -400,11 +403,12 @@ trusted CA for that download only).
   a chroot of the ISO's root, and the pool check runs the ISO's `apt-get` there. The
   executor's chroot (`internal/utils/shell`) separates paths only; it does not
   isolate the kernel, devices or network, so a malicious ISO could attack the build
-  host. The overlay therefore accepts only baseline media the image owner trusts:
-  use the official Ubuntu ISO, set `baseline.source.sha256` to the value in
-  Canonical's `SHA256SUMS` (the check runs whenever the field is set, and it should
-  always be set for a `url`), and run the build in a disposable VM or CI runner, not
-  on a shared host. Running an untrusted ISO would need real isolation (for example
+  host. The overlay therefore accepts only baseline media the image owner trusts. A
+  downloaded ISO must be authenticated before any of its code runs: `sha256` is
+  required for a `url` baseline (value from Canonical's `SHA256SUMS`) and the build
+  does not start without it. For a local `path` the image owner is responsible for
+  the file's origin, and should set `sha256` too. Use the official Ubuntu ISO, and
+  run the build in a disposable VM or CI runner, not on a shared host. Running an untrusted ISO would need real isolation (for example
   a throwaway VM per build), which this ADR does not provide.
 - A build that was killed leaves its mounts behind. Before the work directory is
   deleted, the mounts under it are unmounted, and the build stops without deleting
@@ -494,8 +498,6 @@ remote mount of the ISO through vPro.
   proves the pins install, not that the result equals the plan.
 - Sign the replacement kernel for Secure Boot (or document the key enrolment flow
   for the image owner), and test the installed system with Secure Boot enforcing.
-- Require `baseline.source.sha256` for a `url` baseline, so an unverified download is
-  never overlaid.
 - Fetch each download once per build: the resolver prepares local repositories
   twice, so the same files are fetched twice.
 - A provider-style adapter per operating system, so that other vendors' ISO formats
