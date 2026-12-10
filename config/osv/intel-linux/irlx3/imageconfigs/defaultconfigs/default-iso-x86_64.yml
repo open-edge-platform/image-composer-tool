@@ -35,6 +35,8 @@ systemConfig:
     bootType: efi
     provider: grub
   additionalFiles:
+    - local: ../additionalfiles/99-spr-grub-serial.cfg
+      final: /etc/default/grub.d/99-spr-grub-serial.cfg
     - local: ../additionalfiles/99-spr-dhcp-en.network
       final: /etc/systemd/network/99-spr-dhcp-en.network
     - local: ../additionalfiles/systemd-networkd-wait-online-override.conf

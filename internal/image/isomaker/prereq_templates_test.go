@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/shell"
 )
 
 // removedPackages lists, per target dist, packages an installer environment must
@@ -85,10 +86,20 @@ func TestIRLXInstallerEnvironmentPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, pkg := range []string{"SymCrypt", "SymCrypt-OpenSSL", "rasdaemon"} {
+		if !slices.Contains(tmpl.SystemConfig.Packages, pkg) {
+			t.Errorf("IRLx SPR target is missing %s", pkg)
+		}
+	}
+	if !slices.Contains(tmpl.SystemConfig.Configurations,
+		config.ConfigurationInfo{Cmd: "systemctl enable rasdaemon.service"}) {
+		t.Error("IRLx SPR target does not enable rasdaemon")
+	}
 	if err := ValidateAdditionalFiles(tmpl); err != nil {
 		t.Fatalf("IRLx target assets: %v", err)
 	}
 	wantFiles := map[string]string{
+		"/etc/default/grub.d/99-spr-grub-serial.cfg":                               "99-spr-grub-serial.cfg",
 		"/etc/systemd/network/99-spr-dhcp-en.network":                              "99-spr-dhcp-en.network",
 		"/etc/systemd/system/systemd-networkd-wait-online.service.d/override.conf": "systemd-networkd-wait-online-override.conf",
 		"/etc/tdnf/tdnf.conf":                           "tdnf.conf",
@@ -136,6 +147,36 @@ func TestIRLXInstallerEnvironmentPath(t *testing.T) {
 		}
 	}
 	t.Fatal("IRLx initrd is missing live-installer")
+}
+
+func TestIRLXSerialGrubDropIn(t *testing.T) {
+	grubDefaults, err := os.ReadFile("../../../config/general/image/grub2/grub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dropIn, err := os.ReadFile("../../../config/osv/intel-linux/irlx3/imageconfigs/additionalfiles/99-spr-grub-serial.cfg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "99-spr-grub-serial.cfg"), dropIn, 0644); err != nil {
+		t.Fatal(err)
+	}
+	defaults := strings.ReplaceAll(string(grubDefaults), "/etc/default/grub.d", shell.QuoteArg(dir))
+	defaultsPath := filepath.Join(dir, "grub")
+	if err := os.WriteFile(defaultsPath, []byte(defaults), 0644); err != nil {
+		t.Fatal(err)
+	}
+	script := ". " + shell.QuoteArg(defaultsPath) +
+		"; printf '%s\\n' \"$GRUB_TERMINAL_INPUT\" \"$GRUB_TERMINAL_OUTPUT\" \"$GRUB_SERIAL_COMMAND\""
+	got, err := shell.ExecCmd("bash -c "+shell.QuoteArg(script), false, shell.HostPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "console serial\nconsole serial\nserial --unit=0 --speed=115200 --word=8 --parity=no --stop=1"
+	if strings.TrimSpace(got) != want {
+		t.Fatalf("GRUB serial settings = %q, want %q", got, want)
+	}
 }
 
 func TestIRLXInstallerConsoleConfiguration(t *testing.T) {

@@ -49,6 +49,8 @@ systemConfig:
     - ncurses-libs
     - openssh-server
     - openssl
+    - SymCrypt
+    - SymCrypt-OpenSSL
     - procps-ng
     - python3
     - python3-pyserial
@@ -115,3 +117,4 @@ systemConfig:
   configurations:
     - cmd: "passwd -l root"
     - cmd: "bash /usr/local/lib/irlx/intel-linux-setup-boot.sh ttyS0 5"
+    - cmd: "systemctl enable rasdaemon.service"

@@ -3,7 +3,8 @@
 The SPR ISO template is based on the parent checkout's IRLx image
 configuration and uses the `kernel-irlx-spr` package. It builds an attended
 installer; the installed system has a locked root password. The installer asks
-for an administrative user during installation.
+
+The installed system enables `rasdaemon` at boot.
 
 The live ISO automatically logs in as root on the local screen and serial
 console. Press Enter on the console where you want to run the installer; only
