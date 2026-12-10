@@ -139,27 +139,6 @@ lint:
     RUN --mount=type=cache,target=/root/.cache \
         golangci-lint run ./...
 
-# generate re-runs `go generate` (oapi-codegen for the web API contract) and
-# fails if the committed generated code is stale — i.e. the OpenAPI spec was
-# edited without regenerating internal/api/http/gen.go. The generator is pinned
-# via the `tool` directive in go.mod, so this uses the module-locked version.
-# Run `go generate ./internal/api/http` locally after editing the spec.
-generate:
-    FROM +golang-base
-    WORKDIR /work
-    COPY . /work
-    # Snapshot the committed file, regenerate, and diff. A mismatch means the
-    # OpenAPI spec was edited without regenerating — fail with the diff so CI
-    # catches contract drift.
-    RUN cp internal/api/http/gen.go /tmp/gen.go.committed && \
-        go generate ./internal/api/http && \
-        if ! diff -u /tmp/gen.go.committed internal/api/http/gen.go; then \
-            echo "ERROR: internal/api/http/gen.go is out of date." >&2; \
-            echo "Run 'go generate ./internal/api/http' and commit the result." >&2; \
-            exit 1; \
-        fi
-    SAVE ARTIFACT internal/api/http/gen.go AS LOCAL ./internal/api/http/gen.go
-
 test:
     FROM +golang-base
     ARG COV_THRESHOLD=""
@@ -311,10 +290,9 @@ deb:
 
 # ── ICT container image ───────────────────────────────────────────────────────
 # Builds the ICT container image from build/ict/Dockerfile, the only definition
-# of it: the image-composer-tool binary (CLI and web UI), live-installer,
-# config/, image-templates/ and every program a build runs. docker-compose.yml
-# builds the same Dockerfile; these targets add the version and git commit to
-# the binary and the image labels, and run the toolchain check.
+# of it: the image-composer-tool binary (CLI), live-installer, config/,
+# image-templates/ and every program a build runs. These targets add the version
+# and git commit to the binary and the image labels, and run the toolchain check.
 #
 #   earthly +ict-image                       # loads ict:dev and ict:latest into Docker
 #   earthly +ict-image --VERSION=1.2.3       # loads ict:1.2.3 and ict:latest

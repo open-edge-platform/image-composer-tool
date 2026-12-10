@@ -23,8 +23,6 @@ run one command to get a RAW image ready for deployment (ISO installers require 
 ## Quick Start
 
 See the [Quick Start guide](./get-started/quick-start.md) to build your first image in three steps.
-To use the web UI in a Docker container instead, with nothing but Docker
-installed, see the [Web UI Quick Start](./get-started/web-ui-quick-start.md).
 To build from the command line in a Docker container, see the
 [CLI Quick Start (Docker)](./get-started/cli-docker-quick-start.md).
 
@@ -33,10 +31,9 @@ To build from the command line in a Docker container, see the
 | Guide                                                                    | Description                                                 |
 | ------------------------------------------------------------------------ | ----------------------------------------------------------- |
 | [Quick Start](./get-started/quick-start.md)                                 | Build your first image in three steps                       |
-| [Web UI Quick Start](./get-started/web-ui-quick-start.md)                   | Run the web UI with Docker Compose and compose an image     |
 | [CLI Quick Start (Docker)](./get-started/cli-docker-quick-start.md)         | Build a template from the command line in a Docker container |
 | [Installation Guide](./get-started/installation.md)                         | Build methods, Debian package, prerequisites                |
-| [Usage Guide](./get-started/usage-guide.md)                                 | CLI commands, building in Docker, web UI, configuration, shell completion |
+| [Usage Guide](./get-started/usage-guide.md)                                 | CLI commands, building in Docker, configuration, shell completion |
 | [AI Template Generation](./get-started/ai-template-generation.md)           | Generate templates from natural language (RAG)              |
 | [CLI Reference](./architecture/image-composer-tool-cli-specification.md) | Complete command-line specification                         |
 | [Image Templates](./architecture/image-composer-tool-templates.md)       | Template structure, variables, best practices               |
@@ -87,7 +84,6 @@ To build from the command line in a Docker container, see the
 :caption: Get Started
 
 Quick Start <./get-started/quick-start.md>
-Web UI Quick Start (Docker Compose) <./get-started/web-ui-quick-start.md>
 CLI Quick Start (Docker) <./get-started/cli-docker-quick-start.md>
 Prerequisites <./get-started/prerequisites.md>
 Installation <./get-started/installation.md>
