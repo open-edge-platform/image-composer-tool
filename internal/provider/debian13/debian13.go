@@ -359,7 +359,8 @@ func (p *debian13) installHostDependency() error {
 		}
 		if !cmdExist {
 			cmdStr := fmt.Sprintf("%s install -y %s", hostPkgManager, pkg)
-			if _, err := shell.ExecCmdWithStream(cmdStr, true, shell.HostPath, nil); err != nil {
+			if output, err := shell.ExecCmdWithStream(cmdStr, true, shell.HostPath, nil); err != nil {
+				log.Errorf("%s output while installing host dependency %s:\n%s", hostPkgManager, pkg, output)
 				return fmt.Errorf("failed to install host dependency %s: %w", pkg, err)
 			}
 			log.Debugf("Installed host dependency: %s", pkg)
