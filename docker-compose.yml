@@ -62,7 +62,7 @@ services:
       - HTTPS_PROXY
       - NO_PROXY
       # Offer the Advanced tab's Author mode, which edits a whole template and
-      # saves it to your machine. Off by default.
+      # saves it to your machine. Off by default; uncomment to turn it on.
       # - ICT_WEBUI_AUTHORING=true
       # Offer Ask AI in Author mode, which asks an OpenAI-compatible service
       # for template edits. Uncomment these, the `ai_token` lines in both

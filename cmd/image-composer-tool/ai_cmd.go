@@ -98,7 +98,7 @@ func runAICommand(cmd *cobra.Command, args []string) error {
 	if aiTemplatesDir != "" {
 		config.TemplatesDir = aiTemplatesDir
 	}
-	config = config.Merge(ai.DefaultConfig())
+	config = mergeAIConfig(config, globalconfig.Global().AI)
 
 	// Handle cache-stats command
 	if aiCacheStats {
@@ -158,11 +158,6 @@ func aiConfigFromGlobal(g globalconfig.AIConfig) (ai.Config, error) {
 			EmbeddingModel: g.OpenAI.EmbeddingModel,
 		},
 		Cache: ai.CacheConfig{Enabled: true, Dir: g.Cache.Dir},
-		Scoring: ai.ScoringConfig{
-			Semantic: g.Scoring.SemanticWeight,
-			Keyword:  g.Scoring.KeywordWeight,
-			Package:  g.Scoring.PackageWeight,
-		},
 	}
 	var err error
 	if c.Ollama.Timeout, err = timeoutSeconds("ai.ollama.timeout", g.Ollama.Timeout); err != nil {
@@ -172,6 +167,26 @@ func aiConfigFromGlobal(g globalconfig.AIConfig) (ai.Config, error) {
 		return ai.Config{}, err
 	}
 	return c, nil
+}
+
+// mergeAIConfig fills what c leaves unset from the defaults, then applies
+// the scoring weights the ai section sets. Merge takes a zero weight for
+// unset, so they go on afterwards: an explicit 0 turns a component off.
+func mergeAIConfig(c ai.Config, g globalconfig.AIConfig) ai.Config {
+	c = c.Merge(ai.DefaultConfig())
+	for _, w := range []struct {
+		set *float64
+		to  *float64
+	}{
+		{g.Scoring.SemanticWeight, &c.Scoring.Semantic},
+		{g.Scoring.KeywordWeight, &c.Scoring.Keyword},
+		{g.Scoring.PackageWeight, &c.Scoring.Package},
+	} {
+		if w.set != nil {
+			*w.to = *w.set
+		}
+	}
+	return c
 }
 
 // timeoutSeconds parses a duration such as "120s"; empty is 0 (the default).

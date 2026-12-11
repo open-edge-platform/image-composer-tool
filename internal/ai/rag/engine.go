@@ -27,7 +27,8 @@ type Engine struct {
 	templateCount int
 
 	// cacheModelSuffix is added to the model name in the cache: "@<url>" for
-	// an OpenAI-compatible service other than api.openai.com, which may serve
+	// an OpenAI-compatible service other than api.openai.com, or an Ollama
+	// server other than the local default, either of which may serve
 	// different vectors under the same model name. Switching services then
 	// re-indexes instead of mixing vectors.
 	cacheModelSuffix string
@@ -65,6 +66,9 @@ func NewEngine(config ai.Config) (*Engine, error) {
 		)
 		embedProvider = ollamaProvider
 		chatProvider = ollamaProvider
+		if u := strings.TrimRight(config.Ollama.BaseURL, "/"); u != "" && u != ai.DefaultOllamaBaseURL {
+			cacheModelSuffix = "@" + u
+		}
 	}
 
 	// Create cache if enabled

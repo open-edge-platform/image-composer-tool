@@ -349,10 +349,16 @@ export const useStore = create<AppState>((set) => {
         const previous = state.addedPackages.find((x) => x.name === p.name)
         const addedPackages = [...state.addedPackages.filter((x) => x.name !== p.name), p]
         const aiChanges = forgetAI(state.aiChanges, [p.name])
-        if (opts?.releaseRepo === false) return { addedPackages, aiChanges }
+        // Picking a version is an explicit choice to keep the package, so it
+        // undoes a removal of the same template package.
+        const removedPackages = state.removedPackages.includes(p.name)
+          ? state.removedPackages.filter((n) => n !== p.name)
+          : state.removedPackages
+        if (opts?.releaseRepo === false) return { addedPackages, aiChanges, removedPackages }
         return {
           addedPackages,
           aiChanges,
+          removedPackages,
           enabledRepos: releaseIfOrphaned(state.enabledRepos, previous, addedPackages, opts?.protectedRepos),
         }
       }),
@@ -376,6 +382,9 @@ export const useStore = create<AppState>((set) => {
         return {
           addedPackages: [...state.addedPackages.filter((x) => !names.has(x.name)), ...pkgs],
           aiChanges: forgetAI(state.aiChanges, [...names]),
+          removedPackages: state.removedPackages.some((n) => names.has(n))
+            ? state.removedPackages.filter((n) => !names.has(n))
+            : state.removedPackages,
         }
       }),
     removePackages: (names, opts) =>

@@ -590,3 +590,23 @@ func TestResolveBuildTemplateOpenedTemplate(t *testing.T) {
 		t.Errorf("files left behind: %v", leftovers)
 	}
 }
+
+// TestComposeOpenedTemplateAccounts checks credentials and new users against
+// the opened template, the one the delta extends, not the curated one.
+func TestComposeOpenedTemplateAccounts(t *testing.T) {
+	s := newTestService(t)
+	s.cfg.Authoring = true
+	opened := minimalTemplate + "systemConfig:\n  name: sys\n  users:\n    - name: bob\n      password: \"$6$salt$hash\"\n"
+	sel := Selection{Vertical: "robotics", SKU: "amr", Platform: "wcl", OS: "ubuntu24", ImageType: "iso", TemplateYAML: opened}
+
+	sel.Credentials = []CredentialInput{{User: "bob", SSHAuthorizedKey: testPubKey}}
+	if _, err := s.Compose(sel); err != nil {
+		t.Errorf("credentials for an account only the opened template declares: %v", err)
+	}
+
+	sel.Credentials = nil
+	sel.NewUsers = []NewUserInput{{User: "bob", Password: "secret"}}
+	if _, err := s.Compose(sel); err == nil {
+		t.Error("a new user named after an account the opened template declares was accepted")
+	}
+}

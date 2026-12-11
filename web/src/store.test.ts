@@ -281,6 +281,15 @@ describe('removed template packages', () => {
     expect(useStore.getState().removedPackages).toEqual([])
   })
 
+  it('puts a removed package back when a version of it is picked', () => {
+    useStore.getState().setPackageRemoved('vim', true)
+    useStore.getState().setPackageRemoved('curl', true)
+    useStore.getState().setPackage({ name: 'vim', version: '2', repo: 'base' })
+    expect(useStore.getState().removedPackages).toEqual(['curl'])
+    useStore.getState().setPackages([{ name: 'curl', version: '8', repo: 'base' }])
+    expect(useStore.getState().removedPackages).toEqual([])
+  })
+
   it('forgets removals when the selection changes', () => {
     useStore.getState().setPackageRemoved('vim', true)
     useStore.getState().setField('platform', 'ptl')
