@@ -17,8 +17,10 @@ combinations. The table below lists the OS and architecture combinations that ar
 |----|-------------|--------------|
 | Azure Linux | azl3 | x86_64 |
 | Edge Microvisor Toolkit | emt3 | x86_64 |
-| Red Hat Compatible Distro | rcd10 | x86_64 |
+| Red Hat Compatible Distro | el10 | x86_64 |
 | Wind River eLxr | elxr12 | x86_64 |
+| Wind River eLxr | elxr13 | x86_64 |
+| Debian | debian13 | x86_64 |
 | Ubuntu | ubuntu24 | x86_64 |
 | Ubuntu | ubuntu26 | x86_64 |
 
@@ -34,7 +36,7 @@ combinations. The table below lists the OS and architecture combinations that ar
 
 ### 1. Build the Tool
 
-Requires Go 1.24+.
+Requires Go 1.26+.
 Supported build hosts: Ubuntu 24.04 and Ubuntu 26.04
 
 ```bash

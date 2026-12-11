@@ -113,7 +113,7 @@
 
 - **Fixed**: disk partition offsets in image templates are now validated before a build starts or an installation disk is wiped. Positive offsets are measured from disk start; negative offsets such as `-20GiB` are resolved back from the selected disk's end. This supports layouts such as rootfs ending at `-20GiB`, `/data` spanning `-20GiB` to `-4GiB`, and swap spanning `-4GiB` to `0`. Only the final partition may use `end: "0"`; overlapping, reversed, zero-start, and end-relative offsets beyond the selected disk are rejected. Mixed positive/negative overlap checks occur after disk selection, when its size is known, but before wiping. Policy-based disk selection includes the largest absolute and end-relative offsets plus a 1 MiB margin in its minimum-size check. The same resolver serves raw builds and the ISO live installer; an explicit disk path bypasses selection policy but not the pre-wipe layout check.
 
-- **Fixed**: the unattended installer's "Another unattended installer instance is already running" message misled anyone watching a console other than the one running the install, such as QEMU with `-nographic`. Every console starts the installer and only the first runs it. The others now say so and follow `/tmp/unattended-installer.log` until the installer finishes or fails, so a failure is visible on every console.
+4. **Unattended ISO provisioning**
 
 - **Fixed**: the CLI's "Generated Artifacts" summary listed every file in the image build directory. It now lists only the images and SBOMs, using one set of naming rules (`internal/utils/artifact`) that covers every image format the builder emits (`raw`, `img`, `iso`, `qcow2`, `vhd`, `vhdx`, `vmdk`, `vdi`, `tar`, with optional `gz`/`xz`/`zstd` compression) and both SBOM naming conventions (the create-mode manifest and the overlay `.delta.spdx.json` / `.complete.spdx.json` sidecars).
 
@@ -121,108 +121,188 @@
 
 - **Fixed**: a template's `metadata` block was dropped from its resolved output. The AI-searchable discovery text (`description`, `use_cases`, `keywords`) that most curated templates open with — it is optional, and a number of shipped templates declare none — never reached `resolve --full`, because the template struct had no field for it. It now round-trips through load, merge and marshal. **It still does not inherit**: a child that declares no `metadata` resolves to none rather than adopting its parent's, since the block is read per file for discovery and a child is a different image than its parent describes; a child that declares its own replaces the parent's whole block rather than merging it field by field. Top-level keys are also emitted in the order the curated templates are authored in (`metadata` → `image` → `target` → … → `systemConfig`), where previously `systemConfig` was followed by `packageRepositories` and `metadata` was absent entirely, so a resolved template now reads like a hand-written one.
 
-- Intel EdgePack template for Ubuntu 26.04: `image-templates/ubuntu26/ubuntu26-x86_64-edgepack-raw.yml`, the resolute counterpart of the existing `ubuntu24-x86_64-edgepack-raw.yml`. It uses the same native building blocks — a `packageRepositories` entry for the signed EdgePack repository, EdgePack metapackages in `systemConfig.packages`, and the typed `systemConfig.dkms` section that builds the vendor DKMS modules against the image's target kernel rather than the chroot's build-host kernel. The EdgePack repository is pinned to the `resolute` suite instead of `noble`, and there is a single repository entry rather than two: NPU, IPU and edge-compute-essentials enablement is carried by `intel-edge-base-standard` itself on both 24.04 and 26.04, so neither template selects a separate `intel-edge-npu` package or its prerequisite repository. Both templates pin their kernel to `linux-image-7.0.0-34-generic`/`linux-headers-7.0.0-34-generic` rather than tracking the floating `linux-image-generic-hwe-24.04`/`-26.04` metapackage; `systemConfig.dkms` rebuilds the vendor modules against that exact kernel. The raw templates stay on this validated `7.0.0-34` pin; `edge-gfx-dkms` 7.0 detects the kernel's `intel_vsec` API form from the installed headers and also builds against `7.0.0-38`, which the EdgePack unattended-ISO templates use. Both templates are built in CI by the `Build EdgePack Images` workflow (`.github/workflows/build-edgepack.yml`); a successful build confirms EdgePack's `edge-edac-dkms`, `edge-gfx-dkms`, `edge-issei-dkms`, and `edge-mei-dkms` modules build and install against the pinned kernel inside the chroot.
+8. **Overlay builds**
 
-- Minimal Ubuntu server + EdgePack templates for 24.04 and 26.04: `image-templates/ubuntu24/ubuntu24-x86_64-edgepack-server-raw.yml` and `image-templates/ubuntu26/ubuntu26-x86_64-edgepack-server-raw.yml`. These are headless counterparts of the two `*-edgepack-raw.yml` templates above — same EdgePack package set (`intel-edge-base-standard`, `intel-edge-media-ffmpeg`, `intel-edge-media-gst`, `intel-edge-manageability`) and the same pinned kernel, but adding `ubuntu-server-minimal` instead of `ubuntu-standard`/`ubuntu-desktop-minimal` on top of the `ubuntu-minimal` raw-image default, with no use-case-specific provisioning. Both are schema-validated; the 24.04 server template has also been built end-to-end and confirmed to produce working DKMS modules.
+   - `overlayPolicy.allowDowngrade` permits baseline package downgrades
+     selected by explicit APT `name_version` requests with
+     `packageOperation: additive-and-upgrade`. It defaults to false and does
+     not bypass dependency integrity, protected boot packages or removal
+     policy. Unpinned packages and dependencies are not selected for
+     downgrade automatically.
+   - Overlay builds print a planned package-change report after dependency
+     resolution and preflight, before the build begins. It lists
+     resolver-selected dependency upgrades along with additions and approved
+     removals; install-time cascade removals may differ from the plan and
+     appear in the final statistics.
+   - Overlay templates support `systemConfig.proxy`, written the same way as
+     in create mode, after the build-time configuration commands. Add
+     site-specific settings in a local or internal template. Build downloads
+     still use the host's proxy environment.
 
-- **Fixed**: both Ubuntu 26.04 EdgePack templates (`ubuntu26-x86_64-edgepack-raw.yml`, `ubuntu26-x86_64-edgepack-server-raw.yml`) failed in pre-processing because they requested `python3.12-venv`, which does not exist on 26.04 (resolute ships Python 3.14). All four EdgePack templates, 24.04 and 26.04, now request the version-agnostic `python3-venv`, which resolves to `python3.12-venv` on noble and `python3.14-venv` on resolute. On 24.04 the interpreter-specific venv implementation remains `python3.12-venv`, though the generic `python3-venv` metapackage is also installed. With that fixed, the 26.04 builds then failed linking `edge-gfx-dkms`'s `xe.ko` with `No space left on device`: the finished 26.04 desktop image already uses about 4.9 GB, which leaves too little of the 6 GiB disk's root partition for the in-image DKMS build objects. Both 26.04 EdgePack templates now use a 12 GiB disk; the 24.04 templates keep 6 GiB. A new `Build EdgePack Images` workflow builds all four templates on pull requests that touch them, the Ubuntu OS config, the Ubuntu provider, DKMS/imageos code, the Debian package resolver, or the chroot code, and uploads the missing-package report when a build fails.
+9. **New template field**
 
-- **Fixed**: `internal/image/imageos/dkms.go`'s post-build DKMS verification treated the `original_module` pseudo-version directory DKMS creates when it backs up an in-tree driver it displaced (e.g. `igen6_edac`, `xe`, `virtio-gpu`, `mei*` — all upstream in-tree on current Ubuntu kernels) as if it were a real built source, and failed the whole build looking for a nonexistent `dkms.conf` under it. Any DKMS-enabled template whose target kernel already ships an in-tree module of the same name — both EdgePack templates included — could hit this. `original_module` is now skipped when walking the DKMS build tree.
+   - `systemConfig.bootloader.timeoutSec` sets how long GRUB shows its menu
+     before booting the default entry (`GRUB_TIMEOUT`), so a template no
+     longer needs an `/etc/default/grub.d` drop-in for it. It applies to
+     create-mode builds with the `grub` provider; with `systemd-boot` the
+     template is rejected.
 
-- Unattended ISO provisioning settings. An `imageType: iso` template can now
-  install a fully configured system hands-free, applied identically by raw
-  builds and by the live installer. See the
-  [Unattended ISO Installer Tutorial](./get-started/unattended-iso-provisioning.md)
-  and [ADR: Provisioning Settings for the Unattended ISO Installer](../architecture-decision-record/adr-unattended-iso-provisioning.md).
-  - `systemConfig.users[].sshAuthorizedKeys` / `sshAuthorizedKeysFiles` install
-    SSH public keys with correct ownership and modes.
-  - `systemConfig.proxy` persists `HTTP_PROXY`, `HTTPS_PROXY`, `FTP_PROXY`, and
-    `NO_PROXY` into `/etc/environment`, apt, and the systemd default environment.
-  - `systemConfig.provisioning.scripts[]` runs user scripts from generated
-    systemd units at first boot or every boot, in a configured order. A script
-    can be parameterised from the template with `args` (command-line
-    arguments) and `env` (environment variables), limited with `timeoutSec`,
-    and followed by a reboot with `rebootAfter`.
-    `systemConfig.provisioning.beforeLogin: true` runs the scripts before the
-    login prompt, so console and SSH logins (except root) wait until provisioning has finished.
-  - `systemConfig.cloudInit` installs cloud-init and seeds it through a pinned
-    NoCloud datasource.
-  - `systemConfig.aptPolicy.upgradeAllowedRepos` limits which template
-    repositories may upgrade installed packages. Ubuntu/Debian archives keep
-    upgrading unless the image is immutable, in which case nothing upgrades.
-  - `systemConfig.bootloader.bootEntryPolicy` (`preserve` or `exclusive`): the
-    installer now sets the firmware `BootOrder` explicitly with the installed
-    disk first.
-  - Partition `start`/`end` accept offsets from the end of the disk
-    (`end: "-20GiB"`), so root can fill a disk of any size while fixed-size data
-    or swap partitions follow it.
-  - ISO builds now keep the SPDX SBOM of the installed system and a
-    `<image>-<version>.composition.json` manifest next to the ISO.
-  - `build` flags `--disk-strategy`, `--hostname`,
-    `--http-proxy`, `--https-proxy`, `--ftp-proxy`, `--no-proxy`, and
-    `--ssh-authorized-key USER=FILE` override the matching template fields.
-  - New unattended ISO templates `ubuntu24-x86_64-edgepack-unattended-iso.yml`,
-    `ubuntu24-x86_64-edgepack-server-unattended-iso.yml`,
-    `ubuntu26-x86_64-edgepack-unattended-iso.yml` and
-    `ubuntu26-x86_64-edgepack-server-unattended-iso.yml`. Each installs the
-    package set (plus `acpica-tools`), EdgePack repository and DKMS modules of
-    the matching `*-edgepack[-server]-raw.yml` template, with the kernel pinned
-    to 7.0.0-38, which `edge-gfx-dkms` 7.0 builds against, and a
-    `default-initrd-unattended-x86_64.yml` installer environment for Ubuntu 26.04.
+**Changed**:
 
-- **Changed**: `systemConfig.users[].shell`, `home`, and `passwordMaxAge` are now
-  applied; previously every account got `/bin/bash` and the default home. `home`
-  applies only to accounts the build creates: an account already in the image,
-  such as `root`, keeps its home. A
-  `password` that is a crypt(3) hash is always set as a hash, even without
-  `hash_algo`. `systemConfig.hostname` must be an RFC 1123 host name.
-  A user without a `password` but with SSH keys now has its password locked, so
-  it can log in only with those keys; if it also has sudo access (`sudo: true` or a `sudo`/`wheel` group), it is granted
-  passwordless sudo, since a locked password cannot answer the sudo prompt. Such a user with neither a
-  password nor an SSH key now fails the build instead of being created with an
-  empty password. Four shipped templates define such a user:
+*Build, templates and validation*
+
+- Building ICT now requires Go 1.26 or newer.
+- Ubuntu 26.04 is now a supported build host, alongside Ubuntu 24.04. CI
+  runs the host-sensitive unit tests and builds minimal raw images on an
+  Ubuntu 26.04 host for every pull request and merge.
+- Every user in a template needs a credential. `systemConfig.users[]` with
+  neither a `password` nor an SSH key now fails the build, and
+  `image-composer-tool validate --merged` reports it, instead of being created
+  with an empty password. The only exception is a user with a
+  `startupScript`. A key file that holds only comments does not count as a
+  key. Four shipped templates define such a user:
   `ubuntu24-x86_64-minimal-unattended-iso.yml`,
   `generic-handheld-os-template.yml`,
-  `generic-companion-os-server-template.yml` and
-  `ubuntu24-x86_64-generic-handheld-os-desktop-raw.yml`. The
-  four new `*-edgepack[-server]-unattended-iso.yml` templates need one as well,
-  because their `admin.pub` holds only comments. For any of them, set `password`, or build
-  with `--ssh-authorized-key USER=FILE`.
+  `generic-companion-os-server-template.yml`, and
+  `ubuntu24-x86_64-generic-handheld-os-desktop-raw.yml`, as do the EdgePack
+  unattended-ISO templates. For any of them, set `password`, or build with
+  `--ssh-authorized-key USER=FILE`.
+- `systemConfig.users[].shell`, `home`, and `passwordMaxAge` are now applied;
+  previously every account got `/bin/bash` and the default home. `home`
+  applies only to accounts the build creates: an account already in the
+  image, such as `root`, keeps its home. A `password` that is a crypt(3) hash
+  is always set as a hash, even without `hash_algo`. A user with SSH keys but
+  no `password` has its password locked, so it can log in only with those
+  keys; if it also has sudo access (`sudo: true` or a `sudo` or `wheel`
+  group), it gets passwordless sudo, since a locked password cannot answer
+  the sudo prompt. `systemConfig.hostname` must be an RFC 1123 host name.
+- Disk partition offsets are validated before a build starts or an
+  installation disk is wiped. Positive offsets are measured from the start of
+  the disk; negative ones, such as `-20GiB`, from the end of the selected
+  disk. Only the final partition may use `end: "0"`; overlapping, reversed,
+  zero-start, and end-relative offsets beyond the selected disk are rejected.
+  Overlaps between positive and negative offsets are checked once the disk
+  is selected and its size is known, but before it is wiped. Policy-based
+  disk selection counts the largest absolute and end-relative offsets plus a
+  1 MiB margin in its minimum-size check. Raw builds and the ISO live
+  installer use the same checks; an explicit disk path bypasses the
+  selection policy but not the layout check.
+- A template's `metadata` block (`description`, `use_cases`, `keywords`) is
+  kept in its resolved output, so it reaches `resolve --full`, the Web UI, and
+  `template-dump.yaml`. It is still not inherited: a child without
+  `metadata` resolves to none, and a child with its own replaces the
+  parent's whole block. Resolved templates list their top-level keys in the
+  order the shipped templates use (`metadata`, `image`, `target`, …,
+  `systemConfig`).
+- `template-dump.yaml`, the resolved template an installer ISO carries and
+  the copy left in the image build directory, no longer includes the
+  per-package SBOM metadata, which made it thousands of lines long. The
+  metadata is written to a `sbom-metadata.yaml` file beside it, in the build
+  directory and in the ISO, so the live installer still produces a full
+  SPDX document. A template that already carries a `sbomPackageMetadata`
+  block, such as a dump from an earlier release, has it moved to that file.
+  An ISO built by an earlier release is unaffected: the installer falls back
+  to the inline block when `sbom-metadata.yaml` is missing.
+- The apt pin ICT writes into an image for a repository that sets
+  `allowPackages` now covers only the listed packages (and the names the
+  build-time filter accepts for them, which includes names that start with a
+  listed entry); the repository's other packages stay at apt's default
+  priority. Before, the pin covered every package the repository publishes.
+  This affects templates such as those using the Intel overlay and Debian
+  backports. Images that cannot upgrade from a repository (immutable images
+  and `aptPolicy`) keep the whole-repository pin. Repositories whose pin file
+  names would collide (same suite and host, no IDs) now each keep their own
+  file.
+- Immutable Ubuntu and Debian images include apt pins that stop package
+  upgrades.
+- Build commands get the host's `http_proxy`, `https_proxy`, `ftp_proxy`, and
+  `no_proxy` in both lowercase and uppercase when the host sets only one
+  spelling, so tools such as `wget` in `systemConfig.configurations`, which
+  read only the lowercase form, use the proxy. The build log names the proxy
+  variables that are forwarded, never their values.
+- The output of a configuration command is logged at DEBUG when it succeeds,
+  and logged and appended to the error when it fails.
+- The CLI's **Generated Artifacts** summary lists only the images and SBOMs,
+  not every file in the image build directory.
+- ISO builds pass `-iso-level 3` to xorriso, so additional files larger than
+  4 GiB fit on the ISO. Additional files are stored on the ISO in a directory
+  per in-image destination, under their source file name, so two files with
+  the same name no longer overwrite each other, and a destination that is an
+  existing directory (such as `/etc`) receives `/etc/<file name>` as in a
+  raw build. ISO prerequisite checks now also cover the ISO template's own
+  `additionalFiles`, resolving relative paths as the build does.
+- The live installer removes only firmware boot entries labelled exactly
+  `ICT` (previously any label containing `ICT`), resolves `/dev/disk/by-*`
+  target paths to the kernel device, and uses the architecture's removable
+  EFI loader path (`BOOTAA64.EFI` on aarch64).
+- The ICT container image (item 2) replaces the builder image
+  (`build/builder/Dockerfile`), which could not complete a build. The
+  `+builder-image`, `+builder-image-push`, and `+builder-image-preflight`
+  Earthly targets are removed.
 
-- **Fixed**: `packageRepositories` are now turned into apt sources and
-  preferences for `debian` targets, as they already were for Ubuntu and eLxr.
-  Previously the Debian provider requested this but the target check skipped
-  it, so `aptPolicy` and immutable pinning never applied to Debian images.
+*Overlay*
 
-- **Fixed**: generated `/etc/fstab` lists partitions in template order and skips
-  non-swap partitions without a mount point. Previously such a partition
-  produced a malformed fstab line.
+- The overlay installer's dependency audit compares failures before and
+  after every non-empty install or removal transaction, including
+  upgrade-only transactions, ignoring failures that were already there. A
+  failure that an upgrade-only transaction introduces fails the build without
+  cascade removal, even with `allowPackageRemoval: true`. Explicitly
+  authorized removal cascades keep their bounds and protected-package guards.
+- Platform-enablement templates that need private repositories are kept in
+  the internal template repository, not the public template catalog.
 
-- **Changed**: the live installer removes only firmware boot entries labelled
-  exactly `ICT` (previously any label containing `ICT`), resolves
-  `/dev/disk/by-*` target paths to the kernel device, and uses the
-  architecture's removable EFI loader path (`BOOTAA64.EFI` on aarch64).
+*Templates*
 
-- **Changed**: immutable Ubuntu and Debian images now include APT pins that stop
-  package upgrades. Build commands inherit the host's `no_proxy` and `ftp_proxy`
-  in addition to `http_proxy` and `https_proxy`.
+- The shipped unattended ISO templates (the Ubuntu 24.04 and 26.04 EdgePack,
+  EdgePack Server, and EdgePack standard-only templates, and
+  `ubuntu24-x86_64-minimal-unattended-iso.yml`) now set
+  `disk.selectionPolicy.requireEmpty: false`, so a machine that already has
+  an OS can be reinstalled without wiping its disk first. The installer still
+  picks the largest non-removable disk, and **everything on that disk is
+  erased without confirmation**. Set `requireEmpty: true` to install only
+  onto blank disks.
+- Firefox now comes from Mozilla's repository (`packages.mozilla.org`,
+  suite `mozilla`) instead of the Mozilla Team PPA in
+  `generic-handheld-os-template.yml`,
+  `generic-companion-os-server-template.yml`, and
+  `ubuntu24-x86_64-generic-handheld-os-desktop-raw.yml`. The PPA's
+  `InRelease` is signed with an rsa1024 key, which Ubuntu 26.04's apt
+  rejects and which Ubuntu 24.04's apt already marks as below its next
+  minimum key size, so `apt-get update` would fail on images that keep it.
+  The repository is pinned at priority 1001 for the `firefox` package only;
+  the companion server template, which installs no Firefox, no longer pins
+  the whole repository either.
+- `generic-handheld-os-template.yml` and
+  `generic-companion-os-server-template.yml` are vendored from
+  [`edge-node-infrastructure-blueprint`](https://github.com/open-edge-platform/edge-node-infrastructure-blueprint/tree/release-2026.2.0/infrastructure/host-os/ict)
+  `release-2026.2.0`. `generic-handheld-os-template.yml` was updated in
+  place to that revision: its swap partition grows from 3073MiB to 5121MiB,
+  and it installs the 6.18 Intel kernel and media stack from a pinned
+  snapshot of the Intel edge overlay (`download.01.org/edge-linux-overlay`)
+  instead of the rolling `intel-linux-overlay` suite, so images built from it
+  differ from earlier releases. Their `user` account has an empty password:
+  set a password, or build with `--ssh-authorized-key user=FILE`.
+- The `Edge Node Infrastructure Blueprint BKC` template,
+  `ubuntu24-x86_64-minimal-ptl-pv-raw.yml`, is not offered in the Web UI; it
+  can still be built from the CLI.
 
-- **Changed**: ISO builds pass `-iso-level 3` to xorriso, so additional files
-  larger than 4 GiB can be carried on the ISO. Additional files are stored on
-  the ISO in a directory per in-image destination, under their source
-  basename, so two files with the same basename no longer overwrite each other
-  and a destination that is an existing directory (such as `/etc`) still
-  receives `/etc/<basename>` as in a raw build. ISO prerequisite validation now also checks the
-  ISO template's own `additionalFiles`, resolving relative paths exactly as the
-  build does.
+*Security*
 
 - Fed Aero host-OS blueprints. The two generic host-OS templates from [`edge-node-infrastructure-blueprint`](https://github.com/open-edge-platform/edge-node-infrastructure-blueprint/tree/release-2026.2.0/infrastructure/host-os/ict) `release-2026.2.0` are now vendored into `image-templates/ubuntu24/`: `generic-handheld-os-template.yml` (handheld/desktop) and `generic-companion-os-server-template.yml` (companion OS server). Both target Panther Lake on Ubuntu 24.04 and build a `raw` image. Note that `generic-handheld-os-template.yml` was **updated in place** to the `release-2026.2.0` revision — its swap partition grows from 3073MiB to 5121MiB, and it now installs the 6.18 Intel kernel and media stack from a pinned snapshot of the Intel edge overlay (`download.01.org/edge-linux-overlay`) instead of the rolling `intel-linux-overlay` suite, so images built from it differ from earlier releases. Upstream ships `<USERNAME>`/`<PASSWORD>` placeholders in both templates' `users:` block; these are filled with this repo's convention (`user`, empty password, set at deploy time) so the templates validate and build as shipped — set real credentials before deploying.
 
-- **Changed**: when package installation or DKMS module builds fail in a DKMS-enabled image, ICT preserves available `make.log` files before cleaning up the chroot. Logs are saved under `imagebuild/<systemConfigName>/dkms-logs/`, retaining their DKMS subdirectory paths.
+**Fixed**:
 
-- **Fixed**: a package whose `Filename` in the repository index contains a literal `%` could not be downloaded. aptly, for example, lists `edge-gfx-dkms_7.0-260928T031409Z%2B1_all.deb` for a `+` in a version, and stores the file under exactly that name. ICT requested the name unchanged, so the server decoded `%2B` to `+` and answered 404, and the build failed after dependency resolution. ICT now percent-encodes the `%` the way `apt` does before requesting the file. Names with a plain `+`, and every other URL, are unchanged.
+*Security*
 
-- **Fixed**: changing a repository's `allowPackages` list had no effect until the build cache was deleted. The parsed package-metadata cache was keyed only by the repository index checksum, yet it stores the list already filtered by `allowPackages`, so a cache written under one allow list was reused under another for as long as the repository was unchanged. An allow list added after an unfiltered build was silently ignored. The cache now records the filter it was parsed with and is reused only when it matches; caches written by earlier versions are discarded and re-parsed once.
+- RPM file names from repositories are validated and quoted before they
+  reach `rpm`, and `inspect` ignores SBOM files with unsafe names or paths,
+  so a crafted file name can no longer inject commands.
+- A `packageRepositories` `pkey` URL that returned a truncated file or an
+  HTML error page was cached and installed in every later image, which then
+  failed `apt-get update` with `NO_PUBKEY` on the device. Key data is now
+  checked to be an OpenPGP public key before it is used or cached, and a bad
+  cached key is downloaded again. Keyserver `pks/lookup` URLs are cached per
+  key ID.
 
 - **Fixed**: a Debian-family build that reused a package cache could install an older version of a package than a build with an empty cache, for example `ca-certificates ...04.1` instead of `...04.2`, so two builds of the same template differed in their SBOMs. After dependency resolution, the cache check compared package names only, so a cached `.deb` for an older version counted as up to date and the resolved version was never downloaded. The check now matches the exact `.deb` file name, which includes the version, and the build uses only the files it resolved. For raw images, the packages installed while bootstrapping the image and the image's local APT repository are now also built from only those resolved files, so a different version of the same package left in the shared cache can no longer be installed.
 - **Changed**: when a template that `extends` another, or a user template merged with the OS defaults, lists a package the other already lists, only one entry now survives the merge. An entry pinning a version (`curl_8.5.0-2`) replaces the inherited entry for that package, pinned or not; a bare entry (`curl`) leaves the inherited one in place. Before, both entries survived, and the build silently installed one of them or failed at the package-install step, so pinning a version for a package that a parent template already lists did not reliably take effect. A shipped template is not affected: none lists a package its parent or OS defaults list in another form.
@@ -232,8 +312,6 @@
 **Release Date**: September 9, 2026
 
 **New**:
-
-- Web UI Advanced tab: editable Disk Layout step. Step 3 of the Advanced wizard was a placeholder; it is now a working editor for the resolved template's `disk` block — disk name and size, GPT **or** MBR partition table, and add/remove/reorder/resize of partitions, seeded from the template the current selection resolves to. The partition table shows `name`, `fsLabel`, `fsType`, size, `mountPoint`, `start` and `end` as labelled columns, with `id`, `index`, `type`, `typeUUID`, `mountOptions` and `flags` behind a per-row details toggle — every field the schema defines round-trips, whether or not it is prominent. Partitions can be edited two ways, switchable per disk: **size-based** (the default) takes one size per partition and lays them out contiguously, calculating `start`/`end` for you — the schema stores offsets and has no size field, so this keeps them from drifting out of sync; **offset-based** takes the offset strings directly, deriving sizes, for layouts that need a deliberate gap or must match an existing table offset-for-offset. Switching converts the layout in place, and an unedited layout emits identical YAML either way. Gaps and overlaps in offset mode are reported as warnings, not blocked — the builder accepts both. The last partition can take the remainder (`end: "0"`) in either mode. The step also edits `disk.artifacts[]` — the output-format list (`raw`, `qcow2`, `vhd`, `vhdx`, `vmdk`, `vdi`, `tar`, with optional compression) — which is where ICT produces QCOW2 and the other container formats; `target.imageType` controls how the image is built and is a separate axis. Field values are checked against what the **builder** accepts, not just against the schema — the schema types nearly every Disk and Partition field as an unconstrained string, so the rules live in the implementation. Fields with a closed set are dropdowns (`fsType`, partition `type`, and the artifact format/compression); free-text fields show the expected format as a placeholder and are validated as you type. Values that would fail the build are errors, values that would degrade quietly are warnings — an unrecognised partition `type`, for instance, leaves the partition at a default type rather than failing, and is flagged as such. **Output artifacts now offer only combinations that can actually be produced for the selected image type:** RAW and overlay images get `raw`/`qcow2`/`vhd`/`vhdx`/`vmdk`/`vdi` with optional `gz`/`xz`/`zstd`; WSL2 requires exactly one `tar` + `gz` artifact; ISO and IMG do not run the artifact pipeline at all and say so instead of offering a dead control. Note this is narrower than the schema's own enums, which include `tar`, `gzip` and `bz2` — none of which the builder implements on the disk path. Constraints the template loader enforces outside the JSON schema are reported inline too (`extendLastPartitionToFillDisk` is rejected for `imageType: iso`, and for `raw` unless the last partition is the rootfs). **The edited layout is what gets built.** Once you change anything on the step, the disk block is sent as `disk` on `POST /templates/compose` and `POST /builds`, and the backend emits it into the same generated `extends` delta the image-name and package overrides already use — so the Review step's "Your changes" and "Resolved" views, and the image the build produces, all come from one file. An untouched layout is not sent: it round-trips to the template's own disk block, so sending it would generate a delta that changes nothing. Because `extends` merging replaces `disk` wholesale rather than merging it field by field, the override is always the complete block, never a diff. See [ADR: Advanced mode Disk step](../architecture-decision-record/adr-web-ui-disk-step.md).
 
 - Kernel wildcard now installs a single kernel: a `systemConfig.kernel.packages` entry that uses a glob (for example `linux-image-generic*`) previously matched every `linux-image-generic*` metapackage in the Ubuntu 24 repositories and silently installed several kernels (6.8 GA plus 6.11/6.14/6.17/7.0 HWE tracks) in the same image. The build now installs only the **newest** matched kernel and logs a warning listing every match, so a template using a broad glob still boots with a single, up-to-date kernel; pin an exact metapackage in `systemConfig.kernel.packages` to install a different one. Explicitly listing multiple exact kernel packages is unchanged — the selection only applies to a single glob pattern that resolves to multiple kernels. The behavior applies to the Debian-family providers (Ubuntu, eLxr, Debian 13).
 
@@ -353,12 +431,6 @@
    flexibility in early boot configuration. The images can also boot into a
    graphical desktop environment with GDM over X11.
 
-   `debian13-x86_64-bb-dracut-raw.yml` also ships a sample first-boot
-   systemd oneshot unit (`first-boot-sample.service`): a script that runs
-   once, on the device's first boot only, gated by a marker file, with its
-   message mirrored to the journal, a log file, `dmesg`, and the serial
-   console.
-
 6. **Full Disk Encryption (FDE) for RAW images**
 
    This release supports selectively encrypting disk partitions in RAW images
@@ -368,14 +440,6 @@
 7. **Image composition for WSL environments**
 
    The tool can now compose Ubuntu images compatible with WSL environments.
-
-8. **Intel EdgePack platform-enablement template**
-
-   Adds `ubuntu24-x86_64-edgepack-raw.yml`, demonstrating native support for
-   Intel's EdgePack platform-enablement packages (Panther Lake / Wildcat Lake)
-   via `packageRepositories`, `systemConfig.packages`, and the new typed
-   `systemConfig.dkms` section, which builds and verifies DKMS modules against
-   the installed target kernel rather than the chroot's build-host kernel.
 
 **Validated hardware**:
 
@@ -391,14 +455,6 @@
   | Debian 13 custom initrd with overlay | `debian13-x86_64-bb-graphics-raw.yml` and `debian13-x86_64-bb-overlay-initrd-raw.yml` in `image-templates/debian13/` |
   | Debian 13 monolithic robotics | `debian13-x86_64-bb-dracut-raw.yml` in `image-templates/debian13/` |
   | Ubuntu 24 robotics templates | `ubuntu24-x86_64-robotics-hw-overlay-qcow2.yml`, `ubuntu24-x86_64-robotics-jazzy-overlay-extends.yml`, and `ubuntu24-x86_64-robotics-jazzy-iso.yml` in `image-templates/ubuntu24/` |
-  | Intel EdgePack platform enablement | `ubuntu24-x86_64-edgepack-raw.yml` in `image-templates/ubuntu24/` |
-
-**Fixed**:
-
-- `fix(imagedisc)`: bound sfdisk calls and detach stale loop devices before reattach: `createPartitionTable`'s `sfdisk` calls had no execution timeout, so a wedged `sfdisk` (e.g. blocked behind a stale loop-device handle from a hard-killed prior build) could hang a build indefinitely. Both `sfdisk` invocations are now bounded to a 30s context so a hang fails fast into the existing retry-with-force path instead of blocking forever. Loop-device attach is also now idempotent: before `losetup`, any existing loop device already bound to the same backing file (including one whose backing file was since deleted) is detached first, removing the actual trigger that could wedge the kernel's partition-table re-read on a freshly attached device.
-- `fix(debutils)`: support APT repositories that publish only a combined `InRelease` file instead of a detached `Release`/`Release.gpg` pair. Builds against such repositories (including EdgePack's public repository) previously failed to fetch metadata; the format is now auto-detected and verified either way, and rebuilds keep using the previously detected format instead of reverting to the missing classic files.
-- `fix(debutils)`: correctly resolve dependencies on a versioned virtual `Provides:` (e.g. Debian's Qt6 ABI-pinning packages) by comparing against the version the provider actually declares for that capability, not the provider's own unrelated package version. An unversioned `Provides:` no longer incorrectly satisfies a versioned dependency either.
-- `fix(shell)`: `configurations` commands containing multi-line scripts or shell metacharacters (`$()`, backticks, `$var`) now reach the chroot unmodified instead of having their whitespace collapsed or being partially expanded by the outer shell before execution.
 
 **Known Issues**:
 
@@ -412,29 +468,6 @@
   If the base image does not contain an embedded Software Bill of Materials (SBOM),
   the resulting image generates an SBOM only for the additionally installed
   packages. Packages from the base image are not included in the SBOM output.
-
-- Web UI Advanced tab: cross-repository package search and browsing: The Choose Packages to Compose step now lists real packages instead of just the repository catalog. A search box queries every repository the target offers at once (gated to 2+ characters, matching the backend's own minimum, since an empty query means "browse the whole catalog"), and picking a result auto-enables its source repository. A two-pane browser lets a single repository be explored directly, paginated 25 rows at a time via `GET /packages/search`. Each row shows the package's real version and a `Latest` / pinned-version chip, and a running "Selected" rail groups everything added so far by repository, with per-item and clear-all removal; disabling a repository drops whatever was added from it. Selections are scoped to the current target OS — changing it (not just the SKU or platform) resets both the enabled repositories and the selected packages. See the entry below for how those selections reach the template.
-
-- Web UI Advanced tab: "Show frequently used" curation and "Select all" for the repository browser: The two-pane browser's page size is raised from 25 to 100, and a new "Show frequently used" checkbox narrows the list to each repository's hand-picked curated packages — a new optional `curatedPackages` field in `package-repos.yaml`, with `GET /packages/search` gaining a matching `curated` query parameter. Curated picks are defined for every repository whose index is reachable: the three base-OS repos (`build-essential`, `ca-certificates`, `curl`, `network-manager`, `openssh-server`, `python3`, `sudo`, `systemd`, `vim`), the ROS 2 Jazzy and Lyrical repos (`ros-*-desktop`, `ros-*-ros-base`, `ros-*-rviz2`, `ros-dev-tools` and friends, cutting ~8400 message and driver packages down to the metapackages an image actually starts from), Gazebo, Docker CE, Mozilla, Intel Graphics, Intel Linux Overlay and RealSense. The curated names themselves stay server-side — the browser sends `curated=true` and the server filters — but `GET /package-repos` now reports a `hasCuratedPackages` flag per repository, and the browser **hides** the "Show frequently used" checkbox where a repository has no curated picks (the six Intel repositories whose indexes are not currently reachable) instead of offering a toggle that could only empty the list. A "Select all" checkbox above the list adds every currently-shown package to the selection (skipping any already selected, so a manually pinned version is left alone) and removes them again when unchecked.
-
-- Package search no longer re-downloads indexes it already holds: The picker's index cache was capped at 24 indexes, but a catalog repository expands to one index per (suite, component, architecture) — `ubuntu-noble-base` alone needed 24, and a target's full repository set around 50. Every cross-repository search therefore evicted the indexes the next browse would ask for. Measured against the real binary, browsing a repository straight after a search re-downloaded 39 MB and took 90 seconds; it now answers from cache in 0.01s. The cap is raised to 128 indexes, with the 600,000-package budget still bounding memory. Alongside it, only the target's own architecture is fetched: a catalog entry commonly lists one architecture per publishing host (Ubuntu serves x86_64 from `archive.ubuntu.com` and aarch64 from `ports.ubuntu.com`), and the aarch64 index — 18 MB that an x86_64 target can never install from — was being downloaded on every cold search. Together these take a cold cross-repository search from 30 seconds to 5.7, with the first results shown at 0.4s, and a repeat search to 0.02s.
-
-- Package search offers every available version of a package, not just one: A Debian-style repository publishes its release, `-updates` and `-security` suites as separate indexes, so a package routinely exists at several versions — `curl` on Ubuntu 24.04 is available as both `8.5.0-2ubuntu10` and `8.5.0-2ubuntu10.13`. Search and browse previously reported these as unrelated rows and the picker showed whichever one happened to load first. Each package is now listed once, with every version it was found at offered as a chip (newest first, the rest behind "+N more"), and `GET /packages/search` gained a `versions` array on each result carrying the version and the repository providing it. Choosing a version pins that exact string and also selects the repository it comes from, so a package available from two repositories at different versions resolves unambiguously; `Latest` instead follows whatever the repository publishes next. Ordering uses the target's own version rules rather than string comparison, so `8.5.0-2ubuntu10.13` correctly outranks `8.5.0-2ubuntu10.9` and an epoch outranks a higher upstream version. `limit` and `total` now count packages rather than versions.
-
-- Package search returns results as they arrive, instead of waiting for the slowest repository: A cross-repository search fans out over every repository a target offers, so its latency was set by whichever mirror was slowest to answer — an unreachable one took its full TCP dial timeout while packages already found elsewhere sat unsent, leaving the search box showing "Searching…" for around 30 seconds. A new `GET /packages/search/stream` endpoint emits each repository's matches as Server-Sent Events the moment that repository responds, and the search box fills in progressively: first results now appear in about 2-4 seconds. The stream closes after a fixed budget rather than tracking the slowest repository, and the dropdown states plainly when a search could not cover everything ("Searched 14 repositories — 6 of 14 repositories unreachable"), so a partial result is never passed off as the whole answer. Repository fetch failures are now also briefly cached (2 minutes, against 6 hours for a success), so one dead mirror is not redialled on every keystroke — a repeat search over a warm cache completes in well under a second. `GET /packages/search` is unchanged and remains the endpoint for paging through one known repository; the stream is not paginated.
-
-- Optional repository catalog rebalanced across targets: `intel-oneapi` and `mozilla-apt` are distribution-neutral and are now offered to every target (previously ubuntu24 only), and debian13 and ubuntu26-server each gained the Debian/Ubuntu-26.04 equivalents of repositories already offered for ubuntu24 (`docker-ce-ubuntu-resolute`, `gazebo-resolute`, `ros2-lyrical`). Also fixes `docker-ce`'s Debian index, which pointed at `bookworm` (Debian 12) for a debian13 target; it now points at `trixie`, Debian 13's own suite.
-
-- Web UI Advanced tab: selected packages now reach the template and the build: What the Choose Packages to Compose step selects is no longer UI-only state. `POST /templates/compose` and `POST /builds` accept `packages` and `repos`, and the Advanced tab's generated `extends` delta gains a `systemConfig.packages` entry per selected package — using the `name_version` form the package resolvers match for a pinned version (`curl_8.5.0-2ubuntu10.13`), or the bare name to float to whatever the repository publishes — plus a `packageRepositories` entry per enabled repository, so a package picked from a repository the curated template does not already configure still resolves. Base repositories are not re-declared; they already come from the per-OS `providerconfigs/`. Each catalog repository now carries the same signing-key URL (`pkey`) the authored templates use for it, so an Advanced-mode build verifies the repository exactly as a hand-written one would, and `GET /package-repos` reports a `hasSigningKey` flag per repository. The Review step's package count and YAML update as packages are added, and the build installs them.
-  The Review step now presents the template in three views — **Your changes** (the generated delta alone), **Base template** (the pre-authored template it extends) and **Resolved** (the two merged, which is what the build runs) — served by new `deltaYaml` and `baseYaml` fields on the compose response; a selection with no changes shows only the resolved template as before. Because template inheritance **combines** package lists rather than replacing them, pinning a version for a package the pre-authored template already lists unpinned leaves both entries in the resolved template; the compose response reports these on `pinConflicts` and the Review step names them, rather than presenting an ambiguous package list as settled.
-
-**Fixed**
-
-- Web UI package search no longer accepts a `Release` signed by an unrecognised key: the picker's GPG verification (independent of the CLI build path's own `debutils`/`rpmutils` verification) treated a signature made by a key absent from the configured keyring as a pass, logging a warning but returning no error — silently accepting a forged `Release` for the two repositories that carry a local keyring and are otherwise fetched over plaintext `http://` (`ubuntu-noble-base`, `ubuntu-resolute-base`). The keyring is now the sole trust anchor: a signature from any key it does not list is rejected, for both the armored (`InRelease`) and binary (`Release.gpg`) detached-signature forms.
-
-- Web UI Advanced tab: base repositories no longer show a false "No signing key is configured" warning: `hasSigningKey` checked only for a `pkey` URL, which the Ubuntu base repos never carry — enabling one never emits a `packageRepositories` entry in the first place, since base repositories already come from the per-OS `providerconfigs/`. It now also reports true when the repository carries a local `gpgKeyPath`, which is what the picker's own search already verifies the repository's `Release` against, so `ubuntu-noble-base` and `ubuntu-resolute-base` no longer warn about a verification gap they don't have.
-
-- Web UI Advanced tab: the repository browser's rail now lists base (always-enabled) repositories first, ahead of the optional ones, instead of interleaving them by priority.
 
 ## Version 2026.1
 
