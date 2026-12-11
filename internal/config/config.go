@@ -35,6 +35,18 @@ type TargetInfo struct {
 type ArtifactInfo struct {
 	Type        string `yaml:"type"`
 	Compression string `yaml:"compression"`
+	// ClusterCompression is qcow2-only. It controls qemu-img's own cluster
+	// compression inside the qcow2 file, which is separate from Compression
+	// (gzip/xz/zstd of the finished file). Unset or true keeps the historical
+	// compressed qcow2; false writes a plain qcow2 for readers that cannot
+	// decompress clusters.
+	ClusterCompression *bool `yaml:"clusterCompression,omitempty"`
+}
+
+// UseClusterCompression reports whether a qcow2 artifact is written with
+// compressed clusters. It is true unless the template sets it to false.
+func (a ArtifactInfo) UseClusterCompression() bool {
+	return a.ClusterCompression == nil || *a.ClusterCompression
 }
 
 type DiskSelectionPolicy struct {
@@ -500,9 +512,30 @@ type AdditionalFileInfo struct {
 	replacedOnCommandLine bool
 }
 
+// Configuration stage markers control WHEN a create-mode build runs a
+// configurations[] command.
+const (
+	// ConfigurationStageDefault runs the command with the system configuration,
+	// after the packages are installed and before the bootloader and initramfs
+	// are built. It is the default (empty stage) and the historical behavior.
+	ConfigurationStageDefault = ""
+	// ConfigurationStagePostBootloader runs the command after the bootloader and
+	// initramfs are built. It is the last point at which the image's content may
+	// still change: the SBOM, the read-only root, disk encryption, the UKI and
+	// image signing all follow and seal what is there. Use it for installers that
+	// expect a complete, bootable system (for example one that rebuilds the
+	// initramfs or reads the boot partition). Not supported with the systemd-boot
+	// bootloader, whose initramfs and EFI bootloader are built later, in the UKI step.
+	// Not supported in rootfs and initrd builds either: they install no bootloader.
+	// Overlay builds run these commands after the GRUB configuration is regenerated and
+	// the additional files are copied, and write the deployment-site proxy after them.
+	ConfigurationStagePostBootloader = "post-bootloader"
+)
+
 // ConfigurationInfo holds information about instructions to execute during system configuration
 type ConfigurationInfo struct {
-	Cmd string `yaml:"cmd"`
+	Cmd   string `yaml:"cmd"`
+	Stage string `yaml:"stage,omitempty"`
 }
 
 // KernelConfig holds the kernel configuration
@@ -1000,6 +1033,35 @@ func ResolveTemplateRelativePath(templatePaths []string, relativePath string) (s
 
 func (t *ImageTemplate) GetConfigurationInfo() []ConfigurationInfo {
 	return t.SystemConfig.Configurations
+}
+
+// HasConfigurationStage reports whether any configurations[] command is marked with the given stage.
+func (t *ImageTemplate) HasConfigurationStage(stage string) bool {
+	for _, configInfo := range t.GetConfigurationInfo() {
+		if configInfo.Stage == stage {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckPostBootloaderSupport rejects stage: post-bootloader with the systemd-boot bootloader.
+// There the image install only prepares /boot/cmdline.conf; the initramfs and the EFI
+// bootloader are built later, in the UKI step, so a command in this stage would not
+// find the artifacts it exists to read. It is a property of the merged template, so it is
+// checked when the template is loaded, before any disk is touched.
+func (t *ImageTemplate) CheckPostBootloaderSupport() error {
+	if t.GetBootloaderConfig().Provider != "systemd-boot" {
+		return nil
+	}
+	for _, configInfo := range t.GetConfigurationInfo() {
+		if configInfo.Stage == ConfigurationStagePostBootloader {
+			return fmt.Errorf("configurations stage %q is not supported with the systemd-boot bootloader: "+
+				"its initramfs and EFI bootloader are built after this stage (command: %s)",
+				ConfigurationStagePostBootloader, configInfo.Cmd)
+		}
+	}
+	return nil
 }
 
 // GetKernel returns the kernel configuration from the system configuration

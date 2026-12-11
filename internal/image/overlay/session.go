@@ -124,6 +124,7 @@ var (
 	builderCreateUsersFn   = RunOverlayUsers
 	builderProxyFn         = imageprovision.WriteProxyConfig
 	builderConfigureFn     = RunOverlayConfigurations
+	builderPostBootFn      = RunOverlayPostBootloaderConfigurations
 	builderRegenBootFn     = RegenerateBoot
 	builderGrubRegenFn     = RegenerateGrub
 	builderAddFilesFn      = RunOverlayAdditionalFiles
@@ -321,13 +322,23 @@ func (b *Builder) Build() error {
 		return err
 	}
 
-	if !b.template.SystemConfig.Proxy.IsEmpty() {
-		if err := b.timeStage("Proxy", func() error {
+	// The deployment-site proxy must not apply to build-time commands, which run with the
+	// build host's network. With stage: post-bootloader commands it is therefore written
+	// after them (below); otherwise it is written here, as before.
+	hasPostBootloader := b.template.HasConfigurationStage(config.ConfigurationStagePostBootloader)
+	writeProxy := func() error {
+		if b.template.SystemConfig.Proxy.IsEmpty() {
+			return nil
+		}
+		return b.timeStage("Proxy", func() error {
 			if perr := builderProxyFn(b.layout.RootMount, b.template.SystemConfig.Proxy); perr != nil {
 				return fmt.Errorf("overlay build: proxy configuration failed: %w", perr)
 			}
 			return nil
-		}); err != nil {
+		})
+	}
+	if !hasPostBootloader {
+		if err := writeProxy(); err != nil {
 			return err
 		}
 	}
@@ -387,6 +398,24 @@ func (b *Builder) Build() error {
 		return nil
 	}); err != nil {
 		return err
+	}
+
+	// Commands marked stage: post-bootloader run last, once the initramfs and the GRUB
+	// configuration are regenerated and the additional files are in place, so nothing
+	// later in this build overwrites what they change. This mirrors create mode, where
+	// they run after the bootloader and before the SBOM.
+	if hasPostBootloader {
+		if err := b.timeStage("Post-Bootloader Configurations", func() error {
+			if cerr := builderPostBootFn(b.template, b.layout.RootMount); cerr != nil {
+				return fmt.Errorf("overlay build: post-bootloader configuration commands failed: %w", cerr)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		if err := writeProxy(); err != nil {
+			return err
+		}
 	}
 
 	b.built = true

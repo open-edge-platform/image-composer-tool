@@ -2108,3 +2108,93 @@ func TestMergePackagesSamePackage(t *testing.T) {
 		})
 	}
 }
+
+// A configurations[] command keeps its stage through a merge, and the merged list keeps
+// the order the commands were given in (defaults first, then the user's).
+func TestMergeConfigurationsPreservesStage(t *testing.T) {
+	merged := mergeConfigurations(
+		[]ConfigurationInfo{{Cmd: "default-late", Stage: ConfigurationStagePostBootloader}, {Cmd: "default-early"}},
+		[]ConfigurationInfo{{Cmd: "user-late", Stage: ConfigurationStagePostBootloader}},
+	)
+	want := []ConfigurationInfo{
+		{Cmd: "default-late", Stage: ConfigurationStagePostBootloader},
+		{Cmd: "default-early"},
+		{Cmd: "user-late", Stage: ConfigurationStagePostBootloader},
+	}
+	if len(merged) != len(want) {
+		t.Fatalf("merged %d commands, want %d: %+v", len(merged), len(want), merged)
+	}
+	for i := range want {
+		if merged[i] != want[i] {
+			t.Errorf("merged[%d] = %+v, want %+v", i, merged[i], want[i])
+		}
+	}
+}
+
+// A post-bootloader command with the systemd-boot bootloader is rejected when the template is
+// loaded, before any disk is touched. Overlay builds run every command in order and are exempt.
+func TestLoadAndMergeTemplate_PostBootloaderStage(t *testing.T) {
+	repoConfig, err := filepath.Abs(filepath.Join("..", "..", "config"))
+	if err != nil {
+		t.Fatalf("resolve repo config dir: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(repoConfig, "osv", "ubuntu", "ubuntu24", "imageconfigs", "defaultconfigs", "default-raw-x86_64.yml")); err != nil {
+		t.Skipf("ubuntu24 default config not found (%v); skipping", err)
+	}
+
+	prev := Global()
+	cfg := *prev
+	cfg.ConfigDir = repoConfig
+	SetGlobal(&cfg)
+	defer SetGlobal(prev)
+
+	write := func(t *testing.T, overlay bool, provider, stage string) string {
+		t.Helper()
+		var b strings.Builder
+		b.WriteString("image:\n  name: t\n  version: \"1.0\"\n")
+		b.WriteString("target:\n  os: ubuntu\n  dist: ubuntu24\n  arch: x86_64\n  imageType: raw\n")
+		if overlay {
+			b.WriteString("baseline:\n  mode: overlay\n  source:\n    path: /tmp/baseline.raw\n")
+		}
+		b.WriteString("systemConfig:\n  name: t\n  packages:\n    - tree\n")
+		if provider != "" {
+			b.WriteString("  bootloader:\n    bootType: efi\n    provider: " + provider + "\n")
+		}
+		b.WriteString("  configurations:\n    - cmd: echo hi\n")
+		if stage != "" {
+			b.WriteString("      stage: " + stage + "\n")
+		}
+		p := filepath.Join(t.TempDir(), "tmpl.yml")
+		if err := os.WriteFile(p, []byte(b.String()), 0o644); err != nil {
+			t.Fatalf("write template: %v", err)
+		}
+		return p
+	}
+
+	tests := []struct {
+		name     string
+		overlay  bool
+		provider string
+		stage    string
+		wantErr  bool
+	}{
+		{"systemd-boot with a post-bootloader command", false, "systemd-boot", "post-bootloader", true},
+		{"systemd-boot with a default-stage command", false, "systemd-boot", "", false},
+		{"grub2 with a post-bootloader command", false, "grub2", "post-bootloader", false},
+		{"overlay with a post-bootloader command", true, "", "post-bootloader", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := LoadAndMergeTemplate(write(t, tt.overlay, tt.provider, tt.stage))
+			if tt.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "systemd-boot") {
+					t.Fatalf("LoadAndMergeTemplate() err = %v, want a systemd-boot stage error", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("LoadAndMergeTemplate() err = %v, want nil", err)
+			}
+		})
+	}
+}

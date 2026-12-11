@@ -424,7 +424,7 @@
    hard error — raised at preflight, before any package is installed or
    removed — on a non-GRUB2 baseline (including a UKI baseline).
 
-   See [`image-templates/ubuntu24/ubuntu24-x86_64-overlay-replace-kernel-raw.yml`](https://github.com/open-edge-platform/image-composer-tool/blob/main/image-templates/ubuntu24/ubuntu24-x86_64-overlay-replace-kernel-raw.yml)
+   See [`image-templates/ubuntu24/ubuntu24-x86_64-overlay-replace-kernel-raw.yml`](https://github.com/open-edge-platform/image-composer-tool/blob/ICT_Release_2026.2/image-templates/ubuntu24/ubuntu24-x86_64-overlay-replace-kernel-raw.yml)
    for an example. This supersedes the previous restriction (see 2026.1)
    that in-place kernel-image replacement was always blocked.
 
