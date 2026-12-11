@@ -384,6 +384,14 @@
 
 *Build and package resolution*
 
+- The Debian package resolver no longer pulls in a lower-priority package
+  when an unversioned dependency is already provided by a selected package
+  from a higher-priority repository. Previously an exact-name match won over
+  `Provides`, so a dependency such as `mesa-va-drivers` pulled in Ubuntu's
+  own `mesa-va-drivers`, whose exact `mesa-libgallium` version then replaced
+  the higher-priority repository's build and made the Ubuntu 26.04 EdgePack
+  images fail to install. Versioned dependencies and providers of equal or
+  lower priority resolve as before.
 - Raw image builds failed when a package's post-install script built for
   `uname -r`, as the Edge Pack 2026.3 `edge-*-dkms` packages do. Inside the
   build chroot `uname -r` reports the build host's kernel, so those scripts
