@@ -676,7 +676,26 @@ Each entry defines one output format:
 | Field | Type | Required | Valid Values | Description |
 |-------|------|----------|--------------|-------------|
 | `type` | string | **Yes** | `raw`, `qcow2`, `vhd`, `vhdx`, `vmdk`, `vdi`, `tar` | Output image format |
-| `compression` | string | No | `gz`, `gzip`, `xz`, `zstd`, `bz2` | Compression to apply |
+| `compression` | string | No | `gz`, `gzip`, `xz`, `zstd`, `bz2` | Compression to apply to the finished file |
+| `clusterCompression` | boolean | No | `true`, `false` (default `true`) | `qcow2` only. Compress the clusters inside the qcow2 file. Set `false` for a plain qcow2 |
+
+`compression` and `clusterCompression` are different. `compression` compresses the finished file
+(for example `image.qcow2.gz`). `clusterCompression` is qemu-img's own compression inside the qcow2
+file, which keeps the file a valid qcow2.
+
+With `clusterCompression: false`, ICT writes the qcow2 with plain `qemu-img convert -O qcow2`: no
+compressed clusters, the default cluster size and no lazy refcounts. Use it for tools that read the
+qcow2 with their own reader and cannot decompress clusters. QEMU reads both forms.
+
+On any other image type the option is ignored with a warning. WSL2 templates are stricter: their
+artifact list accepts only `type` and `compression`, so `clusterCompression` fails validation there.
+
+```yaml
+disk:
+  artifacts:
+    - type: qcow2
+      clusterCompression: false   # plain qcow2, no compressed clusters
+```
 
 #### `disk.partitions[]`
 
@@ -1177,23 +1196,43 @@ systemConfig:
 
 #### `systemConfig.configurations[]`
 
-Shell commands executed inside the chroot during the configuration stage.
+Shell commands executed inside the chroot of the image being built.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `cmd` | string | Shell command to execute |
+| `cmd` | string | Shell command to execute. Required. |
+| `stage` | string | When to run the command: `""` (default) or `post-bootloader`. |
+
+`stage` accepts only those two values, and an entry with any other key, or without `cmd`, is
+rejected when the template is loaded.
+
+- **default (no `stage`)**: the command runs with the system configuration, after the packages are
+  installed and before the bootloader and initramfs are built.
+- **`stage: post-bootloader`**: the command runs after the bootloader and initramfs are built, the
+  last point where the image's content can change (the SBOM, read-only root, disk encryption, UKI
+  and image signing follow). Use it for installers that rebuild the initramfs or read the boot
+  partition.
+- Commands of one stage run in the order they are listed.
+- `post-bootloader` is rejected with the `systemd-boot` bootloader (its initramfs and EFI bootloader
+  are built later, in the UKI step) and in rootfs and initrd builds (they install no bootloader).
+- Overlay builds run `post-bootloader` commands after the GRUB configuration is regenerated and the
+  additional files are copied.
+- `configurations[].stage` is a different key from `additionalFiles[].stage` (`pre-initramfs`).
 
 ```yaml
 systemConfig:
   configurations:
     - cmd: systemctl enable docker
     - cmd: echo "BuildDate=$(date)" >> /etc/image-info
+    - cmd: /opt/vendor/install.sh
+      stage: post-bootloader   # needs the bootloader and initramfs to exist
 ```
 
 `configurations` run after the `provisioning`, `cloudInit`, and `aptPolicy`
 sections are applied, so a command can still adjust their result. The `proxy`
-section is written after `configurations`, so build-time commands such as
-`apt-get install` use the build host's network, not the deployment-site proxy.
+section is written after all `configurations` commands, including `post-bootloader` ones, so
+build-time commands such as `apt-get install` use the build host's network, not the
+deployment-site proxy.
 
 #### `systemConfig.proxy`
 
@@ -1410,7 +1449,7 @@ on a host running the target OS and kernel. At build time ICT installs the
 Debian packages and apt repositories that output lists; on first boot
 `openedge-cli install` completes the remaining installation. The interface is
 described in the
-[OEP Installer interface specification](../../architecture-decision-record/oep-installer-sbom-interface.md).
+[OEP Installer interface specification](https://github.com/open-edge-platform/image-composer-tool/blob/main/docs/architecture-decision-record/oep-installer-sbom-interface.md).
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
@@ -1848,8 +1887,8 @@ and `yaml` (the two merged — what the build runs), which the Review step
 presents as "Your changes", "Base template" and "Resolved". A selection with no
 overrides generates no delta, so only `yaml` is returned.
 
-See [ADR: Advanced mode template modification via
-extends](../../architecture-decision-record/adr-web-ui-advanced-mode-extends.md)
+See
+[ADR: Advanced mode template modification via extends](https://github.com/open-edge-platform/image-composer-tool/blob/main/docs/architecture-decision-record/adr-web-ui-advanced-mode-extends.md)
 for the full design rationale, including why an image-type override is not
 supported the same way.
 
@@ -1920,9 +1959,9 @@ cannot, the step reports it as unreadable, as for a catalogued repository.
 
 ### See Also
 
-- [ADR: template `extends`](../../architecture-decision-record/adr-template-extends.md) — design rationale and full validation matrix
-- [ADR: package picker UX](../../architecture-decision-record/adr-package-picker-ux.md) — the Advanced tab's repository and package selection design
-- [ADR: Advanced mode template modification via extends](../../architecture-decision-record/adr-web-ui-advanced-mode-extends.md) — how the web UI applies overrides through a generated delta
+- [ADR: template `extends`](https://github.com/open-edge-platform/image-composer-tool/blob/main/docs/architecture-decision-record/adr-template-extends.md) — design rationale and full validation matrix
+- [ADR: package picker UX](https://github.com/open-edge-platform/image-composer-tool/blob/main/docs/architecture-decision-record/adr-package-picker-ux.md) — the Advanced tab's repository and package selection design
+- [ADR: Advanced mode template modification via extends](https://github.com/open-edge-platform/image-composer-tool/blob/main/docs/architecture-decision-record/adr-web-ui-advanced-mode-extends.md) — how the web UI applies overrides through a generated delta
 - [Resolve Command](./image-composer-tool-cli-specification.md#resolve-command) — CLI reference for `image-composer-tool resolve`
 - [Template Merge Behavior](#template-merge-behavior) — the two-layer user↔default merge rules an extends chain reuses at every level
 

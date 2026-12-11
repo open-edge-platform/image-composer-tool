@@ -1151,6 +1151,9 @@ func LoadAndMergeTemplate(templatePath string) (*ImageTemplate, error) {
 		if err := userMerged.validateBaseline(); err != nil {
 			return nil, fmt.Errorf("merged template is invalid: %w", err)
 		}
+		if err := userMerged.CheckPostBootloaderSupport(); err != nil {
+			return nil, fmt.Errorf("merged template is invalid: %w", err)
+		}
 		if err := userMerged.finalizeProvisioning(); err != nil {
 			return nil, fmt.Errorf("merged template is invalid: %w", err)
 		}
@@ -1170,6 +1173,11 @@ func LoadAndMergeTemplate(templatePath string) (*ImageTemplate, error) {
 	// parent). foldChain always clears Extends, so this is the authoritative,
 	// final-mode check for a genuine create-mode build.
 	if err := mergedTemplate.validateBaseline(); err != nil {
+		return nil, fmt.Errorf("merged template is invalid: %w", err)
+	}
+	// Overlay builds returned above: they run every command in order and install no
+	// bootloader, so this applies to create mode only.
+	if err := mergedTemplate.CheckPostBootloaderSupport(); err != nil {
 		return nil, fmt.Errorf("merged template is invalid: %w", err)
 	}
 	if err := mergedTemplate.finalizeProvisioning(); err != nil {
