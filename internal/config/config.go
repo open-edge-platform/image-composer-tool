@@ -35,6 +35,18 @@ type TargetInfo struct {
 type ArtifactInfo struct {
 	Type        string `yaml:"type"`
 	Compression string `yaml:"compression"`
+	// ClusterCompression is qcow2-only. It controls qemu-img's own cluster
+	// compression inside the qcow2 file, which is separate from Compression
+	// (gzip/xz/zstd of the finished file). Unset or true keeps the historical
+	// compressed qcow2; false writes a plain qcow2 for readers that cannot
+	// decompress clusters.
+	ClusterCompression *bool `yaml:"clusterCompression,omitempty"`
+}
+
+// UseClusterCompression reports whether a qcow2 artifact is written with
+// compressed clusters. It is true unless the template sets it to false.
+func (a ArtifactInfo) UseClusterCompression() bool {
+	return a.ClusterCompression == nil || *a.ClusterCompression
 }
 
 type DiskSelectionPolicy struct {

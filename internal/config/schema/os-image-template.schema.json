@@ -124,6 +124,10 @@
                 "type": "string",
                 "description": "Compression format (optional)",
                 "enum": ["gz", "gzip", "xz", "zstd", "bz2"]
+              },
+              "clusterCompression": {
+                "type": "boolean",
+                "description": "qcow2 only: compress the clusters inside the qcow2 file (default true). Set false for a plain qcow2 that readers without decompression support can open. Separate from 'compression', which compresses the finished file."
               }
             },
             "required": ["type"],

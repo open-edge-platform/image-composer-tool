@@ -37,8 +37,12 @@ func (imageConvert *ImageConvert) ConvertImageFile(filePath string, template *co
 	if diskConfig.Artifacts != nil {
 		if len(diskConfig.Artifacts) > 0 {
 			for _, artifact := range diskConfig.Artifacts {
+				// Checked before the raw/non-raw split so a raw artifact reports it too.
+				if artifact.ClusterCompression != nil && artifact.Type != "qcow2" {
+					log.Warnf("Ignoring clusterCompression for %s artifact: it applies to qcow2 only", artifact.Type)
+				}
 				if artifact.Type != "raw" {
-					outputFilePath, err := convertImageFile(filePath, artifact.Type)
+					outputFilePath, err := convertImageFileWithOptions(filePath, artifact.Type, artifact.UseClusterCompression())
 					if err != nil {
 						return fmt.Errorf("failed to convert image file: %w", err)
 					}
@@ -209,7 +213,15 @@ func ConvertImageToRaw(filePath, outputDir string) (string, error) {
 	return outputFilePath, nil
 }
 
+// convertImageFile converts with the default options (compressed qcow2 clusters).
 func convertImageFile(filePath, imageType string) (string, error) {
+	return convertImageFileWithOptions(filePath, imageType, true)
+}
+
+// convertImageFileWithOptions converts filePath to imageType. clusterCompression
+// applies to qcow2 only: true writes compressed clusters (smaller file); false
+// writes a plain qcow2 for readers that cannot decompress clusters.
+func convertImageFileWithOptions(filePath, imageType string, clusterCompression bool) (string, error) {
 	var cmdStr string
 
 	fileDir := filepath.Dir(filePath)
@@ -251,7 +263,14 @@ func convertImageFile(filePath, imageType string) (string, error) {
 	case "vhdx":
 		cmdStr = fmt.Sprintf("qemu-img convert -O vhdx -- %s %s", src, dst)
 	case "qcow2":
-		cmdStr = fmt.Sprintf("qemu-img convert -O qcow2 -c -S 4k -p -o cluster_size=2M,lazy_refcounts=on -- %s %s", src, dst)
+		if clusterCompression {
+			cmdStr = fmt.Sprintf("qemu-img convert -O qcow2 -c -S 4k -p -o cluster_size=2M,lazy_refcounts=on -- %s %s", src, dst)
+		} else {
+			// Plain qcow2: no compressed clusters, default cluster size, no lazy
+			// refcounts, for readers (for example an offline provisioning tool with
+			// its own qcow2 reader) that cannot decompress clusters.
+			cmdStr = fmt.Sprintf("qemu-img convert -O qcow2 -S 4k -p -- %s %s", src, dst)
+		}
 	case "vmdk":
 		cmdStr = fmt.Sprintf("qemu-img convert -O vmdk -- %s %s", src, dst)
 	case "vdi":

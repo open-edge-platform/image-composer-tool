@@ -675,7 +675,26 @@ Each entry defines one output format:
 | Field | Type | Required | Valid Values | Description |
 |-------|------|----------|--------------|-------------|
 | `type` | string | **Yes** | `raw`, `qcow2`, `vhd`, `vhdx`, `vmdk`, `vdi`, `tar` | Output image format |
-| `compression` | string | No | `gz`, `gzip`, `xz`, `zstd`, `bz2` | Compression to apply |
+| `compression` | string | No | `gz`, `gzip`, `xz`, `zstd`, `bz2` | Compression to apply to the finished file |
+| `clusterCompression` | boolean | No | `true`, `false` (default `true`) | `qcow2` only. Compress the clusters inside the qcow2 file. Set `false` for a plain qcow2 |
+
+`compression` and `clusterCompression` are different. `compression` compresses the finished file
+(for example `image.qcow2.gz`). `clusterCompression` is qemu-img's own compression inside the qcow2
+file, which keeps the file a valid qcow2.
+
+With `clusterCompression: false`, ICT writes the qcow2 with plain `qemu-img convert -O qcow2`: no
+compressed clusters, the default cluster size and no lazy refcounts. Use it for tools that read the
+qcow2 with their own reader and cannot decompress clusters. QEMU reads both forms.
+
+On any other image type the option is ignored with a warning. WSL2 templates are stricter: their
+artifact list accepts only `type` and `compression`, so `clusterCompression` fails validation there.
+
+```yaml
+disk:
+  artifacts:
+    - type: qcow2
+      clusterCompression: false   # plain qcow2, no compressed clusters
+```
 
 #### `disk.partitions[]`
 
