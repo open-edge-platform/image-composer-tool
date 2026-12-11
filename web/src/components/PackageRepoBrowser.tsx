@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore, confirmRepoRelease, type AddedPackage } from '../store'
 import { api } from '../api/client'
 import type { PackageRepo, PackageSearchResult } from '../api/types'
@@ -412,6 +412,10 @@ function MergedPane({
       .filter((name) => !elsewhere.includes(name) && !resolvesElsewhere.includes(name) && !removedHere.includes(name))
     const floating = candidates.filter((name) => baseLock.info(name).currentIsFloating)
     const templateKey = templateNamesKey
+    // The store replaces this list whenever a package is removed or restored,
+    // so a change by the time the answer lands, a remove and restore included,
+    // shows as a different list.
+    const removedAtDispatch = useStore.getState().removedPackages
     setPinning(true)
     setPinNotice(null)
     // The newest version in the browsed repo, so every pin this sets is one
@@ -466,15 +470,17 @@ function MergedPane({
         const pins = current
           .filter((p) => dispatched.includes(p) && found[p.name])
           .map((p) => ({ ...p, version: found[p.name].version, repo: found[p.name].repository }))
-        const templatePins = planTemplatePins(
-          dispatchedTemplate,
-          templateKey,
-          current,
-          found,
-          keptUnpinned,
-          resolvedFrom,
-          uncheckedNotice,
-        )
+        // Template packages removed or restored meanwhile would get this
+        // answer's version over the template's own entry; leave them all.
+        const removalsChanged = useStore.getState().removedPackages !== removedAtDispatch
+        const templatePins = removalsChanged
+          ? []
+          : planTemplatePins(dispatchedTemplate, templateKey, current, found, keptUnpinned, resolvedFrom, uncheckedNotice)
+        if (removalsChanged && dispatchedTemplate.length > 0) {
+          setPinNotice(
+            "Template packages were removed or restored while checking, so the template's packages were left as they were. Try again to update them.",
+          )
+        }
         const all = [...pins, ...templatePins]
         if (all.length > 0) {
           setPackages(all)
@@ -669,6 +675,10 @@ function MergedPane({
   const elsewhere = pinnedElsewhere(lockedRows, baseLock)
   // Template packages removed in Author mode: listed (to put back) but never
   // updated.
+  // Only a template entry naming the package can be removed: one it matches
+  // through a glob such as linux-firmware-* stays, since a saved template
+  // keeps glob entries as written.
+  const namedInTemplate = useMemo(() => new Set(baseLock.concreteNames), [baseLock.concreteNames])
   const removedHere = authoring ? lockedRows.map((r) => r.name).filter((name) => removedPackages.includes(name)) : []
   // Unpinned template packages a build takes from another repo, as far as the
   // live cache knows: not counted, and not updated, here.
@@ -962,10 +972,10 @@ function MergedPane({
                   repoLabelFor={repoLabelFor}
                   selection={addedPackages.find((p) => p.name === h.name)}
                   locked={lock.locked}
-                  removable={authoring && lock.locked}
+                  removable={authoring && lock.locked && namedInTemplate.has(h.name)}
                   removed={authoring && lock.locked && removedPackages.includes(h.name)}
                   onRevert={
-                    authoring && lock.locked
+                    authoring && lock.locked && namedInTemplate.has(h.name)
                       ? () =>
                           removePackage(h.name, {
                             releaseRepo: confirmRepoRelease(addedPackages, repoLabelFor, [h.name], isProtectedRepo),

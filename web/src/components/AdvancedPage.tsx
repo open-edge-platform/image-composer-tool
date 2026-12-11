@@ -119,6 +119,17 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
   // flight.
   const [lastTemplateRepos, setLastTemplateRepos] = useState<string[]>([])
   const [lastTemplateOnlyRepos, setLastTemplateOnlyRepos] = useState<PackageRepo[]>([])
+  // The matched template's own text (ComposeResponse.templateYaml) from the
+  // last successful compose: undefined when the server sent none, null before
+  // one lands for this selection. Held so Author mode stays on, with its
+  // removals and package actions, while a recompose for an override is in
+  // flight; it depends on the selection, not on the overrides.
+  const [lastTemplateYaml, setLastTemplateYaml] = useState<string | undefined | null>(null)
+  // The generated delta from the last successful compose ('' with no
+  // overrides), and the packages and repos it was composed for. Author mode
+  // takes the repositories and DKMS switch new packages need from it, so it
+  // is used only while those still match.
+  const [lastDelta, setLastDelta] = useState<{ key: string; yaml: string } | null>(null)
   // The Edge Pack for the selected OS, for the same check. Fetched here rather
   // than taken from the Packages step, which unmounts once the wizard moves on
   // and starts each visit with nothing loaded. Keyed by OS so a stale pack is
@@ -141,6 +152,8 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
   // place of the use case's own template. It stays in use only while the
   // selection still resolves to the template it was opened against.
   const selectCombination = useStore((s) => s.selectCombination)
+  // The file saved last, kept while the same template stays selected.
+  const [authorSaved, setAuthorSaved] = useState<{ template: string; file: SavedFile; text: string } | null>(null)
   const [opened, setOpened] = useState<{ template: string; text: string; name: string } | null>(null)
   const [openMessage, setOpenMessage] = useState<{ error: boolean; text: string } | null>(null)
   const matchedTemplate = opts?.matched?.template
@@ -149,8 +162,18 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
     if (opened && matchedTemplate && opened.template !== matchedTemplate) {
       setOpened(null)
       setOpenMessage(null)
+      // The file stays bound to the opened template: the next Save asks.
+      setAuthorSaved(null)
     }
   }, [opened, matchedTemplate])
+  // Opening or closing a file changes the template's own text, as a new
+  // selection does: Author mode waits for the compose of the new one.
+  const openedText = openedActive ? opened?.text : undefined
+  useEffect(() => {
+    setLastTemplateYaml(null)
+    setLastDelta(null)
+    setOverlay(false)
+  }, [openedText])
 
   // Every field the Target step requires, by label, that is still empty. SKU and
   // Kernel only count when the cascade offers them — the selectors are hidden
@@ -239,6 +262,8 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
     setLastBasePackages(null)
     setLastTemplateRepos([])
     setLastTemplateOnlyRepos([])
+    setLastTemplateYaml(null)
+    setLastDelta(null)
     setOverlay(false)
     setOEPInstallerToken('')
     setLastOEPInstaller(undefined)
@@ -246,6 +271,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
 
   const packagesKey = useMemo(() => addedPackages.map(encodePackage).sort().join('\n'), [addedPackages])
   const reposKey = useMemo(() => [...enabledRepos].sort().join('\n'), [enabledRepos])
+  const deltaKey = packagesKey + '\0' + reposKey
 
   // Serialised for the same reason packages are keyed on their joined encoding:
   // the model is a fresh object on every edit, so memoising on it directly would
@@ -328,6 +354,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
     if (!active || !complete) return
     let cancelled = false
     setLoading(true)
+    const key = deltaKey
     api
       .compose(composeReq)
       .then((r) => {
@@ -338,6 +365,8 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
           setLastBasePackages(r.basePackages ?? [])
           setLastTemplateRepos(r.templateRepos ?? [])
           setLastTemplateOnlyRepos(r.templateOnlyRepos ?? [])
+          setLastTemplateYaml(r.templateYaml)
+          setLastDelta({ key, yaml: r.deltaYaml ?? '' })
           setLastOEPInstaller(r.oepInstaller)
           // Seed the editable image name and disk layout from the resolved
           // template (both no-ops once the user has edited — guarded by the
@@ -355,24 +384,25 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
     return () => {
       cancelled = true
     }
-  }, [active, complete, composeReq])
+  }, [active, complete, composeReq, deltaKey])
 
   // Overlay mode is read from a compose of the bare selection, not from the
   // compose above: that one carries the user's overrides, and the overrides
   // an overlay cannot take (Edge Pack packages kept from another template on
   // the same OS) are exactly what make it fail. Learning the mode from it would
-  // leave the safeguards off in the one case they are for.
+  // leave the safeguards off in the one case they are for. An opened file
+  // stands in for the template here too: its own baseline decides the mode.
   useEffect(() => {
     if (!active || !complete) return
     let cancelled = false
     api
-      .compose(selection)
+      .compose({ ...selection, templateYaml: openedText })
       .then((r) => { if (!cancelled) setOverlay(!!r.summary.baseImage) })
       .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [active, complete, selection])
+  }, [active, complete, selection, openedText])
 
   // Fetched once per OS. A failed fetch stores nothing, so it is told apart
   // from an OS with no Edge Pack and retried on the next step change — entering
@@ -466,6 +496,12 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
       // In Author mode the edited template is what gets built: every change is
       // already in its text, so only the logins from the dialog ride along.
       const authored = authoring && authorEdit && 'text' in authorEdit ? authorEdit.text : undefined
+      // Never fall back to the Customize build in Author mode: it would drop
+      // the removals and other edits only the authored text carries.
+      if (author && !authorProblem && authored === undefined) {
+        setError("The edited template isn't ready yet. Wait for the preview to finish, then try again.")
+        return
+      }
       const buildReq: ComposeRequest =
         authored !== undefined
           ? {
@@ -541,33 +577,41 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
   // which the server sends only when authoring is allowed, and works only on a
   // template that doesn't extend another.
   const author = advancedMode === 'author'
-  const authorProblem = author && composed ? authoringProblem(composed.templateYaml) : null
-  const authoring = author && !!composed?.templateYaml && !authorProblem
-  // The file saved last, kept while the same template stays selected.
-  const [authorSaved, setAuthorSaved] = useState<{ template: string; file: SavedFile; text: string } | null>(null)
+  const authorProblem = author && lastTemplateYaml !== null ? authoringProblem(lastTemplateYaml) : null
+  const authoring = author && !!lastTemplateYaml && !authorProblem
   const authorEdit = useMemo((): { text: string; baseline: string } | { error: string } | null => {
-    if (!authoring || !composed?.templateYaml) return null
+    // Independent of `composed`, which a recompose clears: the edited text
+    // must not vanish while a login refresh is in flight.
+    const authorDelta = lastDelta?.key === deltaKey ? lastDelta.yaml : null
+    if (!authoring || !lastTemplateYaml || !matchedTemplate || authorDelta === null) return null
     try {
       // The repositories new packages need come from the generated delta,
-      // which already maps the enabled repos to packageRepositories entries.
-      const delta = deltaYaml ? (parseYaml(deltaYaml) as { packageRepositories?: Record<string, unknown>[] }) : null
-      const text = applyAuthorEdits(composed.templateYaml, {
+      // which already maps the enabled repos to packageRepositories entries,
+      // and so does the DKMS switch an Edge Pack package needs.
+      const delta = authorDelta
+        ? (parseYaml(authorDelta) as {
+            packageRepositories?: Record<string, unknown>[]
+            systemConfig?: { dkms?: { enabled?: boolean } }
+          })
+        : null
+      const text = applyAuthorEdits(lastTemplateYaml, {
         packages: addedPackages,
         removed: removedPackages,
         imageName: imageNameEdited ? imageName : undefined,
         baseImage: baseImageEdited && baseImage.trim() ? baseImage.trim() : undefined,
         disk: diskEdited && disk ? toDiskConfig(disk, { overlay }) : undefined,
         repos: delta?.packageRepositories,
-        basedOn: composed.template,
+        basedOn: matchedTemplate,
+        enableDkms: delta?.systemConfig?.dkms?.enabled === true,
       })
       // The template as it would save with no changes, recording basedOn, so
       // that alone doesn't count as a change.
-      const baseline = applyAuthorEdits(composed.templateYaml, { packages: [], removed: [], basedOn: composed.template })
+      const baseline = applyAuthorEdits(lastTemplateYaml, { packages: [], removed: [], basedOn: matchedTemplate })
       return { text, baseline }
     } catch (e) {
       return { error: (e as Error).message }
     }
-  }, [authoring, composed?.templateYaml, deltaYaml, addedPackages, removedPackages, imageNameEdited, imageName, baseImageEdited, baseImage, diskEdited, disk, overlay])
+  }, [authoring, lastTemplateYaml, matchedTemplate, lastDelta, deltaKey, addedPackages, removedPackages, imageNameEdited, imageName, baseImageEdited, baseImage, diskEdited, disk, overlay])
 
   // Opens a template from the user's machine. Its metadata.basedOn names the
   // template it was authored from, which selects the matching use case; a
@@ -638,6 +682,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
                 onClick={() => {
                   setOpened(null)
                   setOpenMessage(null)
+                  setAuthorSaved(null)
                   if (opts?.matched) selectCombination(opts.matched)
                 }}
                 className="flex h-5 w-5 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-red-600"

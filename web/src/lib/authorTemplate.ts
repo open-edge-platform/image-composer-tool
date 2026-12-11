@@ -7,7 +7,7 @@
 // spacing, quoting), so a saved template differs from the original only where
 // the user changed it.
 
-import { isMap, isScalar, isSeq, parseDocument, stringify, type Document, type Node, type Pair, type Scalar } from 'yaml'
+import { isMap, isScalar, isSeq, parse, parseDocument, stringify, type Document, type Node, type Pair, type Scalar } from 'yaml'
 import { encodePackage, type AddedPackage } from '../store'
 
 export interface AuthorEdits {
@@ -18,6 +18,10 @@ export interface AuthorEdits {
   removed: string[]
   // Set only when the user edited it.
   imageName?: string
+  // Turn on systemConfig.dkms, keeping its other settings, as the generated
+  // delta does for an Edge Pack package: without it their kernel modules
+  // aren't built.
+  enableDkms?: boolean
   // An overlay template's base image, set only when the user edited it: a
   // path (baseline.source.path) or an https URL (baseline.source.url).
   baseImage?: string
@@ -82,11 +86,14 @@ function topPair(doc: Document, key: string): Pair<Scalar, unknown> | undefined 
 }
 
 // A scalar written back in the style it was written in, so a pin stays quoted
-// when it was quoted.
+// when it was quoted. A plain one stays plain only if YAML reads it back as the
+// same string: true, null or 123 would otherwise become a boolean, null or
+// number.
 function scalarText(node: Scalar, value: string): string {
   if (node.type === 'QUOTE_DOUBLE') return JSON.stringify(value)
   if (node.type === 'QUOTE_SINGLE') return `'${value.replace(/'/g, "''")}'`
-  return /^[\w.+~:@/-]+$/.test(value) && !/^[-:]/.test(value) ? value : JSON.stringify(value)
+  const plain = /^[\w.+~:@/-]+$/.test(value) && !/^[-:]/.test(value) && parse(value) === value
+  return plain ? value : JSON.stringify(value)
 }
 
 // A YAML block for `value`, each line indented by `indent` spaces.
@@ -108,6 +115,12 @@ function splices(text: string, doc: Document, edits: AuthorEdits): Splice[] | nu
   if (removed.size > 0 || picks.size > 0) {
     const seq = blockNode(doc.getIn(['systemConfig', 'packages'], true))
     if (!seq || !isSeq(seq) || seq.items.length === 0) return null
+    // Removing every entry would leave `packages:` with no value (null), which
+    // the schema rejects; the fallback writes an empty list instead.
+    const kept = seq.items.filter(
+      (item) => !(isScalar(item) && typeof item.value === 'string' && removed.has(packageEntryName(item.value) ?? '')),
+    )
+    if (kept.length === 0 && [...picks.keys()].every((n) => removed.has(n))) return null
     for (const item of seq.items) {
       if (!isScalar(item) || typeof item.value !== 'string' || !item.range) continue
       const name = packageEntryName(item.value)
@@ -172,6 +185,9 @@ function splices(text: string, doc: Document, edits: AuthorEdits): Splice[] | nu
     out.push({ start: lineStart(text, pair.key.range[0]), end: value.range[2], text: stringify({ disk: edits.disk }, { lineWidth: 0 }) })
   }
 
+  // Turning DKMS on is left to the fallback unless it already is on.
+  if (edits.enableDkms && doc.getIn(['systemConfig', 'dkms', 'enabled']) !== true) return null
+
   if (edits.repos?.length) {
     const pair = topPair(doc, 'packageRepositories')
     if (!pair) {
@@ -179,24 +195,24 @@ function splices(text: string, doc: Document, edits: AuthorEdits): Splice[] | nu
       const lead = text.endsWith('\n') ? '\n' : '\n\n'
       const repos = edits.repos.filter((r, i, all) => all.findIndex((o) => o.url === r.url && o.codename === r.codename) === i)
       out.push({ start: text.length, end: text.length, text: lead + 'packageRepositories:\n' + block(repos, 2) })
-      return out
-    }
-    const seq = blockNode(pair.value)
-    if (!seq || !isSeq(seq) || seq.items.length === 0) return null
-    const key = (r: { url?: unknown; codename?: unknown }) => `${r.url ?? ''} ${r.codename ?? ''}`
-    const have = new Set(seq.items.filter(isMap).map((m) => key({ url: m.get('url'), codename: m.get('codename') })))
-    const fresh: Record<string, unknown>[] = []
-    for (const repo of edits.repos) {
-      if (have.has(key(repo))) continue
-      have.add(key(repo))
-      fresh.push(repo)
-    }
-    const first = seq.items[0] as Node
-    if (fresh.length > 0 && first.range) {
-      const dash = first.range[0] - lineStart(text, first.range[0]) - 2
-      const at = seq.range[2]
-      const lead = text[at - 1] === '\n' ? '' : '\n'
-      out.push({ start: at, end: at, text: lead + block(fresh, dash) })
+    } else {
+      const seq = blockNode(pair.value)
+      if (!seq || !isSeq(seq) || seq.items.length === 0) return null
+      const key = (r: { url?: unknown; codename?: unknown }) => `${r.url ?? ''} ${r.codename ?? ''}`
+      const have = new Set(seq.items.filter(isMap).map((m) => key({ url: m.get('url'), codename: m.get('codename') })))
+      const fresh: Record<string, unknown>[] = []
+      for (const repo of edits.repos) {
+        if (have.has(key(repo))) continue
+        have.add(key(repo))
+        fresh.push(repo)
+      }
+      const first = seq.items[0] as Node
+      if (fresh.length > 0 && first.range) {
+        const dash = first.range[0] - lineStart(text, first.range[0]) - 2
+        const at = seq.range[2]
+        const lead = text[at - 1] === '\n' ? '' : '\n'
+        out.push({ start: at, end: at, text: lead + block(fresh, dash) })
+      }
     }
   }
 
@@ -267,6 +283,9 @@ function applyViaDocument(doc: Document, edits: AuthorEdits): string {
     }
   }
   if (edits.imageName !== undefined) doc.setIn(['image', 'name'], edits.imageName)
+  if (edits.enableDkms && doc.getIn(['systemConfig', 'dkms', 'enabled']) !== true) {
+    doc.setIn(['systemConfig', 'dkms', 'enabled'], true)
+  }
   if (edits.baseImage !== undefined) {
     const isURL = edits.baseImage.includes('://')
     doc.setIn(['baseline', 'source', isURL ? 'url' : 'path'], edits.baseImage)

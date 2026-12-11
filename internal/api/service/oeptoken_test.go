@@ -274,3 +274,19 @@ func TestStartBuildRejectsOversizedOEPToken(t *testing.T) {
 		t.Errorf("token at the limit: build got %d characters, want %d", len(got), len(token))
 	}
 }
+
+// TestStartBuildTokenFailureRemovesDelta: a token that can't be stored stops
+// the build before it exists, so the delta written for it goes too.
+func TestStartBuildTokenFailureRemovesDelta(t *testing.T) {
+	s, _ := newOEPTokenTestService(t)
+	// A file where the token directory goes, so it can't be created.
+	if err := os.WriteFile(filepath.Join(s.cfg.WorkDir, oepTokenDirName), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sel := oepSelection
+	sel.Packages = []string{"htop"}
+	if _, err := s.StartBuild(BuildRequest{Compose: &sel, OEPInstallerToken: "github_pat_x"}); err == nil {
+		t.Fatal("StartBuild succeeded without a token directory")
+	}
+	assertNoLeakedDeltas(t, s.cfg.TemplatesDir)
+}
