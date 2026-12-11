@@ -111,6 +111,10 @@ export interface ArtifactModel {
   key: string
   type: string
   compression: string
+  // qcow2 only. Not editable here: it is carried so an edit of another disk field
+  // does not drop a template's `clusterCompression: false` (a plain qcow2).
+  // undefined means "not set", which keeps the default (compressed clusters).
+  clusterCompression?: boolean
 }
 
 export interface DiskModel {
@@ -229,7 +233,12 @@ export function diskFromObject(d: Record<string, unknown>): DiskModel {
     partitionTableType: table === 'mbr' ? 'mbr' : 'gpt',
     extendLastPartitionToFillDisk: d.extendLastPartitionToFillDisk === true,
     artifacts: (Array.isArray(d.artifacts) ? (d.artifacts as Record<string, unknown>[]) : []).map(
-      (a) => ({ key: nextKey('art'), type: str(a.type), compression: str(a.compression) }),
+      (a) => ({
+        key: nextKey('art'),
+        type: str(a.type),
+        compression: str(a.compression),
+        ...(typeof a.clusterCompression === 'boolean' ? { clusterCompression: a.clusterCompression } : {}),
+      }),
     ),
     partitions: rawParts.map(partitionFromObject),
     firstStartMiB: firstStart ?? DEFAULT_FIRST_START_MIB,
@@ -446,7 +455,11 @@ export function toDiskConfig(model: DiskModel, opts: DiskConfigOptions = {}): Re
   if (model.artifacts.length > 0) {
     disk.artifacts = model.artifacts
       .filter((a) => a.type !== '')
-      .map((a) => (a.compression ? { type: a.type, compression: a.compression } : { type: a.type }))
+      .map((a) => ({
+        type: a.type,
+        ...(a.compression ? { compression: a.compression } : {}),
+        ...(a.clusterCompression !== undefined ? { clusterCompression: a.clusterCompression } : {}),
+      }))
   }
   if (model.size) disk.size = model.size
   if (model.maxSize) disk.maxSize = model.maxSize

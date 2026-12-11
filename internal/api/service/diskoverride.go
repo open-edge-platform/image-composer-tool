@@ -45,6 +45,10 @@ type DiskPolicyOverride struct {
 type DiskArtifactOverride struct {
 	Type        string `yaml:"type"`
 	Compression string `yaml:"compression,omitempty"`
+	// ClusterCompression is qcow2-only and a pointer so "unset" (the default,
+	// compressed) survives the round trip: writing false explicitly means a plain
+	// qcow2, which is different from omitting it.
+	ClusterCompression *bool `yaml:"clusterCompression,omitempty"`
 }
 
 // DiskPartitionOverride is one entry of disk.partitions[]. Field order matches
@@ -263,6 +267,12 @@ func validateDiskArtifacts(arts []DiskArtifactOverride, imageType string) error 
 	case "wsl2":
 		if len(arts) == 0 {
 			return fmt.Errorf("a wsl2 image requires one tar artifact with gz compression")
+		}
+		for i, a := range arts {
+			if a.ClusterCompression != nil {
+				return fmt.Errorf("output artifact %d: clusterCompression applies to qcow2 only, "+
+					"a wsl2 image accepts only type and compression", i+1)
+			}
 		}
 		return validateArtifactSet(arts, wsl2ArtifactTypes, wsl2Compressions, true)
 	default:

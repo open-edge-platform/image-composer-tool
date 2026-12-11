@@ -5439,3 +5439,23 @@ func TestResolvedKernelPackagesRoundTrip(t *testing.T) {
 		t.Fatalf("LoadTemplate(true) failed: %v", err)
 	}
 }
+
+func TestArtifactInfoUseClusterCompression(t *testing.T) {
+	yes, no := true, false
+	tests := []struct {
+		name string
+		in   *bool
+		want bool
+	}{
+		{"unset defaults to compressed", nil, true},
+		{"true", &yes, true},
+		{"false", &no, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (ArtifactInfo{Type: "qcow2", ClusterCompression: tt.in}).UseClusterCompression(); got != tt.want {
+				t.Errorf("UseClusterCompression() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
