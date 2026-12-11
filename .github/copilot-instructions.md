@@ -6,6 +6,35 @@
 
 ---
 
+## Code review
+
+When performing a code review, first use the GitHub MCP server to read the
+existing review threads on this pull request, including the author's replies.
+Do not repeat a finding the author has fixed or declined with a reason,
+unless the code at that location has changed since the reply.
+
+Be thorough on every review: examine the whole pull request and report every
+issue you can find in that pass, so that later reviews have little left to
+raise and the review closes in as few rounds as possible. On a re-review,
+concentrate on the changes since your last review; raise a new point on
+unchanged code only if it is a real defect.
+
+When a pull request changes behaviour, check that the documentation it
+touches (docs/, release notes, CLI spec, template docs) still matches the
+code, and report any mismatch; see the documentation table in AGENTS.md.
+
+For each finding, state the input or sequence of events that triggers it.
+If it depends on how an external tool behaves (OpenSSH, GNU coreutils,
+sudo), say which behaviour you are assuming so the author can check it.
+
+Do not flag these; they are deliberate or already verified:
+
+- `go.mod` targets Go 1.26: each loop iteration has its own variable, so `t.Parallel()` subtests need no `tt := tt`, and `fmt.Errorf` accepts several `%w` verbs.
+- The tool runs only on Linux (chroot, mounts, loop devices); Windows/macOS portability is out of scope. `os.Geteuid` still compiles everywhere.
+- `ssh` accepts options placed after the destination host (`ssh host -t cmd` allocates a TTY).
+
+---
+
 ## TL;DR for agents (read this first)
 
 1. **Plan, then act.** For any task with >1 step, create a `manage_todo_list` plan, mark items in-progress/completed as you go.
