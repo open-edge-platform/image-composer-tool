@@ -81,11 +81,12 @@ type AICacheConfig struct {
 	Dir     string `yaml:"dir,omitempty" json:"dir,omitempty"`         // Cache directory (default: ./.ai-cache)
 }
 
-// AIScoringConfig holds hybrid scoring weights for template retrieval
+// AIScoringConfig holds hybrid scoring weights for template retrieval. A
+// weight left out takes its default; 0 turns that component off.
 type AIScoringConfig struct {
-	SemanticWeight float64 `yaml:"semantic_weight,omitempty" json:"semantic_weight,omitempty"` // Embedding similarity weight (default: 0.70)
-	KeywordWeight  float64 `yaml:"keyword_weight,omitempty" json:"keyword_weight,omitempty"`   // Keyword matching weight (default: 0.20)
-	PackageWeight  float64 `yaml:"package_weight,omitempty" json:"package_weight,omitempty"`   // Package matching weight (default: 0.10)
+	SemanticWeight *float64 `yaml:"semantic_weight,omitempty" json:"semantic_weight,omitempty"` // Embedding similarity weight (default: 0.70)
+	KeywordWeight  *float64 `yaml:"keyword_weight,omitempty" json:"keyword_weight,omitempty"`   // Keyword matching weight (default: 0.20)
+	PackageWeight  *float64 `yaml:"package_weight,omitempty" json:"package_weight,omitempty"`   // Package matching weight (default: 0.10)
 }
 
 // Global singleton variables

@@ -523,6 +523,31 @@ func TestCacheModelIDIncludesServiceURL(t *testing.T) {
 	}
 }
 
+// TestCacheModelIDIncludesOllamaURL tests that embeddings from an Ollama
+// server other than the local default are cached apart.
+func TestCacheModelIDIncludesOllamaURL(t *testing.T) {
+	tests := []struct {
+		baseURL, want string
+	}{
+		{"", "nomic-embed-text"},
+		{ai.DefaultOllamaBaseURL + "/", "nomic-embed-text"},
+		{"http://gpu-box:11434", "nomic-embed-text@http://gpu-box:11434"},
+	}
+	for _, tt := range tests {
+		config := ai.DefaultConfig()
+		config.Ollama.BaseURL = tt.baseURL
+		config.Cache.Enabled = false
+
+		engine, err := NewEngine(config)
+		if err != nil {
+			t.Fatalf("NewEngine(%q): %v", tt.baseURL, err)
+		}
+		if got := engine.cacheModelID(); got != tt.want {
+			t.Errorf("cacheModelID() for %q = %q, want %q", tt.baseURL, got, tt.want)
+		}
+	}
+}
+
 // TestInitializeCachesReturnedDimensions tests that the cache records the
 // size the service returned, not the one the model name suggests.
 func TestInitializeCachesReturnedDimensions(t *testing.T) {

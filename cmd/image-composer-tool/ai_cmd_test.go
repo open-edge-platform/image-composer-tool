@@ -205,13 +205,13 @@ func TestAIConfigFromGlobal(t *testing.T) {
 			EmbeddingModel: "text-embedding-3-large",
 			Timeout:        "2m",
 		},
-		Scoring: globalconfig.AIScoringConfig{SemanticWeight: 0.8},
+		Scoring: globalconfig.AIScoringConfig{SemanticWeight: ptrTo(0.8), PackageWeight: ptrTo(0.0)},
 	}
 	c, err := aiConfigFromGlobal(g)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c = c.Merge(ai.DefaultConfig())
+	c = mergeAIConfig(c, g)
 
 	if c.Provider != ai.ProviderOpenAI || c.OpenAI.BaseURL != g.OpenAI.BaseURL ||
 		c.OpenAI.Model != "gpt-5.4-mini" || c.OpenAI.EmbeddingModel != "text-embedding-3-large" {
@@ -220,8 +220,8 @@ func TestAIConfigFromGlobal(t *testing.T) {
 	if c.OpenAI.Timeout != 120 {
 		t.Errorf("OpenAI.Timeout = %d, want 120", c.OpenAI.Timeout)
 	}
-	if c.Scoring.Semantic != 0.8 || c.Scoring.Keyword != 0.20 {
-		t.Errorf("scoring = %+v, want semantic 0.8 and the default keyword weight", c.Scoring)
+	if c.Scoring.Semantic != 0.8 || c.Scoring.Keyword != 0.20 || c.Scoring.Package != 0 {
+		t.Errorf("scoring = %+v, want semantic 0.8, the default keyword weight and package off", c.Scoring)
 	}
 	// Unset fields take the defaults.
 	if c.Ollama.Model != ai.DefaultOllamaModel || c.TemplatesDir != ai.DefaultTemplatesDir || !c.Cache.Enabled {
@@ -233,7 +233,7 @@ func TestAIConfigFromGlobal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if empty.Merge(ai.DefaultConfig()) != ai.DefaultConfig() {
+	if mergeAIConfig(empty, globalconfig.AIConfig{}) != ai.DefaultConfig() {
 		t.Error("an empty ai section should give the default config")
 	}
 
@@ -241,3 +241,5 @@ func TestAIConfigFromGlobal(t *testing.T) {
 		t.Error("expected an error for an invalid timeout")
 	}
 }
+
+func ptrTo[T any](v T) *T { return &v }
