@@ -161,6 +161,7 @@ func toDiskOverride(d *httpapi.DiskOverride) *service.DiskOverride {
 			if a.Compression != nil {
 				art.Compression = string(*a.Compression)
 			}
+			art.ClusterCompression = a.ClusterCompression
 			out.Artifacts = append(out.Artifacts, art)
 		}
 	}
