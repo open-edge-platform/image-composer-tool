@@ -31,7 +31,6 @@ To build from the command line in a Docker container, see the
 | Guide                                                                    | Description                                                 |
 | ------------------------------------------------------------------------ | ----------------------------------------------------------- |
 | [Quick Start](./get-started/quick-start.md)                                 | Build your first image in three steps                       |
-| [Web UI Quick Start](./get-started/web-ui-quick-start.md)                   | Run the web UI with Docker Compose and compose an image     |
 | [CLI Quick Start (Docker)](./get-started/cli-docker-quick-start.md)         | Build a template from the command line in a Docker container |
 | [Installation Guide](./get-started/installation.md)                         | Build methods, Debian package, prerequisites                |
 | [Usage Guide](./get-started/usage-guide.md)                                 | CLI commands, building in Docker, web UI, configuration, shell completion |
