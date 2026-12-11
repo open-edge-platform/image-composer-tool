@@ -7,7 +7,7 @@
 // spacing, quoting), so a saved template differs from the original only where
 // the user changed it.
 
-import { isMap, isScalar, isSeq, parseDocument, stringify, type Document, type Node, type Pair, type Scalar } from 'yaml'
+import { isMap, isScalar, isSeq, parse, parseDocument, stringify, type Document, type Node, type Pair, type Scalar } from 'yaml'
 import { encodePackage, type AddedPackage } from '../store'
 
 export interface AuthorEdits {
@@ -18,6 +18,10 @@ export interface AuthorEdits {
   removed: string[]
   // Set only when the user edited it.
   imageName?: string
+  // Turn on systemConfig.dkms, keeping its other settings, as the generated
+  // delta does for an Edge Pack package: without it their kernel modules
+  // aren't built.
+  enableDkms?: boolean
   // An overlay template's base image, set only when the user edited it: a
   // path (baseline.source.path) or an https URL (baseline.source.url).
   baseImage?: string
@@ -82,11 +86,14 @@ function topPair(doc: Document, key: string): Pair<Scalar, unknown> | undefined 
 }
 
 // A scalar written back in the style it was written in, so a pin stays quoted
-// when it was quoted.
+// when it was quoted. A plain one stays plain only if YAML reads it back as the
+// same string: true, null or 123 would otherwise become a boolean, null or
+// number.
 function scalarText(node: Scalar, value: string): string {
   if (node.type === 'QUOTE_DOUBLE') return JSON.stringify(value)
   if (node.type === 'QUOTE_SINGLE') return `'${value.replace(/'/g, "''")}'`
-  return /^[\w.+~:@/-]+$/.test(value) && !/^[-:]/.test(value) ? value : JSON.stringify(value)
+  const plain = /^[\w.+~:@/-]+$/.test(value) && !/^[-:]/.test(value) && parse(value) === value
+  return plain ? value : JSON.stringify(value)
 }
 
 // A YAML block for `value`, each line indented by `indent` spaces.
@@ -108,6 +115,12 @@ function splices(text: string, doc: Document, edits: AuthorEdits): Splice[] | nu
   if (removed.size > 0 || picks.size > 0) {
     const seq = blockNode(doc.getIn(['systemConfig', 'packages'], true))
     if (!seq || !isSeq(seq) || seq.items.length === 0) return null
+    // Removing every entry would leave `packages:` with no value (null), which
+    // the schema rejects; the fallback writes an empty list instead.
+    const kept = seq.items.filter(
+      (item) => !(isScalar(item) && typeof item.value === 'string' && removed.has(packageEntryName(item.value) ?? '')),
+    )
+    if (kept.length === 0 && [...picks.keys()].every((n) => removed.has(n))) return null
     for (const item of seq.items) {
       if (!isScalar(item) || typeof item.value !== 'string' || !item.range) continue
       const name = packageEntryName(item.value)
@@ -171,6 +184,9 @@ function splices(text: string, doc: Document, edits: AuthorEdits): Splice[] | nu
     // The whole block is rewritten: the disk editor emits the complete block.
     out.push({ start: lineStart(text, pair.key.range[0]), end: value.range[2], text: stringify({ disk: edits.disk }, { lineWidth: 0 }) })
   }
+
+  // Turning DKMS on is left to the fallback unless it already is on.
+  if (edits.enableDkms && doc.getIn(['systemConfig', 'dkms', 'enabled']) !== true) return null
 
   if (edits.repos?.length) {
     const pair = topPair(doc, 'packageRepositories')
@@ -267,6 +283,9 @@ function applyViaDocument(doc: Document, edits: AuthorEdits): string {
     }
   }
   if (edits.imageName !== undefined) doc.setIn(['image', 'name'], edits.imageName)
+  if (edits.enableDkms && doc.getIn(['systemConfig', 'dkms', 'enabled']) !== true) {
+    doc.setIn(['systemConfig', 'dkms', 'enabled'], true)
+  }
   if (edits.baseImage !== undefined) {
     const isURL = edits.baseImage.includes('://')
     doc.setIn(['baseline', 'source', isURL ? 'url' : 'path'], edits.baseImage)

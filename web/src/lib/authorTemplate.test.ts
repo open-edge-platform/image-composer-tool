@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest'
+import { parse } from 'yaml'
 import { applyAuthorEdits, authoringProblem, basedOnOf, packageEntryName } from './authorTemplate'
 
 // The NVL BKC starter template as shipped, and a trimmed copy of the robotics
@@ -159,6 +160,32 @@ describe('applyAuthorEdits', () => {
     expect(out).toContain('curl')
     expect(out).toContain('htop')
     expect(out).not.toContain('vim')
+  })
+
+  it('quotes a new value YAML would not read back as the same string', () => {
+    for (const name of ['true', 'null', '123', '1.5', '~']) {
+      const out = applyAuthorEdits(nvl, { ...none, imageName: name })
+      expect(out).toContain(`name: ${JSON.stringify(name)}`)
+      expect(parse(out).image.name).toBe(name)
+    }
+    expect(applyAuthorEdits(nvl, { ...none, imageName: 'my-bkc' })).toContain('name: my-bkc\n')
+  })
+
+  it('writes an empty list, not null, when every package is removed', () => {
+    const out = applyAuthorEdits(nvl, { ...none, removed: ['vim'] })
+    expect(parse(out).systemConfig.packages).toEqual([])
+  })
+
+  it('turns DKMS on for an Edge Pack package, keeping its other settings', () => {
+    const on = applyAuthorEdits(nvl, { ...none, enableDkms: true })
+    expect(parse(on).systemConfig.dkms).toEqual({ enabled: true })
+    expect(on).toContain('# Starter overlay-mode template')
+
+    const t = 'systemConfig:\n  packages:\n    - vim\n  dkms:\n    enabled: false\n    modules: [a/1]\n'
+    expect(parse(applyAuthorEdits(t, { ...none, enableDkms: true })).systemConfig.dkms).toEqual({ enabled: true, modules: ['a/1'] })
+
+    const already = 'systemConfig:\n  packages:\n    - vim\n  dkms:\n    enabled: true\n'
+    expect(applyAuthorEdits(already, { ...none, enableDkms: true })).toBe(already)
   })
 
   it('adds a repository once, and not when the template lists it', () => {
