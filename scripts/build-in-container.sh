@@ -87,7 +87,7 @@ esac
 if ! docker image inspect "$image" >/dev/null 2>&1; then
     die "image '$image' not found; build it with" \
         "'docker build -f build/ict/Dockerfile --target ict -t ict .' or 'earthly +ict-image'," \
-        "or pass the one 'docker compose build' made with --image"
+        "or pass an existing ICT image with --image"
 fi
 
 # Create the output directory as the user running this script. If it were left

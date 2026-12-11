@@ -1518,13 +1518,13 @@ read access, for example the one the GitHub CLI stores
 versions). ICT uses the first of these that is set:
 
 1. `build --oep-installer-token-file FILE`: a file holding the token for that
-   build only. The Web UI uses this for a token entered for one build.
+   build only.
 2. `ICT_OEP_INSTALLER_TOKEN`: the token itself, for a build run from a shell.
 3. `ICT_OEP_INSTALLER_TOKEN_FILE`: the path of a file holding the token, such
    as a mounted Docker or Kubernetes secret.
 4. `oep_installer.token_file` in the global configuration file: the path of a
-   file holding the token. Use this for the Web UI with `serve --sudo`, which
-   does not pass the variables above through `sudo`.
+   file holding the token. Use this for builds run under `sudo`, which does
+   not pass the variables above through.
 
 Keep a token file owned by root with mode `0600`; ICT warns when other users
 can read it. ICT sends the token only to GitHub hosts and never logs it.
@@ -1814,153 +1814,9 @@ redacted so the output is safe to paste into an issue or a code review.
 See [Resolve Command](./image-composer-tool-cli-specification.md#resolve-command)
 for the full CLI reference.
 
-### Advanced Mode's Use of Extends
-
-The web UI's Advanced tab applies its overrides — the Image Name, the selected
-packages, and the enabled package repositories — by generating a small
-`extends` delta over the matched curated template, rather than rewriting the
-curated file or inventing a separate override mechanism. For a selection
-with an override, `POST /templates/compose` and `POST /builds` both:
-
-1. Look up the matched curated template via the manifest, exactly as Basic
-   mode does.
-2. Generate a delta (`extends: <curated template>`, restating `image`/`target`
-   with the override applied, plus `systemConfig.packages` and
-   `packageRepositories` for whatever the Packages step selected) and write it
-   into the templates directory under a server-generated name
-   (`.ict-adv-<uuid>.yml`, gitignored).
-3. Resolve or build that delta instead of the curated file.
-4. Remove the generated delta once it is no longer needed — immediately after
-   a compose response, or once the build's real child process has actually
-   exited. A self-contained, merged copy of the resolved template is archived
-   to the build's directory *before the build is even started* — not just at
-   the end — so the per-build template download always serves the full
-   template from the moment the build is accepted, through every stage of
-   composing, and for every outcome (success, failure, cancellation, or a
-   cancel that misses its hard deadline). The delta itself is left on disk
-   until the real process is later confirmed to have exited, since a
-   still-running process may still have it open; only the archived copy, not
-   the live delta, backs the download in the meantime.
-
-The delta must live in the templates directory (or an ancestor of it) because
-of the path containment rule above — a parent must resolve at or below the
-child's own directory, so a generated child cannot reference a curated parent
-from anywhere else, such as a per-build work directory.
-
-Consequently, `POST /templates/compose`'s `yaml` field is **not** the curated
-template's bytes verbatim (as it is for Basic mode's own preview) — it is the
-fully resolved template, equivalent to running `resolve --full` against
-whichever file (curated or delta) was actually resolved. This guarantees the
-template shown in the Review step and the template a build runs are always the
-same file, merged the same way.
-
-#### What the Packages Step Contributes
-
-A package the Packages step selects is emitted as a `systemConfig.packages`
-entry. A pinned version uses the `name_version` form the package resolvers
-match (`curl_8.5.0-2ubuntu10.13`, epoch included where the repository publishes
-one); an unpinned pick is the bare name and floats to whatever the repository
-publishes at build time. Entries are emitted sorted, so the same set of picks
-always renders the same delta regardless of the order they were clicked in.
-
-Each **enabled** repository is emitted as a `packageRepositories` entry, so a
-package picked from a repository the curated template does not already
-configure can still be resolved. The entry's `codename`, `url` and `component`
-come from the catalog's index metadata and its `pkey` from the catalog's
-`pkey` field, which holds the same signing-key URL the authored templates use
-for that repository. Repositories the catalog marks `enabledByDefault` are
-**not** emitted: they are each target's base repository, already supplied by
-the per-OS `providerconfigs/`, so re-declaring them would duplicate
-configuration the build already has.
-
-> **Pinning a package the curated template already lists.** Per the merge table
-> above, a pinned entry replaces the curated template's entry for the same
-> package, whether that entry is unpinned (`curl`) or pinned to another version,
-> so the resolved template requests the package once, at your version. To let
-> the curated template's entry decide, choose "Latest" for that package.
-
-Because the delta is a template in its own right, the Review step can show it
-directly: `POST /templates/compose` returns `deltaYaml` (the generated delta
-verbatim), `baseYaml` (the curated template resolved *without* the overrides)
-and `yaml` (the two merged — what the build runs), which the Review step
-presents as "Your changes", "Base template" and "Resolved". A selection with no
-overrides generates no delta, so only `yaml` is returned.
-
-See
-[ADR: Advanced mode template modification via extends](https://github.com/open-edge-platform/image-composer-tool/blob/main/docs/architecture-decision-record/adr-web-ui-advanced-mode-extends.md)
-for the full design rationale, including why an image-type override is not
-supported the same way.
-
-### Advanced Mode's Repository Catalog
-
-The Advanced tab's repository picker is driven by a catalog at
-`internal/api/service/data/package-repos.yaml`, not by the selected template.
-The catalog mirrors the two places repositories are really declared — each
-template's own `packageRepositories:` block, and the per-OS
-`config/osv/<os>/<dist>/providerconfigs/*_repo.yml` — so the picker only offers
-repositories that a build of that target could actually install from.
-
-Alongside the picker's presentation fields, each entry carries an `index:` list
-naming the package indexes a search reads. One catalog entry can need several
-indexes: a Debian-style base repository spans a release, `-security` and
-`-updates` suite, and Ubuntu serves those from two different hosts plus a third
-for `aarch64`. Each index entry may therefore override the repository's base
-`url` and restrict itself to particular `arch` values. Where a template omits
-`component`, the catalog records `main`, matching the default that
-`generateAptSourcesContent` applies when writing a build's apt sources — so a
-search reads the same component a build installs from.
-
-Each optional entry also carries a `pkey`: the signing-key URL written into the
-`packageRepositories` entry a generated delta emits when the user enables that
-repository (see [What the Packages Step
-Contributes](#what-the-packages-step-contributes)). The value is the same key
-URL the authored templates already use for that repository, so an
-Advanced-mode build verifies against exactly what a hand-written one would. It
-is distinct from `gpgKeyPath`, which is a *local* keyring file a package
-*search* reads. `GET /package-repos` publishes only a `hasSigningKey` flag, not
-the URL; a repository with no key is still selectable, but the picker states
-that its packages are fetched without verifying the repository's signature.
-
-Because the catalog duplicates information, unit tests assert the mirroring
-holds in both directions: every repository a manifest-reachable template or
-providerconfig declares must be covered by a catalog index. Adding a repository
-to a template therefore fails the build until it is catalogued too, rather than
-silently producing a package picker that cannot find that repository's packages.
-A further test requires every optional entry to carry a `pkey`, so a new
-repository cannot quietly start producing unverified builds.
-
-Repositories for target OSes the manifest does not offer are deliberately
-absent; the picker can never query them. They should be added alongside the
-manifest combination that makes them reachable.
-
-#### Repositories Only a Template Declares
-
-A template served from outside this repository, through `serve --manifest` and
-`--templates-dir`, can declare a repository the catalog does not carry, such as
-a vendor snapshot or a PPA only that template uses. `POST /templates/compose`
-reports each one too: its id, prefixed `template-`, is in `templateRepos`, and
-`templateOnlyRepos` carries a catalog-shaped entry for it, built from the
-template's own `url`, `codename`, `component`, `priority` and `pkey` and labelled
-by host and the end of its path (for example
-`ppa.launchpadcontent.net …/lp2168017/ubuntu (resolute)`). The id is derived
-from the target and the repository's URL, suite and components, so it is the
-same on every compose.
-
-The Packages step lists such a repository under **Already included** with the
-template's other repositories, and browses and searches it like a catalogued
-one: `GET /packages/search` and `/packages/search/stream` accept its id once a
-compose has returned it. `GET /package-repos` never lists it, so it is not
-offered as optional for other templates, and an unfiltered search does not
-read it. Only repositories named by templates the server itself serves are ever
-fetched this way; a client can name an id a compose returned, never a URL. The
-server must be able to reach the repository for its packages to show; when it
-cannot, the step reports it as unreadable, as for a catalogued repository.
-
 ### See Also
 
 - [ADR: template `extends`](https://github.com/open-edge-platform/image-composer-tool/blob/main/docs/architecture-decision-record/adr-template-extends.md) — design rationale and full validation matrix
-- [ADR: package picker UX](https://github.com/open-edge-platform/image-composer-tool/blob/main/docs/architecture-decision-record/adr-package-picker-ux.md) — the Advanced tab's repository and package selection design
-- [ADR: Advanced mode template modification via extends](https://github.com/open-edge-platform/image-composer-tool/blob/main/docs/architecture-decision-record/adr-web-ui-advanced-mode-extends.md) — how the web UI applies overrides through a generated delta
 - [Resolve Command](./image-composer-tool-cli-specification.md#resolve-command) — CLI reference for `image-composer-tool resolve`
 - [Template Merge Behavior](#template-merge-behavior) — the two-layer user↔default merge rules an extends chain reuses at every level
 

@@ -5,7 +5,8 @@
 //
 // ICT names its outputs deterministically — image formats by extension, SBOMs by
 // an "spdx"/"sbom" marker — so the file name is the only signal the CLI summary
-// (internal/utils/display) and the web API (internal/api/service) have in common.
+// (internal/utils/display) and the web UI's API (kept in its own repository)
+// have in common.
 // Both used to carry their own copy of these rules and had already drifted: the
 // API's log parser recognised "spdx" while its directory scanner did not, so a
 // real spdx_manifest_*.json SBOM was reported by one path and dropped by the other.
@@ -19,7 +20,7 @@ import (
 )
 
 // Type is the kind of a build output. The values mirror the ArtifactType enum in
-// api/v1/openapi-template-builder.yaml — the web UI displays them verbatim.
+// the web UI's API contract, which displays them verbatim.
 type Type string
 
 const (
