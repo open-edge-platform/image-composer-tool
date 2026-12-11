@@ -131,6 +131,7 @@ func TestValidateDiskTooManyPartitions(t *testing.T) {
 // The artifact rules are the ones the template schema gets wrong: its enums
 // include values no converter or compressor implements.
 func TestValidateDiskArtifactsByImageType(t *testing.T) {
+	plain := false
 	cases := []struct {
 		name      string
 		imageType string
@@ -139,6 +140,7 @@ func TestValidateDiskArtifactsByImageType(t *testing.T) {
 	}{
 		{"raw qcow2+xz", "raw", []DiskArtifactOverride{{Type: "qcow2", Compression: "xz"}}, ""},
 		{"raw no compression", "raw", []DiskArtifactOverride{{Type: "vhdx"}}, ""},
+		{"raw plain qcow2", "raw", []DiskArtifactOverride{{Type: "qcow2", ClusterCompression: &plain}}, ""},
 		{"raw empty list", "raw", nil, ""},
 		// convertImageFile has no `tar` case, despite the schema listing it.
 		{"raw tar", "raw", []DiskArtifactOverride{{Type: "tar", Compression: "gz"}}, "type \"tar\""},
@@ -153,6 +155,7 @@ func TestValidateDiskArtifactsByImageType(t *testing.T) {
 		{"wsl2 none", "wsl2", nil, "requires one tar artifact"},
 		{"wsl2 raw", "wsl2", []DiskArtifactOverride{{Type: "raw", Compression: "gz"}}, "type \"raw\""},
 		{"wsl2 no compression", "wsl2", []DiskArtifactOverride{{Type: "tar"}}, "compression is required"},
+		{"wsl2 clusterCompression", "wsl2", []DiskArtifactOverride{{Type: "tar", Compression: "gz", ClusterCompression: &plain}}, "clusterCompression applies to qcow2 only"},
 		// iso/img never call ConvertImageFile, so the list is ignored rather
 		// than rejected — failing a request over a field with no effect would
 		// be worse than carrying it.

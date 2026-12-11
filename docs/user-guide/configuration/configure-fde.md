@@ -216,4 +216,4 @@ In `manual` mode, expect one passphrase prompt per encrypted volume.
 - [Image Templates](../architecture/image-composer-tool-templates.md)
 - [Understanding the OS Image Build Process](../architecture/image-composer-tool-build-process.md)
 - [Configure Secure Boot](configure-secure-boot.md)
-- Sample template: [`image-templates/ubuntu24/ubuntu24-x86_64-fde-raw.yml`](../../../image-templates/ubuntu24/ubuntu24-x86_64-fde-raw.yml)
+- Sample template: [`image-templates/ubuntu24/ubuntu24-x86_64-fde-raw.yml`](https://github.com/open-edge-platform/image-composer-tool/blob/main/image-templates/ubuntu24/ubuntu24-x86_64-fde-raw.yml)

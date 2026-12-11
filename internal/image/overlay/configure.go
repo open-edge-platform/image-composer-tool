@@ -42,7 +42,23 @@ var configExecFn = shell.ExecCmdWithStream
 //
 // It is a no-op (no mounts, no chroot entry) when the template declares no
 // configurations, so builds that do not use the feature pay nothing for it.
-func RunOverlayConfigurations(template *config.ImageTemplate, rootMount string) (err error) {
+//
+// Only the default-stage commands (no stage) run here. Commands marked
+// stage: post-bootloader run later, after the initramfs and GRUB configuration are
+// regenerated (RunOverlayPostBootloaderConfigurations).
+func RunOverlayConfigurations(template *config.ImageTemplate, rootMount string) error {
+	return runOverlayConfigurationStage(template, rootMount, config.ConfigurationStageDefault)
+}
+
+// RunOverlayPostBootloaderConfigurations runs the commands marked stage: post-bootloader,
+// in template order, once the initramfs and the GRUB configuration are regenerated, so
+// nothing the overlay build does afterwards overwrites what they changed. It is a no-op
+// when no command carries that stage.
+func RunOverlayPostBootloaderConfigurations(template *config.ImageTemplate, rootMount string) error {
+	return runOverlayConfigurationStage(template, rootMount, config.ConfigurationStagePostBootloader)
+}
+
+func runOverlayConfigurationStage(template *config.ImageTemplate, rootMount, stage string) (err error) {
 	if template == nil {
 		return fmt.Errorf("overlay configure: template cannot be nil")
 	}
@@ -50,7 +66,19 @@ func RunOverlayConfigurations(template *config.ImageTemplate, rootMount string) 
 		return fmt.Errorf("overlay configure: baseline root mount path cannot be empty")
 	}
 
-	configs := template.GetConfigurationInfo()
+	var configs []config.ConfigurationInfo
+	for _, configInfo := range template.GetConfigurationInfo() {
+		switch configInfo.Stage {
+		case config.ConfigurationStageDefault, config.ConfigurationStagePostBootloader:
+		default:
+			// The schema rejects this when a template is loaded; a template built another way
+			// must not have a command silently skipped.
+			return fmt.Errorf("overlay configure: unknown configurations stage %q for command %s", configInfo.Stage, configInfo.Cmd)
+		}
+		if configInfo.Stage == stage {
+			configs = append(configs, configInfo)
+		}
+	}
 	if len(configs) == 0 {
 		log.Debug("Overlay configure: no configurations to run")
 		return nil
