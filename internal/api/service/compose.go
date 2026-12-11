@@ -30,6 +30,12 @@ type Selection struct {
 	// Combination.Kernel). Empty when the selection offers none.
 	Kernel string
 
+	// TemplateYAML is a template the user opened in Author mode, used in place
+	// of the matched template's own file. Empty means use the matched file.
+	// Lookup-neutral: the selection still picks the curated template, which
+	// the opened one is written beside so its relative paths resolve alike.
+	TemplateYAML string
+
 	// BaseImage overrides an overlay template's baseline.source.path: the
 	// baseline image, as a path on the server. Empty means "not overridden".
 	BaseImage string
@@ -528,8 +534,21 @@ func (s *Service) Compose(sel Selection) (*ComposeResult, error) {
 			fmt.Sprintf("checking matched template file: %v", statErr))
 	}
 
+	// parentTmpl is what a generated delta extends: the matched template, or
+	// the template the user opened, written beside it. Chosen first, so the
+	// accounts below are checked against the template the delta extends.
+	parentTmpl := tmpl
+	if sel.TemplateYAML != "" {
+		opened, openedTmpl, cleanup, oerr := s.openTemplate(tmpl, path, sel.TemplateYAML)
+		if oerr != nil {
+			return nil, oerr
+		}
+		defer cleanup()
+		path, parentTmpl = opened, openedTmpl
+	}
+
 	// Credentials name existing users and new users must not collide with one,
-	// so both are checked against the curated parent as merged *without* them —
+	// so both are checked against the parent as merged *without* them —
 	// and their passwords hashed — before the delta that carries them is
 	// rendered. Only merged early when one of them is actually supplied, to keep
 	// the common path at one merge.
@@ -554,7 +573,7 @@ func (s *Service) Compose(sel Selection) (*ComposeResult, error) {
 	resolvePath := path
 	var deltaYAML string
 	if sel.hasOverrides() {
-		deltaPath, data, cleanup, derr := s.deltaForOverride(tmpl, path, sel)
+		deltaPath, data, cleanup, derr := s.deltaForOverride(parentTmpl, path, sel)
 		if derr != nil {
 			if errors.Is(derr, errBadBaseImage) {
 				return nil, newError(http.StatusBadRequest, "BAD_REQUEST", derr.Error())
