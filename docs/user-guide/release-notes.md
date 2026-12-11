@@ -458,6 +458,11 @@
   starts the installer and only the first runs it; the others now say so and
   follow `/tmp/unattended-installer.log` until the installer finishes or
   fails, so a failure is visible on every console.
+- The Debian package's example templates now point at the installed
+  `/etc/image-composer-tool/config` and `/usr/local/bin/live-installer`. The
+  unattended ISO templates that name `config/` and `build/live-installer`
+  relative to a checkout (the `initrd/` templates and
+  `ubuntu24-x86_64-minimal-unattended-iso.yml`) can be built from the package.
 
 *Overlay*
 

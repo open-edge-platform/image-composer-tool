@@ -85,6 +85,18 @@ if grep -R -Fq '../../../../../../build/live-installer' \
     exit 1
 fi
 cp -r "${root}/image-templates/." "${stage}/usr/share/image-composer-tool/examples/"
+# A few templates (the initrd/ ones) name config/ and build/live-installer
+# relative to a checkout. In the package, config/ is /etc/image-composer-tool/config
+# and live-installer is /usr/local/bin/live-installer, so point them there.
+find "${stage}/usr/share/image-composer-tool/examples" -type f \
+    \( -name '*.yml' -o -name '*.yaml' \) -exec sed -i \
+    -e 's#\.\./\.\./config/#/etc/image-composer-tool/config/#g' \
+    -e 's#\.\./\.\./build/live-installer#/usr/local/bin/live-installer#g' {} +
+if grep -R -Eq --include='*.yml' --include='*.yaml' '\.\./\.\./(config|build)/' \
+    "${stage}/usr/share/image-composer-tool/examples"; then
+    echo "error: staged examples contain an unresolved config or build path" >&2
+    exit 1
+fi
 install -m 0644 "${root}/README.md" "${root}/LICENSE" \
     "${root}/docs/user-guide/architecture/image-composer-tool-cli-specification.md" \
     "${stage}/usr/share/doc/ict/"
