@@ -1265,6 +1265,7 @@ func TestElxrInstallHostDependencyInstallError(t *testing.T) {
 
 	shell.Default = shell.NewMockExecutor([]shell.MockCommand{
 		{Pattern: "command -v .*", Output: "", Error: fmt.Errorf("missing")},
+		{Pattern: "sudo apt update", Output: "", Error: nil},
 		{Pattern: "sudo apt install -y .*", Output: "", Error: fmt.Errorf("install failed")},
 	})
 

@@ -1586,6 +1586,14 @@ components:
               compression:
                 type: string
                 enum: [gz, gzip, xz, zstd]
+              clusterCompression:
+                type: boolean
+                description: |
+                  qcow2 only: compress the clusters inside the qcow2 file. Unset
+                  keeps the default (compressed); false writes a plain qcow2.
+                  Separate from `compression`, which compresses the finished
+                  file. Carried so an edit of another disk field does not drop
+                  it; a WSL2 image rejects it.
         partitions:
           type: array
           description: |

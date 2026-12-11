@@ -352,14 +352,23 @@ func (p *debian13) installHostDependency() error {
 		return fmt.Errorf("failed to get host package manager: %w", err)
 	}
 
+	pkgListRefreshAttempted := false
 	for cmd, pkg := range dependencyInfo {
 		cmdExist, err := shell.IsCommandExist(cmd, shell.HostPath)
 		if err != nil {
 			return fmt.Errorf("failed to check command %s existence: %w", cmd, err)
 		}
 		if !cmdExist {
+			if hostPkgManager == "apt" && !pkgListRefreshAttempted {
+				// A stale package list makes apt request files the mirrors no longer serve (404).
+				if output, err := shell.ExecCmdWithStream(hostPkgManager+" update", true, shell.HostPath, nil); err != nil {
+					log.Warnf("failed to refresh the host package list: %v\n%s", err, output)
+				}
+				pkgListRefreshAttempted = true
+			}
 			cmdStr := fmt.Sprintf("%s install -y %s", hostPkgManager, pkg)
-			if _, err := shell.ExecCmdWithStream(cmdStr, true, shell.HostPath, nil); err != nil {
+			if output, err := shell.ExecCmdWithStream(cmdStr, true, shell.HostPath, nil); err != nil {
+				log.Errorf("%s output while installing host dependency %s:\n%s", hostPkgManager, pkg, output)
 				return fmt.Errorf("failed to install host dependency %s: %w", pkg, err)
 			}
 			log.Debugf("Installed host dependency: %s", pkg)
