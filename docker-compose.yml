@@ -61,6 +61,9 @@ services:
       - HTTP_PROXY
       - HTTPS_PROXY
       - NO_PROXY
+      # Offer the Advanced tab's Author mode, which edits a whole template and
+      # saves it to your machine. Off by default; uncomment to turn it on.
+      # - ICT_WEBUI_AUTHORING=true
       # For templates that download the OEP Installer from a private GitHub
       # repository: uncomment this and the two `secrets` sections below, and
       # put a GitHub token with read access in ./oep-installer-token (mode 0600,
