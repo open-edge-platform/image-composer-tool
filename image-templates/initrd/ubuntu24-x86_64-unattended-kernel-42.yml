@@ -55,8 +55,6 @@ systemConfig:
       final: /usr/lib/systemd/system/serial-getty@.service
     - local: ../../config/general/isolinux/unattendedinstaller
       final: /root/unattendedinstaller
-    - local: ../../build/live-installer
-      final: /usr/bin/live-installer
 
   users:
     - name: root
