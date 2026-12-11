@@ -56,11 +56,19 @@ The Target, Packages, Disk and Review steps stay the same. Author mode adds an
 **Open Template…** button to the Target step.
 
 In the Packages step a template package's checkbox is live: unchecking it
-removes the package. Choosing its selected version chip again unpins it. The
+removes the template's entry for that package. Choosing its selected version
+chip again unpins it. Removing an entry doesn't guarantee the package is absent
+from the image: build rules still apply, so a create-mode build still adds the
+OS's default packages, and an overlay keeps what the base image has. The
 **Changes** panel lists what differs from the template (Added, Modified,
 Removed), with **Reset to template defaults** to undo it all.
 
 ### 2. Edits happen in the browser and keep the file as written
+
+When authoring is allowed, Compose also returns `templateYaml`: the matched
+template file exactly as written, comments included. Unlike the merged preview,
+it isn't redacted, and inheritance isn't resolved, so the phase 1 check for
+`extends` reads this text.
 
 The browser parses the YAML only to find where things are, then replaces just
 the changed lines in the original text. Comments, spacing and order are kept,
@@ -79,6 +87,8 @@ git diffs stay small.
 - **× beside the opened file's name** closes it and goes back to the use
   case's own template.
 - Curated templates on the server are never changed.
+- Composing and building are the exception: they send the edited template to
+  the server (section 5).
 
 Shared storage (git, S3 or a database), history and review come in phase 2.
 
@@ -94,11 +104,15 @@ Shared storage (git, S3 or a database), history and review come in phase 2.
 ### 5. Opened and edited templates sit beside the curated one
 
 To compose or build an opened or edited template, the server writes it next to
-the curated template it is based on, uses it, and removes it afterwards. So
-paths relative to the template resolve the same way as for the curated one.
+the curated template it is based on, uses it, and removes the file
+afterwards. So paths relative to the template resolve the same way as for the
+curated one.
 
-A build from Author mode keeps its use case, so history labels it as usual and
-Retry rebuilds the same template. The logins dialog adds its logins on top.
+A build from Author mode keeps its use case, so history labels it as usual. The
+build record keeps the submitted template, as sent and secret values included,
+so Retry rebuilds it without the selection being made again. History's
+`template.yml` stays the merged template with secrets redacted, under that
+name. The logins dialog adds its logins on top.
 
 ### 6. Phase 1 limits
 
@@ -154,3 +168,4 @@ Retry rebuilds the same template. The logins dialog adds its logins on top.
 |---|---|
 | 2026-11-19 | Initial proposal |
 | 2026-11-23 | Updated to what was built: unpinning, the Changes panel, Open Template with `metadata.basedOn`, building from Author mode, and server-side handling of opened templates |
+| 2026-12-11 | Clarified that removing means removing a template entry, where the original text comes from (`templateYaml`), and what the server keeps for Retry |
