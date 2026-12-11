@@ -23,6 +23,7 @@ var sha256HexRe = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 type OEPInstallerConfig struct {
 	URL        string   `yaml:"url,omitempty"`        // rendered openedge-cli; omitted: the output's cli-url
 	SHA256     string   `yaml:"sha256,omitempty"`     // hex SHA-256 of the file at URL; required with URL
+	List       string   `yaml:"list,omitempty"`       // name of a list in the pin file; replaces sbomUrl and sbomSha256 when the template loads
 	SBOMURL    string   `yaml:"sbomUrl,omitempty"`    // HTTPS URL of the published list --sbom output
 	SBOMSHA256 string   `yaml:"sbomSha256,omitempty"` // hex SHA-256 of the file at SBOMURL; omitted: not verified
 	Modules    []string `yaml:"modules,omitempty"`    // openedge-cli install modules; omitted: the output's module-list
@@ -32,7 +33,7 @@ type OEPInstallerConfig struct {
 
 // IsEmpty reports whether the section is absent.
 func (o OEPInstallerConfig) IsEmpty() bool {
-	return o.URL == "" && o.SHA256 == "" && o.SBOMURL == "" && o.SBOMSHA256 == "" &&
+	return o.URL == "" && o.SHA256 == "" && o.List == "" && o.SBOMURL == "" && o.SBOMSHA256 == "" &&
 		len(o.Modules) == 0 && o.User == "" && len(o.Args) == 0
 }
 
@@ -56,7 +57,7 @@ func (t *ImageTemplate) validateOEPInstaller() error {
 			return err
 		}
 	}
-	if err := validateOEPInstallerDownload("sbomUrl", o.SBOMURL, "sbomSha256", o.SBOMSHA256, false); err != nil {
+	if err := validateOEPInstallerList(o); err != nil {
 		return err
 	}
 	if len(o.Modules) > 0 {
@@ -68,6 +69,22 @@ func (t *ImageTemplate) validateOEPInstaller() error {
 		return err
 	}
 	return ValidateOEPInstallerArgs("systemConfig.oepInstaller.args", o.Args)
+}
+
+// validateOEPInstallerList checks how the package list is named: by sbomUrl
+// (with an optional sbomSha256) or by list, whose sbomUrl and sbomSha256 come
+// from the pin file once the template loads.
+func validateOEPInstallerList(o OEPInstallerConfig) error {
+	if o.List == "" {
+		return validateOEPInstallerDownload("sbomUrl", o.SBOMURL, "sbomSha256", o.SBOMSHA256, false)
+	}
+	if o.SBOMURL != "" || o.SBOMSHA256 != "" {
+		return fmt.Errorf("systemConfig.oepInstaller.list cannot be combined with sbomUrl or sbomSha256")
+	}
+	if !oepListNameRe.MatchString(o.List) {
+		return fmt.Errorf("invalid systemConfig.oepInstaller.list %q: must match %s", o.List, oepListNameRe.String())
+	}
+	return nil
 }
 
 // validateOEPInstallerDownload checks a download: an https:// URL of the file
