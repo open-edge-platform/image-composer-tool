@@ -22,3 +22,6 @@ dist
 *.log
 /image-composer-tool
 /live-installer
+# Advanced-mode templates the former Web UI server could leave in a checkout;
+# the image copies image-templates/, so keep them out of it.
+image-templates/.ict-adv-*.yml

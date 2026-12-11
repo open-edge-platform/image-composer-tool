@@ -23,6 +23,10 @@ workspace/
 /live-installer
 /image-composer-tool.log
 
-# GitHub token file the former docker-compose.yml read as a secret; a checkout
-# that used it may still hold one, which must never be committed.
+# Files a checkout that ran the former Web UI can still hold. Keep ignoring
+# them so a leftover is never committed: the GitHub token file the former
+# docker-compose.yml read as a secret, and the Advanced-mode templates its
+# server wrote into image-templates/ (removed after each build, unless the
+# server crashed first).
 /oep-installer-token
+image-templates/.ict-adv-*.yml
