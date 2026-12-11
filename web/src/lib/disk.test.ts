@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import {
   appendPartition,
   computeOffsets,
+  diskFromObject,
   diskYamlFragment,
   isRest,
   newPartition,
@@ -545,6 +546,32 @@ describe('toDiskConfig', () => {
     expect(toDiskConfig(model).artifacts).toEqual([
       { type: 'qcow2', compression: 'xz' },
       { type: 'vhdx' },
+    ])
+  })
+
+  it('keeps clusterCompression through parse and emit, and leaves it out when unset', () => {
+    const model = seed(roboticsJazzyIso)
+    model.artifacts = [
+      { key: 'a', type: 'qcow2', compression: '', clusterCompression: false },
+      { key: 'b', type: 'qcow2', compression: 'gz' },
+    ]
+    const emitted = toDiskConfig(model).artifacts as Record<string, unknown>[]
+    expect(emitted).toEqual([
+      { type: 'qcow2', clusterCompression: false },
+      { type: 'qcow2', compression: 'gz' },
+    ])
+    expect('clusterCompression' in emitted[1]).toBe(false)
+  })
+
+  it('round-trips clusterCompression: false through parse and emit', () => {
+    const model = diskFromObject({
+      name: 'd',
+      artifacts: [{ type: 'qcow2', clusterCompression: false }, { type: 'raw', compression: 'gz' }],
+    })
+    expect(model.artifacts.map((a) => a.clusterCompression)).toEqual([false, undefined])
+    expect(toDiskConfig(model).artifacts).toEqual([
+      { type: 'qcow2', clusterCompression: false },
+      { type: 'raw', compression: 'gz' },
     ])
   })
 

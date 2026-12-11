@@ -970,3 +970,24 @@ func TestOEPInstallerTokenMapping(t *testing.T) {
 		t.Errorf("oepInstaller = %+v, want uses and serverToken", got)
 	}
 }
+
+// TestToDiskOverrideCarriesClusterCompression checks the API disk override keeps a
+// qcow2 artifact's clusterCompression, so editing another disk field does not turn
+// a plain qcow2 back into a compressed one.
+func TestToDiskOverrideCarriesClusterCompression(t *testing.T) {
+	var d httpapi.DiskOverride
+	body := `{"name":"d","artifacts":[{"type":"qcow2","clusterCompression":false},{"type":"raw","compression":"gz"}]}`
+	if err := json.Unmarshal([]byte(body), &d); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	got := toDiskOverride(&d)
+	if len(got.Artifacts) != 2 {
+		t.Fatalf("got %d artifacts, want 2", len(got.Artifacts))
+	}
+	if cc := got.Artifacts[0].ClusterCompression; cc == nil || *cc {
+		t.Errorf("qcow2 clusterCompression = %v, want an explicit false", cc)
+	}
+	if got.Artifacts[1].ClusterCompression != nil {
+		t.Errorf("raw clusterCompression = %v, want unset", got.Artifacts[1].ClusterCompression)
+	}
+}

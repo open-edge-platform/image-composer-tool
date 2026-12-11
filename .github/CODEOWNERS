@@ -9,9 +9,12 @@
 # Everything requires image-composer-maintain team review by default
 * @open-edge-platform/image-composer-tool-maintain
 
-# CI files
-.github/ @adimoft @daveroge @shanedonohue @manilk1x @open-edge-platform/image-composer-tool-maintain
+# Documentation (all Markdown files anywhere in the repo, plus /docs)
+*.md   @open-edge-platform/image-composer-tool-maintain @open-edge-platform/open-edge-platform-docs-write
+/docs/ @open-edge-platform/image-composer-tool-maintain @open-edge-platform/open-edge-platform-docs-write
+/AGENTS.md @open-edge-platform/image-composer-tool-maintain
+/CLAUDE.md @open-edge-platform/image-composer-tool-maintain
+/.claude/ @open-edge-platform/image-composer-tool-maintain
 
-# documentation content
-/docs     @open-edge-platform/image-composer-tool-maintain @open-edge-platform/open-edge-platform-docs-write
-README.md @open-edge-platform/image-composer-tool-maintain @open-edge-platform/open-edge-platform-docs-write
+# CI files (kept last so it takes precedence over *.md for .github/)
+.github/ @adimoft @daveroge @shanedonohue @manilk1x @open-edge-platform/image-composer-tool-maintain

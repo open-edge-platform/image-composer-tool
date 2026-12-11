@@ -14,8 +14,8 @@ against; the raw templates still pin 7.0.0-34.
 
 | Variant | Ubuntu 24.04 | Ubuntu 26.04 |
 |---------|--------------|--------------|
-| Desktop | [`ubuntu24-x86_64-edgepack-unattended-iso.yml`](../../../image-templates/ubuntu24/ubuntu24-x86_64-edgepack-unattended-iso.yml) | [`ubuntu26-x86_64-edgepack-unattended-iso.yml`](../../../image-templates/ubuntu26/ubuntu26-x86_64-edgepack-unattended-iso.yml) |
-| Server | [`ubuntu24-x86_64-edgepack-server-unattended-iso.yml`](../../../image-templates/ubuntu24/ubuntu24-x86_64-edgepack-server-unattended-iso.yml) | [`ubuntu26-x86_64-edgepack-server-unattended-iso.yml`](../../../image-templates/ubuntu26/ubuntu26-x86_64-edgepack-server-unattended-iso.yml) |
+| Desktop | [`ubuntu24-x86_64-edgepack-unattended-iso.yml`](https://github.com/open-edge-platform/image-composer-tool/blob/main/image-templates/ubuntu24/ubuntu24-x86_64-edgepack-unattended-iso.yml) | [`ubuntu26-x86_64-edgepack-unattended-iso.yml`](https://github.com/open-edge-platform/image-composer-tool/blob/main/image-templates/ubuntu26/ubuntu26-x86_64-edgepack-unattended-iso.yml) |
+| Server | [`ubuntu24-x86_64-edgepack-server-unattended-iso.yml`](https://github.com/open-edge-platform/image-composer-tool/blob/main/image-templates/ubuntu24/ubuntu24-x86_64-edgepack-server-unattended-iso.yml) | [`ubuntu26-x86_64-edgepack-server-unattended-iso.yml`](https://github.com/open-edge-platform/image-composer-tool/blob/main/image-templates/ubuntu26/ubuntu26-x86_64-edgepack-server-unattended-iso.yml) |
 
 Field details are in the [Image Template Reference](../architecture/image-composer-tool-templates.md).
 
@@ -40,8 +40,14 @@ disk:
   selectionPolicy:
     strategy: largest      # first | largest | fastest
     excludeRemovable: true
-    requireEmpty: true     # only disks without partitions
+    requireEmpty: false    # true: only disks without partitions
 ```
+
+The shipped templates set `requireEmpty: false`, so the installer also considers
+disks that already hold partitions or an operating system. It selects among them
+by `strategy`, and **everything on the selected disk is erased without
+confirmation**. To install only onto blank disks, set `requireEmpty: true`; if no
+blank disk matches, the install fails instead of overwriting a used one.
 
 Set `path` to install onto a specific disk instead. The installer refuses disks too small for the partition layout.
 

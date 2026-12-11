@@ -85,6 +85,11 @@ func (imageOs *ImageOs) InstallRootfs() (installRoot, versionInfo string, err er
 	versionInfo = ""
 	log.Infof("Installing rootfs for image: %s", imageOs.template.GetImageName())
 
+	// Fail before any package is installed, not after the long steps.
+	if err = checkNoPostBootloaderStage(imageOs.template, "rootfs"); err != nil {
+		return
+	}
+
 	pkgType := imageOs.chrootEnv.GetTargetOsPkgType()
 	if pkgType == "deb" {
 		restoreRepo, repoErr := imageOs.useResolvedDebRepo()
@@ -162,6 +167,11 @@ func (imageOs *ImageOs) InstallInitrd() (installRoot, versionInfo string, err er
 	versionInfo = ""
 	log.Infof("Installing initrd for image: %s", imageOs.template.GetImageName())
 
+	// Fail before any package is installed, not after the long steps.
+	if err = checkNoPostBootloaderStage(imageOs.template, "initrd"); err != nil {
+		return
+	}
+
 	pkgType := imageOs.chrootEnv.GetTargetOsPkgType()
 	if pkgType == "deb" {
 		if err = imageOs.initRootfsForDeb(imageOs.installRoot); err != nil {
@@ -219,6 +229,12 @@ func (imageOs *ImageOs) InstallImageOs(diskPathIdMap map[string]string) (version
 	var openedLuks []string
 	var mounted bool = false
 	log.Infof("Installing OS for image: %s", imageOs.template.GetImageName())
+
+	// LoadAndMergeTemplate rejects this before the disk is touched; this guards a template
+	// built another way, and still fails before any package is installed.
+	if err = imageOs.template.CheckPostBootloaderSupport(); err != nil {
+		return
+	}
 
 	defer func() {
 		if mounted {
@@ -310,16 +326,8 @@ func (imageOs *ImageOs) InstallImageOs(diskPathIdMap map[string]string) (version
 		return
 	}
 
-	log.Infof("Installing bootloader...")
-	if err = imageOs.imageBoot.InstallImageBoot(imageOs.installRoot, diskPathIdMap, imageOs.template, pkgType); err != nil {
-		err = fmt.Errorf("failed to install image boot: %w", err)
-		return
-	}
-
-	log.Infof("Image SBOM generation...")
-	versionInfo, err = imageOs.generateSBOM(imageOs.installRoot, imageOs.template)
+	versionInfo, err = imageOs.installBootAndSBOM(diskPathIdMap, pkgType)
 	if err != nil {
-		err = fmt.Errorf("generating SBOM failed: %w", err)
 		return
 	}
 
@@ -359,6 +367,30 @@ func (imageOs *ImageOs) InstallImageOs(diskPathIdMap map[string]string) (version
 	}
 
 	return
+}
+
+// installBootAndSBOM installs the bootloader and initramfs, runs the stage: post-bootloader
+// commands, writes the deployment-site proxy, and generates the SBOM, in that order. The order
+// is the stage's contract: those commands need the boot artifacts to exist, they are the last
+// point where the image's content may change (the SBOM, read-only root, encryption, UKI and
+// signing that follow seal what is on the image), and the proxy must not apply to them.
+func (imageOs *ImageOs) installBootAndSBOM(diskPathIdMap map[string]string, pkgType string) (string, error) {
+	log.Infof("Installing bootloader...")
+	if err := imageOs.imageBoot.InstallImageBoot(imageOs.installRoot, diskPathIdMap, imageOs.template, pkgType); err != nil {
+		return "", fmt.Errorf("failed to install image boot: %w", err)
+	}
+
+	// postBootloaderImageConfig already names what failed.
+	if err := postBootloaderImageConfig(imageOs.installRoot, imageOs.template); err != nil {
+		return "", err
+	}
+
+	log.Infof("Image SBOM generation...")
+	versionInfo, err := imageOs.generateSBOM(imageOs.installRoot, imageOs.template)
+	if err != nil {
+		return "", fmt.Errorf("generating SBOM failed: %w", err)
+	}
+	return versionInfo, nil
 }
 
 func (imageOs *ImageOs) preserveDkmsMakeLogs() {
@@ -1295,12 +1327,9 @@ func updateRootfsConfig(installRoot string, template *config.ImageTemplate) erro
 	if err := addImageConfigs(installRoot, template); err != nil {
 		return fmt.Errorf("failed to execute customized configurations to image: %w", err)
 	}
-	// Written last: the deployment-site proxy must not apply to the build-time
-	// configurations[] commands, which run with the build host's network.
-	if err := imageprovision.WriteProxyConfig(installRoot, template.SystemConfig.Proxy); err != nil {
-		return fmt.Errorf("failed to configure proxy: %w", err)
-	}
-	return nil
+	// A rootfs or initrd build has no bootloader, so it rejects post-bootloader commands up front
+	// (checkNoPostBootloaderStage); this only writes the deployment-site proxy.
+	return postBootloaderImageConfig(installRoot, template)
 }
 
 func updateImageConfig(installRoot string, diskPathIdMap map[string]string, template *config.ImageTemplate) error {
@@ -1334,11 +1363,8 @@ func updateImageConfig(installRoot string, diskPathIdMap map[string]string, temp
 	if err := addImageConfigs(installRoot, template); err != nil {
 		return fmt.Errorf("failed to execute customized configurations to image: %w", err)
 	}
-	// Written last: the deployment-site proxy must not apply to the build-time
-	// configurations[] commands, which run with the build host's network.
-	if err := imageprovision.WriteProxyConfig(installRoot, template.SystemConfig.Proxy); err != nil {
-		return fmt.Errorf("failed to configure proxy: %w", err)
-	}
+	// The deployment-site proxy is written by postBootloaderImageConfig, after the
+	// bootloader is installed and the stage: post-bootloader commands have run.
 	return nil
 }
 
@@ -1570,7 +1596,42 @@ func resolveAdditionalFileLocalPath(localPath string, templatePaths []string) (s
 	return "", fmt.Errorf("relative path not found in template search paths")
 }
 
+// addImageConfigs runs the configurations[] commands of the default stage: with the
+// system configuration, before the bootloader and initramfs are built.
 func addImageConfigs(installRoot string, template *config.ImageTemplate) error {
+	return runImageConfigs(installRoot, template, config.ConfigurationStageDefault)
+}
+
+// checkNoPostBootloaderStage rejects stage: post-bootloader in a build that installs no
+// bootloader (rootfs, initrd). The stage exists for commands that read the bootloader and
+// initramfs, which these builds never create, so running the command anyway would fail
+// in a way that points away from the cause.
+func checkNoPostBootloaderStage(template *config.ImageTemplate, buildKind string) error {
+	for _, configInfo := range template.GetConfigurationInfo() {
+		if configInfo.Stage == config.ConfigurationStagePostBootloader {
+			return fmt.Errorf("configurations stage %q is not supported in a %s build: it installs no bootloader (command: %s)",
+				config.ConfigurationStagePostBootloader, buildKind, configInfo.Cmd)
+		}
+	}
+	return nil
+}
+
+// postBootloaderImageConfig runs the configurations[] commands marked stage: post-bootloader, which
+// need the bootloader and initramfs to exist, then writes the deployment-site proxy.
+// The proxy is written last of all: it must not apply to the build-time commands,
+// which run with the build host's network.
+func postBootloaderImageConfig(installRoot string, template *config.ImageTemplate) error {
+	if err := runImageConfigs(installRoot, template, config.ConfigurationStagePostBootloader); err != nil {
+		return fmt.Errorf("failed to execute post-bootloader configurations: %w", err)
+	}
+	if err := imageprovision.WriteProxyConfig(installRoot, template.SystemConfig.Proxy); err != nil {
+		return fmt.Errorf("failed to configure proxy: %w", err)
+	}
+	return nil
+}
+
+// runImageConfigs runs, in template order, the configurations[] commands of one stage.
+func runImageConfigs(installRoot string, template *config.ImageTemplate, stage string) error {
 	customConfigs := template.GetConfigurationInfo()
 	if len(customConfigs) == 0 {
 		log.Debug("No custom configurations to add to the image")
@@ -1578,6 +1639,19 @@ func addImageConfigs(installRoot string, template *config.ImageTemplate) error {
 	}
 
 	for _, configInfo := range customConfigs {
+		switch configInfo.Stage {
+		case config.ConfigurationStageDefault, config.ConfigurationStagePostBootloader:
+		default:
+			// The schema rejects this when a template is loaded; a template built another way
+			// must not have a command silently skipped.
+			return fmt.Errorf("unknown configurations stage %q for command %s", configInfo.Stage, configInfo.Cmd)
+		}
+		if configInfo.Stage != stage {
+			continue
+		}
+		if stage == config.ConfigurationStagePostBootloader {
+			log.Infof("Running post-bootloader configuration command...")
+		}
 		// TrimSpace to match overlay/configure.go's RunOverlayConfigurations:
 		// YAML block scalars (cmd: |) carry a trailing newline that would
 		// otherwise make create-mode and overlay-mode wrap the same template
