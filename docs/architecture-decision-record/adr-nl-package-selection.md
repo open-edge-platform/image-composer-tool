@@ -438,14 +438,14 @@ until the vector index is warm. Second and later starts are cache reads.
 ## UI design
 
 The full interaction is implemented and clickable in
-[web/prototype/template-builder.html](../../web/prototype/template-builder.html)
+web/prototype/template-builder.html (no longer in this repository; it lives with the web UI)
 (Advanced → Packages). It is a functioning prototype with a simulated backend,
 not a static mockup.
 
 ### Layout
 
 **The prototype is the layout reference.** Open
-[web/prototype/template-builder.html](../../web/prototype/template-builder.html)
+web/prototype/template-builder.html (no longer in this repository; it lives with the web UI)
 and go to Advanced, then Repositories & Packages. Everything described below is
 live there.
 

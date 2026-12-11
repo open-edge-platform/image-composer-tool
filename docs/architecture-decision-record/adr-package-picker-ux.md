@@ -4,7 +4,7 @@
 **Date**: 2026-08-10
 **Authors**: ICT Team
 **Technical Area**: Web Frontend (Advanced tab, Packages step)
-**Related**: [ADR: Web UI and API Tech Stack](adr-web-ui-tech-stack.md), [UI Prototype](../../web/prototype/template-builder.html)
+**Related**: [ADR: Web UI and API Tech Stack](adr-web-ui-tech-stack.md), UI Prototype (no longer in this repository; it lives with the web UI)
 
 ---
 
@@ -205,5 +205,5 @@ encoding:
 
 ## References
 
-- Prototype: [`web/prototype/template-builder.html`](../../web/prototype/template-builder.html)
+- Prototype: `web/prototype/template-builder.html` (no longer in this repository; it lives with the web UI)
 - Parent ADR: [Web UI and API Tech Stack](adr-web-ui-tech-stack.md)

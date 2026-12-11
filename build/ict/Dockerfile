@@ -3,8 +3,7 @@
 #
 # ICT container image: Image Composer Tool (ICT) together with everything it
 # needs to build OS images, so the host needs only Docker. It contains:
-#   - image-composer-tool, the CLI. Its `serve` command runs the web UI, whose
-#     frontend is compiled into the binary.
+#   - image-composer-tool, the CLI.
 #   - live-installer, the program that ISO images boot into to install the OS
 #     onto a disk. ISO builds copy it into the image.
 #   - config/ (per-OS defaults) and image-templates/ (the shipped templates).
@@ -15,7 +14,6 @@
 # and image-templates/ relative to the directory it runs in.
 #
 # Build it with any of:
-#   docker compose build          # uses docker-compose.yml at the repository root
 #   earthly +ict-image            # also stamps the version and git commit
 #   docker build -f build/ict/Dockerfile --target ict -t ict .
 #
@@ -23,8 +21,8 @@
 # loop devices, mounts filesystems and chroots into them, none of which an
 # unprivileged container may do:
 #   docker run --rm --privileged -v /dev:/dev ict image-composer-tool --help
-# scripts/build-in-container.sh (build a template from the command line) and
-# docker-compose.yml (serve the web UI) run it that way for you.
+# scripts/build-in-container.sh (build a template from the command line) runs it
+# that way for you.
 #
 # Behind a proxy, add --build-arg http_proxy=... (and https_proxy, no_proxy).
 # These are Docker's predefined proxy build arguments: RUN steps use them, but
@@ -32,23 +30,11 @@
 # host's proxy. Pass a proxy at run time instead (docker run -e http_proxy ...).
 #
 # Each FROM below starts a stage; only the last one becomes the image:
-#   web        node:22       compiles the web UI frontend into web/dist
-#   bin        golang:1.26   builds image-composer-tool, with the frontend
-#                            embedded, and live-installer
+#   bin        golang:1.26   builds image-composer-tool and live-installer
 #   toolchain  ubuntu:24.04  installs the external programs. This is the slow
 #                            step; Docker reuses its cached result until the
 #                            package list changes.
 #   ict        final image   toolchain + binaries + config, templates, scripts
-
-# ── web: compile the web UI frontend ─────────────────────────────────────────
-# A React app built with Vite (see web/README.md); the output is static files.
-FROM node:22 AS web
-
-WORKDIR /src/web
-COPY web/package.json web/package-lock.json ./
-RUN npm ci
-COPY web/ ./
-RUN npm run build
 
 # ── bin: build image-composer-tool and live-installer ────────────────────────
 FROM golang:1.26 AS bin
@@ -61,12 +47,6 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
-
-# The binary embeds whatever internal/webui/dist holds (see embed.go there).
-# The repository commits only a placeholder page in it, so that Go builds work
-# without Node.js; replace it with the frontend the web stage compiled.
-RUN rm -rf internal/webui/dist
-COPY --from=web /src/web/dist internal/webui/dist
 
 # -X sets the details `image-composer-tool version` prints, and -s -w strip
 # debug symbols. Keep these flags the same as the Earthfile's +build target.
@@ -212,7 +192,7 @@ ARG VERSION=dev
 ARG COMMIT_SHA=unknown
 
 LABEL org.opencontainers.image.title="Image Composer Tool" \
-      org.opencontainers.image.description="Image Composer Tool CLI, web UI (serve) and build toolchain" \
+      org.opencontainers.image.description="Image Composer Tool CLI and build toolchain" \
       org.opencontainers.image.source="https://github.com/open-edge-platform/image-composer-tool" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="${VERSION}" \
@@ -221,8 +201,7 @@ LABEL org.opencontainers.image.title="Image Composer Tool" \
 WORKDIR /opt/ict
 
 # The binaries go in build/, where `earthly +build` puts them in a checkout.
-# ISO builds look for live-installer at <repository>/build/live-installer, and
-# `serve` runs each build with ./build/image-composer-tool.
+# ISO builds look for live-installer at <repository>/build/live-installer.
 COPY --from=bin /src/build/image-composer-tool /src/build/live-installer build/
 COPY image-composer-tool.yml ./
 COPY config/ config/
