@@ -28,6 +28,10 @@ export type PlannedEdit =
   | { kind: 'disk-size'; size: string }
   | { kind: 'image-name'; name: string }
 
+// An edit with the repository its package must come from: an add expanded
+// from a pattern searched in one repository keeps to it.
+export type ScopedEdit = TemplateEdit & { repo?: string }
+
 export interface AIEditPlan {
   apply: PlannedEdit[]
   skipped: SkippedEdit[]
@@ -103,14 +107,22 @@ const listNames = (names: string[]) =>
 const DISK_UNITS: Record<string, string> = { g: 'GiB', gib: 'GiB', gb: 'GB', m: 'MiB', mib: 'MiB', mb: 'MiB' }
 
 // normalizeDiskSize turns "32 GiB", "32G" or "32gb" into a template size
-// string in one of the Disk step's units, or null when it isn't a size.
+// string in one of the Disk step's units, or null when it isn't a size. The
+// Disk step takes whole numbers only, so a fraction of a GiB is written in
+// MiB (1.5GiB is 1536MiB); any other fraction is not a size.
 export function normalizeDiskSize(value: string): string | null {
   const m = /^([0-9]*\.?[0-9]+)\s*([a-zA-Z]+)$/.exec(value.trim())
   if (!m) return null
   const unit = DISK_UNITS[m[2].toLowerCase()]
   const amount = Number(m[1])
-  return unit && amount > 0 ? `${amount}${unit}` : null
+  if (!unit || !(amount > 0)) return null
+  if (Number.isInteger(amount)) return `${amount}${unit}`
+  return unit === 'GiB' && Number.isInteger(amount * 1024) ? `${amount * 1024}MiB` : null
 }
+
+// The image name rules the server applies (service.ValidateImageName).
+const IMAGE_NAME_RE = /^[a-zA-Z0-9]([a-zA-Z0-9\-_]*[a-zA-Z0-9])?$/
+const MAX_IMAGE_NAME_LEN = 64
 
 // The most packages one add_matching edit adds. A pattern that matches more,
 // such as gir* across Ubuntu's archive (300 or so), is reported rather than
@@ -151,8 +163,8 @@ export interface PatternSearch {
 export async function expandPatternEdits(
   edits: TemplateEdit[],
   ctx: PatternSearch,
-): Promise<{ edits: TemplateEdit[]; skipped: SkippedEdit[] }> {
-  const out: TemplateEdit[] = []
+): Promise<{ edits: ScopedEdit[]; skipped: SkippedEdit[] }> {
+  const out: ScopedEdit[] = []
   const skipped: SkippedEdit[] = []
   for (const e of edits) {
     if (e.op !== 'add_matching') {
@@ -189,15 +201,28 @@ export async function expandPatternEdits(
       where = 'the repositories in use'
     }
     const names = new Set<string>()
+    // Whether names past the scan limit were left unchecked: then the
+    // matches found are only some of them.
+    let truncated = false
     try {
-      for (let offset = 0; offset < MAX_PATTERN_SCAN; ) {
+      for (let offset = 0; ; ) {
         const page = await ctx.search(matcher.prefix, scope, offset)
         page.names.filter(matcher.test).forEach((n) => names.add(n))
         offset += page.names.length
         if (page.names.length === 0 || offset >= page.total) break
+        if (offset >= MAX_PATTERN_SCAN) {
+          truncated = true
+          break
+        }
       }
     } catch {
       skipped.push({ message: `${pattern}: couldn't search ${where} right now. Try again.` })
+      continue
+    }
+    if (truncated) {
+      skipped.push({
+        message: `${pattern}: more than ${MAX_PATTERN_SCAN} packages in ${where} start with "${matcher.prefix}", too many to check. Use a longer start before the first * (or name a repository).`,
+      })
       continue
     }
     const matches = [...names].sort()
@@ -216,15 +241,23 @@ export async function expandPatternEdits(
       skipped.push({ message: `${already.length} matching ${pattern} already in the template: ${listNames(already)}.` })
     }
     for (const name of matches) {
-      if (!ctx.present(name)) out.push({ op: 'add', package: name, version: '', value: '' })
+      if (!ctx.present(name)) {
+        out.push({ op: 'add', package: name, version: '', value: '', repo: scope.length === 1 ? scope[0] : undefined })
+      }
     }
   }
   return { edits: out, skipped }
 }
 
-export function planAIEdits(edits: TemplateEdit[], ctx: AIEditContext): AIEditPlan {
+export function planAIEdits(edits: ScopedEdit[], ctx: AIEditContext): AIEditPlan {
   const plan: AIEditPlan = { apply: [], skipped: [] }
   const priorityOf = (repo: string) => ctx.priorities[repo] ?? 500
+  // Own properties only: a name such as "constructor" must not find
+  // Object.prototype's.
+  const lookup = (name: string): PackageSearchResult | undefined =>
+    Object.hasOwn(ctx.found, name) ? ctx.found[name] : undefined
+  // The repositories a build reads, with those earlier edits turn on.
+  const checkedRepos = new Set(ctx.checkedRepos)
 
   // The template's packages by name, with the version it pins ('' unpinned).
   const template = new Map<string, string>()
@@ -246,35 +279,45 @@ export function planAIEdits(edits: TemplateEdit[], ctx: AIEditContext): AIEditPl
 
   // The repo and version to pick for name at version ('' for unpinned), or
   // a reason it can't be picked.
-  const pick = (name: string, version: string): { pkg: AddedPackage; enableRepo?: string } | SkippedEdit => {
-    const hit = ctx.found[name]
+  // With repo, only that repository's versions count.
+  const pick = (name: string, version: string, repo?: string): { pkg: AddedPackage; enableRepo?: string } | SkippedEdit => {
+    const hit = lookup(name)
     if (!hit) return notFound(name)
-    const versions = hit.versions?.length ? hit.versions : [{ version: hit.version, repository: hit.repository }]
-    let candidates = version ? versions.filter((v) => v.version === version) : versions
+    let versions = hit.versions?.length ? hit.versions : [{ version: hit.version, repository: hit.repository }]
+    if (repo) {
+      versions = versions.filter((v) => v.repository === repo)
+      if (versions.length === 0) return notFound(name)
+    }
+    let candidates = version ? versions.filter((v) => sameVersion(v.version, version)) : versions
     if (candidates.length === 0) {
       return { message: `${name} ${version}: no repository publishes that version (newest: ${versions[0].version}).` }
     }
     // Prefer what a build already reads, as the package picker does.
-    const checked = candidates.filter((v) => ctx.checkedRepos.has(v.repository))
+    const checked = candidates.filter((v) => checkedRepos.has(v.repository))
     if (checked.length > 0) candidates = checked
     const best = version
       ? candidates.reduce((a, b) => (priorityOf(b.repository) > priorityOf(a.repository) ? b : a))
       : buildResolution({ ...hit, versions: candidates }, ctx.priorities)
-    const repo = best.repository
+    const from = best.repository
     return {
-      pkg: { name, version, repo },
-      enableRepo: ctx.checkedRepos.has(repo) ? undefined : repo,
+      pkg: { name, version, repo: from },
+      enableRepo: checkedRepos.has(from) ? undefined : from,
     }
   }
 
-  const setVersion = (name: string, version: string) => {
-    const r = pick(name, version)
+  const setVersion = (name: string, version: string, repo?: string) => {
+    if (!added.has(name) && added.size >= MAX_SELECTED_PACKAGES) {
+      skip(`${name}: the template already has the ${MAX_SELECTED_PACKAGES} changes a build accepts, so it wasn't added.`)
+      return
+    }
+    const r = pick(name, version, repo)
     if ('message' in r) {
       plan.skipped.push(r)
       return
     }
     if (removed.delete(name)) plan.apply.push({ kind: 'restore', name })
     added.set(name, r.pkg)
+    if (r.enableRepo) checkedRepos.add(r.enableRepo)
     plan.apply.push({ kind: 'package', ...r })
   }
 
@@ -285,7 +328,7 @@ export function planAIEdits(edits: TemplateEdit[], ctx: AIEditContext): AIEditPl
   // unpinned template package a build installs from another repository
   // stays unpinned.
   const pinRepoLatest = (words: string) => {
-    const match = matchRepo(words, ctx.repos, ctx.checkedRepos)
+    const match = matchRepo(words, ctx.repos, checkedRepos)
     if (Array.isArray(match)) {
       skip(
         match.length === 0
@@ -300,7 +343,7 @@ export function planAIEdits(edits: TemplateEdit[], ctx: AIEditContext): AIEditPl
     }
     const repo = match.id
     const inRepo = (name: string) => {
-      const hit = ctx.found[name]
+      const hit = lookup(name)
       const versions = hit?.versions?.length ? hit.versions : hit ? [{ version: hit.version, repository: hit.repository }] : []
       const here = versions.filter((v) => v.repository === repo)
       return here.length > 0 ? { ...hit!, version: here[0].version, repository: repo, versions: here } : undefined
@@ -325,15 +368,17 @@ export function planAIEdits(edits: TemplateEdit[], ctx: AIEditContext): AIEditPl
       if (!hit) continue
       const override = added.get(name)
       if (override) {
+        // A version picked from another repository is left as it is, as
+        // the Packages step's Update to latest version leaves it.
         if (override.repo === repo && override.version === hit.version) current.push(name)
-        else if (override.repo === repo || pinned) pins.push({ name, version: hit.version, repo })
+        else if (override.repo === repo) pins.push({ name, version: hit.version, repo })
         continue
       }
       if (!pinned) {
         // What a build installs for an unpinned name across the repositories
         // it reads; one from elsewhere stays unpinned.
-        const all = ctx.found[name]
-        const checkedVersions = (all.versions ?? []).filter((v) => ctx.checkedRepos.has(v.repository))
+        const all = lookup(name)!
+        const checkedVersions = (all.versions ?? []).filter((v) => checkedRepos.has(v.repository))
         const wins = checkedVersions.length > 0 ? buildResolution({ ...all, versions: checkedVersions }, ctx.priorities).repository : repo
         if (wins !== repo) {
           elsewhere.push(name)
@@ -360,10 +405,12 @@ export function planAIEdits(edits: TemplateEdit[], ctx: AIEditContext): AIEditPl
       skip(`Pinning ${pins.length} packages from ${match.displayName} would go over the ${MAX_SELECTED_PACKAGES} changes a build accepts, so none were pinned.`)
       return
     }
+    const enableRepo = checkedRepos.has(repo) ? undefined : repo
     for (const pkg of pins) {
       added.set(pkg.name, pkg)
-      plan.apply.push({ kind: 'package', pkg, enableRepo: ctx.checkedRepos.has(repo) ? undefined : repo })
+      plan.apply.push({ kind: 'package', pkg, enableRepo })
     }
+    if (pins.length > 0) checkedRepos.add(repo)
     if (pins.length === 0) skip(`Nothing from ${match.displayName} needed pinning.`)
     if (current.length > 0) skip(`${current.length} already at the newest version in ${match.displayName}.`)
     if (updates.unverifiable.length > 0) {
@@ -377,7 +424,7 @@ export function planAIEdits(edits: TemplateEdit[], ctx: AIEditContext): AIEditPl
   for (const raw of edits) {
     // "latest" is not a version: a model asked for the latest version may
     // still write it as one, which means pin_latest.
-    const e: TemplateEdit =
+    const e: ScopedEdit =
       (raw.op === 'set_version' || raw.op === 'add') && /^(latest|newest)$/i.test(raw.version)
         ? { ...raw, op: 'pin_latest', version: '' }
         : raw
@@ -394,7 +441,7 @@ export function planAIEdits(edits: TemplateEdit[], ctx: AIEditContext): AIEditPl
           removed.delete(name)
           plan.apply.push({ kind: 'restore', name })
         } else {
-          setVersion(name, '')
+          setVersion(name, '', e.repo)
         }
         break
       }
@@ -412,9 +459,15 @@ export function planAIEdits(edits: TemplateEdit[], ctx: AIEditContext): AIEditPl
           pinRepoLatest(e.value)
           break
         }
-        const hit = ctx.found[name]
+        const hit = lookup(name)
         if (!hit) {
           plan.skipped.push(notFound(name))
+          break
+        }
+        if (!ctx.lookupComplete) {
+          // The repository holding the newest version, or the current pin,
+          // may be the one that couldn't be read.
+          skip(`${name}: couldn't read every repository right now, so it wasn't pinned: the newest version could be in what's missing. Try again.`)
           break
         }
         // The newest version in the repository a build would install it from.
@@ -455,7 +508,12 @@ export function planAIEdits(edits: TemplateEdit[], ctx: AIEditContext): AIEditPl
       }
       case 'set_image_name': {
         const imageName = e.value.trim()
-        if (imageName) plan.apply.push({ kind: 'image-name', name: imageName })
+        if (!imageName) break
+        if (imageName.length > MAX_IMAGE_NAME_LEN || !IMAGE_NAME_RE.test(imageName)) {
+          skip(`Image name: "${imageName}" isn't valid. Use up to ${MAX_IMAGE_NAME_LEN} letters, digits, - and _, starting and ending with a letter or digit.`)
+        } else {
+          plan.apply.push({ kind: 'image-name', name: imageName })
+        }
         break
       }
     }

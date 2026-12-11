@@ -196,3 +196,37 @@ func TestSuggestTemplateEditsTellsTheAIWhatIsBrowsed(t *testing.T) {
 		t.Errorf("request to the AI doesn't say what is browsed:\n%s", got)
 	}
 }
+
+func TestRedactTemplateForAI(t *testing.T) {
+	in := `# old password: hunter2
+systemConfig:
+  packages:
+    - vim # pinned for hunter3
+  proxy:
+    httpProxy: http://user:pa55@proxy.example.com:911
+  configurations:
+    - cmd: 'curl -H "Authorization: Bearer abc" https://example.com'
+  provisioning:
+    scripts:
+      - local: setup.sh
+        args: [--key=abc]
+        env:
+          API_KEY: abc
+packageRepositories:
+  - url: https://repo.example.com/ubuntu?X-Amz-Signature=abc
+`
+	out, err := redactTemplate(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leak := range []string{"hunter2", "hunter3", "pa55", "Bearer", "--key=abc", "API_KEY: abc", "X-Amz-Signature"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("redacted template still has %q:\n%s", leak, out)
+		}
+	}
+	for _, kept := range []string{"- vim", "proxy.example.com:911", "https://repo.example.com/ubuntu", "local: setup.sh"} {
+		if !strings.Contains(out, kept) {
+			t.Errorf("redacted template lost %q:\n%s", kept, out)
+		}
+	}
+}

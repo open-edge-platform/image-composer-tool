@@ -7,7 +7,7 @@
 // in the Changes rail, tagged AI, where each can be undone. Nothing is saved
 // or built until the user does so.
 
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api } from '../api/client'
 import type { PackageRepo, PackageSearchResult, TemplateEdit } from '../api/types'
 import { describeChanges, editPackageNames, expandPatternEdits, planAIEdits, type PlannedEdit, type SkippedEdit } from '../lib/aiEdits'
@@ -29,6 +29,9 @@ interface AskAIProps {
   // size; any other template can be resized only when it sets one (an ISO
   // sizes its own media).
   overlay: boolean
+  // Names the template being edited (the use case's, or an opened file). A
+  // suggestion that lands after it, or the selection, changed is dropped.
+  templateKey: string
 }
 
 // A skipped edit, with similar package names to offer when it named one
@@ -51,11 +54,31 @@ const MAX_ALTERNATIVES = 3
 // A whole repository's pins can be dozens of lines; the rail lists them all.
 const MAX_APPLIED_LISTED = 6
 
-export function AskAI({ os, templateText, basePackages, templateRepos, templateOnlyRepos, overlay }: AskAIProps) {
+const STALE_MESSAGE = 'The target or template changed while Ask AI was working, so nothing was applied. Ask again.'
+
+export function AskAI({ os, templateText, basePackages, templateRepos, templateOnlyRepos, overlay, templateKey }: AskAIProps) {
   const [request, setRequest] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
+
+  // What a request started against, to tell when its answer is stale: the
+  // os and basePackages it was planned with no longer describe the target.
+  const live = useRef({ templateKey, mounted: true })
+  useEffect(() => {
+    live.current.templateKey = templateKey
+  }, [templateKey])
+  useEffect(() => {
+    live.current.mounted = true
+    return () => {
+      live.current.mounted = false
+    }
+  }, [])
+  const staleCheck = () => {
+    const selection = useStore.getState().selection
+    const key = live.current.templateKey
+    return () => !live.current.mounted || useStore.getState().selection !== selection || live.current.templateKey !== key
+  }
 
   // The changes so far, for a question about them. Repository names come
   // from the catalog; an id stands in if it can't be fetched.
@@ -89,7 +112,11 @@ export function AskAI({ os, templateText, basePackages, templateRepos, templateO
   // repository for the target, so a package from a repository not yet
   // checked can still be picked (and that repository turned on), as picking
   // a search hit does.
-  const runEdits = async (suggested: TemplateEdit[]): Promise<{ applied: string[]; skipped: Skipped[] }> => {
+  // Null when isStale says the target changed before anything was applied.
+  const runEdits = async (
+    suggested: TemplateEdit[],
+    isStale: () => boolean,
+  ): Promise<{ applied: string[]; skipped: Skipped[] } | null> => {
     // Every repository for the target: the catalog plus the template's own.
     let allRepos: PackageRepo[] | null = null
     const loadRepos = async () => {
@@ -141,6 +168,7 @@ export function AskAI({ os, templateText, basePackages, templateRepos, templateO
       }
     }
 
+    if (isStale()) return null
     const state = useStore.getState()
     const checkedRepos = new Set([
       ...repos.filter((r) => r.enabledByDefault).map((r) => r.id),
@@ -194,9 +222,16 @@ export function AskAI({ os, templateText, basePackages, templateRepos, templateO
     setBusy(true)
     setError(null)
     setOutcome(null)
+    const isStale = staleCheck()
     try {
       const suggestion = await api.suggestTemplateEdits(templateText, request, await changesSoFar(), await browsingName())
-      const { applied, skipped } = await runEdits(suggestion.edits)
+      const result = isStale() ? null : await runEdits(suggestion.edits, isStale)
+      if (!live.current.mounted) return
+      if (!result) {
+        setError(STALE_MESSAGE)
+        return
+      }
+      const { applied, skipped } = result
       setOutcome({
         note: suggestion.note,
         applied,
@@ -217,7 +252,13 @@ export function AskAI({ os, templateText, basePackages, templateRepos, templateO
     setBusy(true)
     setError(null)
     try {
-      const { applied, skipped } = await runEdits([{ op: 'add', package: name, version: '', value: '' }])
+      const result = await runEdits([{ op: 'add', package: name, version: '', value: '' }], staleCheck())
+      if (!live.current.mounted) return
+      if (!result) {
+        setError(STALE_MESSAGE)
+        return
+      }
+      const { applied, skipped } = result
       setOutcome((o) =>
         o && {
           ...o,
@@ -389,7 +430,8 @@ function applyPlan(
   const packages: AIChanges['packages'] = {}
   for (const name of touched) {
     const earlier = before.ai.packages[name]
-    const was = earlier?.before ?? before.added.find((p) => p.name === name) ?? null
+    // An earlier record's before stands even when null (nothing was picked).
+    const was = earlier ? earlier.before : (before.added.find((p) => p.name === name) ?? null)
     const wasRemoved = earlier ? earlier.wasRemoved : before.removed.includes(name)
     const pick = now.addedPackages.find((p) => p.name === name) ?? null
     const removed = now.removedPackages.includes(name)

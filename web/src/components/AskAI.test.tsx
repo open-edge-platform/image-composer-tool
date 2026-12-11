@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 // SPDX-License-Identifier: Apache-2.0
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AskAI } from './AskAI'
 import { hasAIChanges, isAIChange, noAIChanges, useStore } from '../store'
@@ -49,6 +49,7 @@ const renderAskAI = () =>
       templateRepos={[]}
       templateOnlyRepos={[]}
       overlay={false}
+      templateKey="nvl.yml"
     />,
   )
 
@@ -206,6 +207,38 @@ describe('AskAI', () => {
     expect(s.diskEdited).toBe(false)
     expect(s.imageName).toBe('mine')
     expect(hasAIChanges(s.aiChanges)).toBe(false)
+  })
+
+  it('Undo AI changes removes a package two requests added and then pinned', async () => {
+    mockApi.lookupPackages.mockResolvedValue({
+      packages: [{ name: 'docker.io', version: '27.5.1', repository: 'ubuntu', versions: [{ version: '27.5.1', repository: 'ubuntu' }] }],
+      unavailableRepos: [],
+    })
+    renderAskAI()
+    mockApi.suggestTemplateEdits.mockResolvedValue({ note: '', edits: [{ op: 'add', package: 'docker.io', version: '', value: '' }], unsupported: [] })
+    ask('add docker')
+    await screen.findByText(/^Applied: added docker.io\./)
+    mockApi.suggestTemplateEdits.mockResolvedValue({ note: '', edits: [{ op: 'pin_latest', package: 'docker.io', version: '', value: '' }], unsupported: [] })
+    ask('pin it')
+    await screen.findByText(/^Applied: added docker.io 27.5.1/)
+
+    useStore.getState().undoAIChanges()
+    expect(useStore.getState().addedPackages).toEqual([])
+  })
+
+  it('applies nothing from an answer that lands after the target changed', async () => {
+    let answer: (s: TemplateEditSuggestion) => void = () => {}
+    mockApi.suggestTemplateEdits.mockReturnValue(new Promise((r) => (answer = r)))
+    renderAskAI()
+    ask('add docker')
+    await waitFor(() => expect(mockApi.suggestTemplateEdits).toHaveBeenCalled())
+    act(() => useStore.getState().setField('os', 'ubuntu24'))
+    await act(async () => answer(suggestion))
+
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toMatch(/changed while Ask AI was working/)
+    expect(useStore.getState().addedPackages).toEqual([])
+    expect(mockApi.lookupPackages).not.toHaveBeenCalled()
   })
 
   it('links to where to get a new token when the service rejects it', async () => {

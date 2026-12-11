@@ -733,6 +733,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
           templateRepos={lastTemplateRepos}
           templateOnlyRepos={lastTemplateOnlyRepos}
           overlay={overlay}
+          templateKey={`${matchedTemplate ?? ''}\0${openedText ?? ''}`}
         />
       )}
 

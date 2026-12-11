@@ -239,7 +239,9 @@ use. It then adds them. A pattern that matches more than
 50 packages is reported instead, so name a repository or narrow the pattern.
 
 The server sends the service the template with your changes so far. It
-removes passwords, SSH keys, tokens and secrets first.
+removes passwords, SSH keys, tokens and secrets first, along with comments,
+the commands and scripts' arguments and environment, and any credentials or
+query strings in URLs.
 
 To turn it on with GNAI:
 

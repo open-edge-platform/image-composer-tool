@@ -127,6 +127,49 @@ describe('planAIEdits', () => {
     ])
   })
 
+  it('refuses an image name the server would reject', () => {
+    for (const bad of ['my image', 'foo/bar', '-x', 'a'.repeat(65)]) {
+      const plan = planAIEdits([edit('set_image_name', '', '', bad)], ctx())
+      expect(plan.apply).toEqual([])
+      expect(plan.skipped[0].message).toMatch(/isn't valid/)
+    }
+  })
+
+  it('finds nothing for names Object.prototype has', () => {
+    const plan = planAIEdits([edit('add', 'constructor'), edit('add', 'toString')], ctx())
+    expect(plan.apply).toEqual([])
+    expect(plan.skipped.map((s) => s.missing)).toEqual(['constructor', 'toString'])
+  })
+
+  it('accepts a version pinned without the epoch the repository publishes', () => {
+    const plan = planAIEdits([edit('add', 'curl', '8.5.0-2')], ctx({ found: { curl: hit('curl', ['1:8.5.0-2', 'ubuntu']) } }))
+    expect(plan.apply).toEqual([{ kind: 'package', pkg: { name: 'curl', version: '8.5.0-2', repo: 'ubuntu' }, enableRepo: undefined }])
+  })
+
+  it('adds nothing past the changes a build accepts', () => {
+    const added = Array.from({ length: 256 }, (_, i) => ({ name: `p${i}`, version: '', repo: 'ubuntu' }))
+    const plan = planAIEdits([edit('add', 'docker.io'), edit('set_version', 'p1', '2')], ctx({ added, found: { ...ctx().found, p1: hit('p1', ['2', 'ubuntu']) } }))
+    expect(plan.apply).toEqual([{ kind: 'package', pkg: { name: 'p1', version: '2', repo: 'ubuntu' }, enableRepo: undefined }])
+    expect(plan.skipped[0].message).toMatch(/^docker.io: the template already has the 256 changes/)
+  })
+
+  it('counts a repository an earlier edit turns on as read by the build', () => {
+    const found = {
+      'docker-ce': hit('docker-ce', ['28.0.0', 'docker']),
+      containerd: hit('containerd', ['2.0', 'docker'], ['1.7', 'ubuntu']),
+    }
+    const plan = planAIEdits([edit('add', 'docker-ce'), edit('add', 'containerd')], ctx({ found, priorities: { docker: 600 } }))
+    expect(plan.apply).toEqual([
+      { kind: 'package', pkg: { name: 'docker-ce', version: '', repo: 'docker' }, enableRepo: 'docker' },
+      { kind: 'package', pkg: { name: 'containerd', version: '', repo: 'docker' }, enableRepo: undefined },
+    ])
+  })
+
+  it('adds a package expanded from a pattern from the repository searched', () => {
+    const scoped = { ...edit('add', 'libnss-libvirt'), repo: 'ubuntu' }
+    expect(planAIEdits([scoped], ctx()).apply[0]).toMatchObject({ pkg: { repo: 'ubuntu' } })
+  })
+
   it("won't resize a template without a disk layout, or to a non-size", () => {
     expect(planAIEdits([edit('set_disk_size', '', '', '32GiB')], ctx({ diskSize: null })).skipped).toEqual([
       { message: 'Disk size: this template has no disk layout to resize.' },
@@ -188,6 +231,19 @@ describe('planAIEdits pin_latest', () => {
     expect(plan.skipped[0].message).toMatch(/Couldn't read every repository/)
   })
 
+  it("leaves a version picked from another repository when pinning a repository's packages", () => {
+    const c = ppaCtx()
+    c.added = [...c.added, { name: 'mesa', version: '5.0', repo: 'ubuntu' }]
+    const plan = planAIEdits([edit('pin_latest', '', '', 'ppa')], c)
+    expect(plan.apply.some((e) => e.kind === 'package' && e.pkg.name === 'mesa')).toBe(false)
+  })
+
+  it('pins no single package when a repository could not be read', () => {
+    const plan = planAIEdits([edit('pin_latest', 'snapd')], { ...ppaCtx(), lookupComplete: false })
+    expect(plan.apply).toEqual([])
+    expect(plan.skipped[0].message).toMatch(/^snapd: couldn't read every repository/)
+  })
+
   it('reads a version of "latest" as pin_latest', () => {
     const plan = planAIEdits([edit('set_version', 'libnss-libvirt', 'latest')], ppaCtx())
     expect(plan.apply).toEqual([
@@ -245,6 +301,10 @@ describe('helpers', () => {
     expect(normalizeDiskSize('32 gb')).toBe('32GB')
     expect(normalizeDiskSize('512MiB')).toBe('512MiB')
     expect(normalizeDiskSize('0GiB')).toBeNull()
+    // Whole numbers only, as the Disk step takes: a fraction of a GiB in MiB.
+    expect(normalizeDiskSize('1.5GiB')).toBe('1536MiB')
+    expect(normalizeDiskSize('1.5GB')).toBeNull()
+    expect(normalizeDiskSize('2.5MiB')).toBeNull()
     expect(normalizeDiskSize('32 parsecs')).toBeNull()
   })
 
@@ -349,6 +409,21 @@ describe('expandPatternEdits', () => {
     const all = await expandPatternEdits([matching('gir*', 'all')], browsing)
     expect(all.edits).toEqual([])
     expect(all.skipped[0].message).toMatch(/in the repositories in use match/)
+  })
+
+  it('keeps the adds to the one repository searched', async () => {
+    const r = await expandPatternEdits([matching('gir*', 'af01p')], ctx())
+    expect(r.edits.every((e) => e.repo === 'af01p')).toBe(true)
+  })
+
+  it('applies none of a pattern whose start has more names than it checks', async () => {
+    const many = vi.fn(async (_prefix: string, _scope: string[], offset: number) => ({
+      names: Array.from({ length: 100 }, (_, i) => `lib${offset + i}`),
+      total: 5000,
+    }))
+    const r = await expandPatternEdits([matching('lib*foo*')], { ...ctx(), search: many })
+    expect(r.edits).toEqual([])
+    expect(r.skipped[0].message).toMatch(/^lib\*foo\*: more than 1000 packages/)
   })
 
   it('leaves other edits as they are', async () => {

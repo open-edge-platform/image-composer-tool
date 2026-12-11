@@ -245,12 +245,16 @@ func validEdit(e TemplateEdit) bool {
 	return false
 }
 
-// redactedKey matches template fields that hold secrets: user passwords and
-// password hashes, SSH keys, and any token or secret.
-var redactedKey = regexp.MustCompile(`(?i)password$|^sshAuthorizedKeys|token|secret`)
+// redactedKey matches template fields that hold secrets, or may: user
+// passwords and password hashes, SSH keys, any token or secret, and what
+// scripts and commands run with (their arguments, environment and command
+// lines), which the editor never needs and could carry anything.
+var redactedKey = regexp.MustCompile(`(?i)password$|^sshAuthorizedKeys|token|secret|^(cmd|args|env)$`)
 
-// redactTemplate replaces the values of secret fields with "<removed>" before
-// the template leaves the server.
+// redactTemplate makes the copy of a template sent to the AI service: the
+// values of secret fields become "<removed>", credentials and query strings
+// (signed URLs) come out of URLs, and comments, which can hold an old
+// password, are dropped.
 func redactTemplate(text string) (string, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
@@ -268,17 +272,24 @@ func redactTemplate(text string) (string, error) {
 }
 
 func redactNode(n *yaml.Node) {
-	if n.Kind == yaml.MappingNode {
+	n.HeadComment, n.LineComment, n.FootComment = "", "", ""
+	switch n.Kind {
+	case yaml.MappingNode:
 		for i := 0; i+1 < len(n.Content); i += 2 {
+			n.Content[i].HeadComment, n.Content[i].LineComment, n.Content[i].FootComment = "", "", ""
 			if redactedKey.MatchString(n.Content[i].Value) {
 				n.Content[i+1] = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "<removed>"}
 				continue
 			}
 			redactNode(n.Content[i+1])
 		}
-		return
-	}
-	for _, c := range n.Content {
-		redactNode(c)
+	case yaml.ScalarNode:
+		if strings.Contains(n.Value, "://") {
+			n.Value = redactProxyValue(n.Value)
+		}
+	default:
+		for _, c := range n.Content {
+			redactNode(c)
+		}
 	}
 }

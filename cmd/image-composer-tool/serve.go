@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/ai/provider"
 	"github.com/open-edge-platform/image-composer-tool/internal/api"
@@ -191,9 +192,11 @@ func newAIEditor() (service.TemplateEditor, string, error) {
 	}
 	// Ask AI speaks the OpenAI-compatible API whatever ai.provider says, so
 	// a container can be pointed at a service with OPENAI_BASE_URL and
-	// OPENAI_MODEL alone. Ollama serves the same API under /v1.
+	// OPENAI_MODEL alone, and takes ai.openai.timeout. Ollama serves the same
+	// API under /v1.
 	cfg = mergeAIConfig(cfg, globalconfig.Global().AI)
-	p, err := provider.NewOpenAIProvider(cfg.OpenAI.BaseURL, cfg.OpenAI.EmbeddingModel, cfg.OpenAI.Model, cfg.GetTimeout())
+	p, err := provider.NewOpenAIProvider(cfg.OpenAI.BaseURL, cfg.OpenAI.EmbeddingModel, cfg.OpenAI.Model,
+		time.Duration(cfg.OpenAI.Timeout)*time.Second)
 	if err != nil {
 		return nil, "", fmt.Errorf("--enable-ai: %w", err)
 	}
