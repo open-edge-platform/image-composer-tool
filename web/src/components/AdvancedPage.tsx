@@ -119,6 +119,12 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
   // flight.
   const [lastTemplateRepos, setLastTemplateRepos] = useState<string[]>([])
   const [lastTemplateOnlyRepos, setLastTemplateOnlyRepos] = useState<PackageRepo[]>([])
+  // The matched template's own text (ComposeResponse.templateYaml) from the
+  // last successful compose: undefined when the server sent none, null before
+  // one lands for this selection. Held so Author mode stays on, with its
+  // removals and package actions, while a recompose for an override is in
+  // flight; it depends on the selection, not on the overrides.
+  const [lastTemplateYaml, setLastTemplateYaml] = useState<string | undefined | null>(null)
   // The Edge Pack for the selected OS, for the same check. Fetched here rather
   // than taken from the Packages step, which unmounts once the wizard moves on
   // and starts each visit with nothing loaded. Keyed by OS so a stale pack is
@@ -224,6 +230,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
     setLastBasePackages(null)
     setLastTemplateRepos([])
     setLastTemplateOnlyRepos([])
+    setLastTemplateYaml(null)
     setOverlay(false)
     setOEPInstallerToken('')
     setLastOEPInstaller(undefined)
@@ -322,6 +329,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
           setLastBasePackages(r.basePackages ?? [])
           setLastTemplateRepos(r.templateRepos ?? [])
           setLastTemplateOnlyRepos(r.templateOnlyRepos ?? [])
+          setLastTemplateYaml(r.templateYaml)
           setLastOEPInstaller(r.oepInstaller)
           // Seed the editable image name and disk layout from the resolved
           // template (both no-ops once the user has edited — guarded by the
@@ -513,29 +521,36 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
   // which the server sends only when authoring is allowed, and works only on a
   // template that doesn't extend another.
   const author = advancedMode === 'author'
-  const authorProblem = author && composed ? authoringProblem(composed.templateYaml) : null
-  const authoring = author && !!composed?.templateYaml && !authorProblem
+  const authorProblem = author && lastTemplateYaml !== null ? authoringProblem(lastTemplateYaml) : null
+  const authoring = author && !!lastTemplateYaml && !authorProblem
   // The file saved last, kept while the same template stays selected.
   const [authorSaved, setAuthorSaved] = useState<{ template: string; file: SavedFile; text: string } | null>(null)
   const authorEdit = useMemo((): { text: string } | { error: string } | null => {
-    if (!authoring || !composed?.templateYaml) return null
+    if (!authoring || !lastTemplateYaml) return null
     try {
       // The repositories new packages need come from the generated delta,
-      // which already maps the enabled repos to packageRepositories entries.
-      const delta = deltaYaml ? (parseYaml(deltaYaml) as { packageRepositories?: Record<string, unknown>[] }) : null
-      const text = applyAuthorEdits(composed.templateYaml, {
+      // which already maps the enabled repos to packageRepositories entries,
+      // and so does the DKMS switch an Edge Pack package needs.
+      const delta = deltaYaml
+        ? (parseYaml(deltaYaml) as {
+            packageRepositories?: Record<string, unknown>[]
+            systemConfig?: { dkms?: { enabled?: boolean } }
+          })
+        : null
+      const text = applyAuthorEdits(lastTemplateYaml, {
         packages: addedPackages,
         removed: removedPackages,
         imageName: imageNameEdited ? imageName : undefined,
         baseImage: baseImageEdited && baseImage.trim() ? baseImage.trim() : undefined,
         disk: diskEdited && disk ? toDiskConfig(disk, { overlay }) : undefined,
         repos: delta?.packageRepositories,
+        enableDkms: delta?.systemConfig?.dkms?.enabled === true,
       })
       return { text }
     } catch (e) {
       return { error: (e as Error).message }
     }
-  }, [authoring, composed?.templateYaml, deltaYaml, addedPackages, removedPackages, imageNameEdited, imageName, baseImageEdited, baseImage, diskEdited, disk, overlay])
+  }, [authoring, lastTemplateYaml, deltaYaml, addedPackages, removedPackages, imageNameEdited, imageName, baseImageEdited, baseImage, diskEdited, disk, overlay])
 
   const exportYaml = () => {
     if (!composed || !deltaYaml) return
