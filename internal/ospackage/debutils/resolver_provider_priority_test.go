@@ -834,3 +834,107 @@ func TestResolveDependenciesProviderSatisfiesDepWhoseRealPackageIsBlocked(t *tes
 		t.Errorf("installed mesa-va-drivers %s although a pin forbids it and the selected provider satisfies the dependency", v)
 	}
 }
+
+func orSkipFixture() (all []ospackage.PackageInfo, primary, client, impl1, impl2 ospackage.PackageInfo) {
+	const lo = "http://archive.example.com/pool/main/"
+	primary = ospackage.PackageInfo{Name: "primary", Version: "1", URL: lo + "p/primary/primary_1_amd64.deb", Type: "deb"}
+	client = ospackage.PackageInfo{
+		Name: "client", Version: "1", URL: lo + "c/client/client_1_amd64.deb", Type: "deb",
+		Requires: []string{"primary"}, RequiresVer: []string{"primary | fallback"},
+	}
+	impl1 = ospackage.PackageInfo{
+		Name: "fallback-impl", Version: "1", URL: lo + "f/fallback-impl/fallback-impl_1_amd64.deb", Type: "deb",
+		Provides: []string{"fallback"},
+	}
+	// impl2 no longer provides fallback.
+	impl2 = ospackage.PackageInfo{Name: "fallback-impl", Version: "2", URL: lo + "f/fallback-impl/fallback-impl_2_amd64.deb", Type: "deb"}
+	return []ospackage.PackageInfo{primary, client, impl1, impl2}, primary, client, impl1, impl2
+}
+
+func TestResolveDependenciesFailsWhenAlternativeThatSkippedAnEdgeIsReplaced(t *testing.T) {
+	t.Cleanup(func() { ConfigurePins(nil) })
+	ConfigurePins(nil)
+
+	all, _, client, impl1, _ := orSkipFixture()
+	upgrader := ospackage.PackageInfo{
+		Name: "needs-impl-2", Version: "1", URL: "http://archive.example.com/pool/main/n/needs-impl-2/needs-impl-2_1_amd64.deb", Type: "deb",
+		Requires: []string{"fallback-impl"}, RequiresVer: []string{"fallback-impl (>= 2)"},
+	}
+	all = append(all, upgrader)
+
+	// client's "primary | fallback" is skipped because fallback-impl 1 is
+	// selected; fallback-impl 2 then replaces it and provides nothing.
+	if _, err := ResolveDependencies([]ospackage.PackageInfo{impl1, client, upgrader}, all); err == nil {
+		t.Error("resolution succeeded although neither primary nor fallback is in the final selection")
+	}
+}
+
+func TestResolveDependenciesAcceptsSkippedEdgeWhileAlternativeRemains(t *testing.T) {
+	t.Cleanup(func() { ConfigurePins(nil) })
+	ConfigurePins(nil)
+
+	all, _, client, impl1, _ := orSkipFixture()
+	resolved, err := ResolveDependencies([]ospackage.PackageInfo{impl1, client}, all)
+	if err != nil {
+		t.Fatalf("ResolveDependencies: %v", err)
+	}
+	if _, ok := resolvedNameVersions(resolved)["primary"]; ok {
+		t.Error("primary should not be selected: fallback-impl already provides fallback")
+	}
+}
+
+func TestResolveDependenciesAlternativeLookupIsOrderIndependentAcrossSuppliers(t *testing.T) {
+	t.Cleanup(func() { ConfigurePins(nil) })
+	ConfigurePins(nil)
+
+	all, _, _, _, _ := orSkipFixture()
+	all = all[:1] // primary only
+	consumer := ospackage.PackageInfo{
+		Name: "client", Version: "1", URL: "http://archive.example.com/pool/main/c/client/client_1_amd64.deb", Type: "deb",
+		Requires: []string{"primary"}, RequiresVer: []string{"primary | fallback (= 2)"},
+	}
+	var impls []ospackage.PackageInfo
+	for _, v := range []string{"1", "2"} {
+		impls = append(impls, ospackage.PackageInfo{
+			Name: "fallback-impl-" + v, Version: "9", URL: "http://archive.example.com/pool/main/f/fallback-impl-" + v + "/fallback-impl-" + v + "_9_amd64.deb", Type: "deb",
+			Provides: []string{"fallback"}, ProvidesVer: []string{"fallback (= " + v + ")"},
+		})
+	}
+	all = append(all, consumer, impls[0], impls[1])
+
+	for i := 0; i < 30; i++ {
+		resolved, err := ResolveDependencies([]ospackage.PackageInfo{impls[0], impls[1], consumer}, all)
+		if err != nil {
+			t.Fatalf("ResolveDependencies: %v", err)
+		}
+		if _, ok := resolvedNameVersions(resolved)["primary"]; ok {
+			t.Fatalf("run %d: primary was pulled in although a selected package provides fallback (= 2)", i)
+		}
+	}
+}
+
+func TestResolveDependenciesReplacedPackageStillQueuedIsDropped(t *testing.T) {
+	t.Cleanup(func() { ConfigurePins(nil) })
+	ConfigurePins([]Pin{{Packages: []string{"*"}, Origin: "edge.example.com", Priority: 1001}})
+
+	all := providerPriorityPkgs()
+	// The archive mesa-libgallium does not provide mesa-va-drivers here.
+	all[1].Provides = nil
+	consumer := ospackage.PackageInfo{
+		Name: "desktop", Version: "1", URL: "http://archive.example.com/pool/main/d/desktop/desktop_1_amd64.deb", Type: "deb",
+		Requires: []string{"mesa-va-drivers"}, RequiresVer: []string{"mesa-va-drivers"},
+	}
+	upgrader := ospackage.PackageInfo{
+		Name: "needs-new-mesa", Version: "1", URL: "http://archive.example.com/pool/main/n/needs-new-mesa/needs-new-mesa_1_amd64.deb", Type: "deb",
+		Requires: []string{"mesa-libgallium"}, RequiresVer: []string{"mesa-libgallium (>= 26.2)"},
+	}
+	all = append(all, consumer, upgrader)
+
+	// The edge mesa-libgallium is a seed that is still queued when the upgrader
+	// replaces it, so the stale copy must not be selected afterwards.
+	resolved, err := ResolveDependencies([]ospackage.PackageInfo{consumer, upgrader, all[0]}, all)
+	if err == nil {
+		t.Errorf("resolution succeeded with mesa-libgallium %s although the replacement no longer provides mesa-va-drivers",
+			resolvedNameVersions(resolved)["mesa-libgallium"])
+	}
+}
