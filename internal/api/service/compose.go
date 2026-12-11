@@ -534,8 +534,21 @@ func (s *Service) Compose(sel Selection) (*ComposeResult, error) {
 			fmt.Sprintf("checking matched template file: %v", statErr))
 	}
 
+	// parentTmpl is what a generated delta extends: the matched template, or
+	// the template the user opened, written beside it. Chosen first, so the
+	// accounts below are checked against the template the delta extends.
+	parentTmpl := tmpl
+	if sel.TemplateYAML != "" {
+		opened, openedTmpl, cleanup, oerr := s.openTemplate(tmpl, path, sel.TemplateYAML)
+		if oerr != nil {
+			return nil, oerr
+		}
+		defer cleanup()
+		path, parentTmpl = opened, openedTmpl
+	}
+
 	// Credentials name existing users and new users must not collide with one,
-	// so both are checked against the curated parent as merged *without* them —
+	// so both are checked against the parent as merged *without* them —
 	// and their passwords hashed — before the delta that carries them is
 	// rendered. Only merged early when one of them is actually supplied, to keep
 	// the common path at one merge.
@@ -555,18 +568,6 @@ func (s *Service) Compose(sel Selection) (*ComposeResult, error) {
 			return nil, newError(http.StatusBadRequest, "BAD_REQUEST", uerr.Error())
 		}
 		sel.NewUsers = created
-	}
-
-	// parentTmpl is what a generated delta extends: the matched template, or
-	// the template the user opened, written beside it.
-	parentTmpl := tmpl
-	if sel.TemplateYAML != "" {
-		opened, openedTmpl, cleanup, oerr := s.openTemplate(tmpl, path, sel.TemplateYAML)
-		if oerr != nil {
-			return nil, oerr
-		}
-		defer cleanup()
-		path, parentTmpl = opened, openedTmpl
 	}
 
 	resolvePath := path
