@@ -85,8 +85,12 @@ the AI never puts an unchecked package name in a template.
   express. It checks only their format; the browser checks the rest.
 - The browser never calls GNAI, so the token stays on the server and there is
   no cross-origin (CORS) problem.
-- User passwords and password hashes are removed from the template before it
-  is sent.
+- Before the template is sent, the server removes:
+  - user passwords and password hashes, SSH keys, tokens and secrets;
+  - comments, which can hold an old password;
+  - commands, script arguments and script environment, which can hold
+    anything;
+  - credentials and query strings (such as signed-URL parameters) in URLs.
 
 ### 5. Settings
 
@@ -144,8 +148,8 @@ In Docker, the container must trust Intel's CA certificates to reach GNAI.
 
 ## Trade-offs
 
-- **The template leaves the machine.** It goes to GNAI, inside Intel. Passwords
-  are removed first. Other services need the same review.
+- **The template leaves the machine.** It goes to GNAI, inside Intel. Secrets,
+  comments, commands and URL credentials are removed first. Other services need the same review.
 - **Answers can vary.** The checks and the review step keep wrong edits out of
   the template, but a request may need rewording.
 - **It needs a token,** and SSO tokens expire.
@@ -167,3 +171,4 @@ In Docker, the container must trust Intel's CA certificates to reach GNAI.
 |---|---|
 | 2026-11-22 | Initial proposal |
 | 2026-11-22 | The browser checks the edits; similar names for a missing package; token file read per request |
+| 2026-12-11 | Also remove comments, commands, script arguments and environment, and URL credentials before sending |
