@@ -4,6 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/open-edge-platform/image-composer-tool/internal/ai"
+	globalconfig "github.com/open-edge-platform/image-composer-tool/internal/config"
 )
 
 func TestCreateAICommand(t *testing.T) {
@@ -192,3 +195,51 @@ func TestMinFunc(t *testing.T) {
 		}
 	}
 }
+
+func TestAIConfigFromGlobal(t *testing.T) {
+	g := globalconfig.AIConfig{
+		Provider: "openai",
+		OpenAI: globalconfig.OpenAIConfig{
+			BaseURL:        "https://gnai.intel.com/api/providers/openai/v1",
+			ChatModel:      "gpt-5.4-mini",
+			EmbeddingModel: "text-embedding-3-large",
+			Timeout:        "2m",
+		},
+		Scoring: globalconfig.AIScoringConfig{SemanticWeight: ptrTo(0.8), PackageWeight: ptrTo(0.0)},
+	}
+	c, err := aiConfigFromGlobal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = mergeAIConfig(c, g)
+
+	if c.Provider != ai.ProviderOpenAI || c.OpenAI.BaseURL != g.OpenAI.BaseURL ||
+		c.OpenAI.Model != "gpt-5.4-mini" || c.OpenAI.EmbeddingModel != "text-embedding-3-large" {
+		t.Errorf("openai settings not applied: %+v", c.OpenAI)
+	}
+	if c.OpenAI.Timeout != 120 {
+		t.Errorf("OpenAI.Timeout = %d, want 120", c.OpenAI.Timeout)
+	}
+	if c.Scoring.Semantic != 0.8 || c.Scoring.Keyword != 0.20 || c.Scoring.Package != 0 {
+		t.Errorf("scoring = %+v, want semantic 0.8, the default keyword weight and package off", c.Scoring)
+	}
+	// Unset fields take the defaults.
+	if c.Ollama.Model != ai.DefaultOllamaModel || c.TemplatesDir != ai.DefaultTemplatesDir || !c.Cache.Enabled {
+		t.Errorf("defaults not kept: %+v", c)
+	}
+
+	// An empty section is the defaults.
+	empty, err := aiConfigFromGlobal(globalconfig.AIConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mergeAIConfig(empty, globalconfig.AIConfig{}) != ai.DefaultConfig() {
+		t.Error("an empty ai section should give the default config")
+	}
+
+	if _, err := aiConfigFromGlobal(globalconfig.AIConfig{Ollama: globalconfig.OllamaConfig{Timeout: "soon"}}); err == nil {
+		t.Error("expected an error for an invalid timeout")
+	}
+}
+
+func ptrTo[T any](v T) *T { return &v }
