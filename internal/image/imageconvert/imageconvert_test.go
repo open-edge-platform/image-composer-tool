@@ -1181,3 +1181,90 @@ func TestConvertImageFile_ToRaw(t *testing.T) {
 		t.Fatalf("Expected .raw output path, got %s", outputPath)
 	}
 }
+
+// TestQcow2ClusterCompressionOption checks the qemu-img command a qcow2 artifact
+// produces: compressed clusters by default and when clusterCompression is true,
+// and a plain qcow2 (no -c, default cluster size, no lazy refcounts) when it is false.
+func TestQcow2ClusterCompressionOption(t *testing.T) {
+	yes, no := true, false
+	tests := []struct {
+		name  string
+		value *bool
+		mocks []shell.MockCommand
+	}{
+		{
+			name:  "unset keeps compressed clusters",
+			value: nil,
+			mocks: []shell.MockCommand{
+				{Pattern: `qemu-img convert -O qcow2 -S 4k`, Output: "", Error: fmt.Errorf("qcow2 must be compressed")},
+				{Pattern: `qemu-img convert -O qcow2 -c -S 4k -p -o cluster_size=2M,lazy_refcounts=on`, Output: "", Error: nil},
+			},
+		},
+		{
+			name:  "true keeps compressed clusters",
+			value: &yes,
+			mocks: []shell.MockCommand{
+				{Pattern: `qemu-img convert -O qcow2 -S 4k`, Output: "", Error: fmt.Errorf("qcow2 must be compressed")},
+				{Pattern: `qemu-img convert -O qcow2 -c -S 4k -p -o cluster_size=2M,lazy_refcounts=on`, Output: "", Error: nil},
+			},
+		},
+		{
+			name:  "false writes a plain qcow2",
+			value: &no,
+			mocks: []shell.MockCommand{
+				// Reject compression, a custom cluster size and lazy refcounts first.
+				{Pattern: `qemu-img convert .*( -c |cluster_size|lazy_refcounts)`, Output: "", Error: fmt.Errorf("qcow2 must be plain")},
+				{Pattern: `qemu-img convert -O qcow2 -S 4k -p`, Output: "", Error: nil},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			filePath := filepath.Join(t.TempDir(), "test-image.raw")
+			if err := os.WriteFile(filePath, make([]byte, 100), 0644); err != nil {
+				t.Fatalf("Failed to create test file: %v", err)
+			}
+			template := &config.ImageTemplate{
+				Image: config.ImageInfo{Name: "test-image"},
+				Disk: config.DiskConfig{
+					Artifacts: []config.ArtifactInfo{{Type: "qcow2", ClusterCompression: tt.value}},
+				},
+			}
+
+			originalExecutor := shell.Default
+			defer func() { shell.Default = originalExecutor }()
+			shell.Default = shell.NewMockExecutor(tt.mocks)
+
+			if err := NewImageConvert().ConvertImageFile(filePath, template); err != nil {
+				t.Fatalf("ConvertImageFile() error = %v", err)
+			}
+		})
+	}
+}
+
+// TestClusterCompressionIgnoredForOtherTypes checks the option does not change
+// the command of a non-qcow2 artifact.
+func TestClusterCompressionIgnoredForOtherTypes(t *testing.T) {
+	no := false
+	filePath := filepath.Join(t.TempDir(), "test-image.raw")
+	if err := os.WriteFile(filePath, make([]byte, 100), 0644); err != nil {
+		t.Fatalf("Failed to create test file: %v", err)
+	}
+	template := &config.ImageTemplate{
+		Image: config.ImageInfo{Name: "test-image"},
+		Disk: config.DiskConfig{
+			Artifacts: []config.ArtifactInfo{{Type: "vhdx", ClusterCompression: &no}},
+		},
+	}
+
+	originalExecutor := shell.Default
+	defer func() { shell.Default = originalExecutor }()
+	shell.Default = shell.NewMockExecutor([]shell.MockCommand{
+		{Pattern: `qemu-img convert -O vhdx -- `, Output: "", Error: nil},
+	})
+
+	if err := NewImageConvert().ConvertImageFile(filePath, template); err != nil {
+		t.Fatalf("ConvertImageFile() error = %v", err)
+	}
+}

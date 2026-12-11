@@ -2035,3 +2035,187 @@ systemConfig:
 		t.Errorf("expected disk.maxSize with extends set to defer the mode check, got: %v", err)
 	}
 }
+
+// TestQcow2ClusterCompressionSchema checks the schema accepts clusterCompression as a
+// boolean on a disk artifact and rejects any other type.
+func TestQcow2ClusterCompressionSchema(t *testing.T) {
+	const tmpl = `image:
+  name: test-qcow2-image
+  version: "1.0.0"
+
+target:
+  os: ubuntu
+  dist: ubuntu24
+  arch: x86_64
+  imageType: raw
+
+disk:
+  name: default
+  artifacts:
+    - type: qcow2
+      clusterCompression: %s
+
+systemConfig:
+  name: default
+  packages:
+    - ubuntu-minimal
+`
+	for _, tt := range []struct {
+		value   string
+		wantErr bool
+	}{
+		{"false", false},
+		{"true", false},
+		{`"no"`, true},
+	} {
+		t.Run(tt.value, func(t *testing.T) {
+			var raw interface{}
+			if err := yaml.Unmarshal([]byte(fmt.Sprintf(tmpl, tt.value)), &raw); err != nil {
+				t.Fatalf("yml parsing error: %v", err)
+			}
+			dataJSON, err := json.Marshal(raw)
+			if err != nil {
+				t.Fatalf("json marshaling error: %v", err)
+			}
+			err = ValidateImageTemplateJSON(dataJSON)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("clusterCompression: %s: error = %v, wantErr %v", tt.value, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// TestWSL2ArtifactRejectsClusterCompression pins that the strict WSL2 artifact schema
+// (tar + gz only) rejects clusterCompression, which applies to qcow2 only.
+func TestWSL2ArtifactRejectsClusterCompression(t *testing.T) {
+	const wsl2TemplateYAML = `image:
+  name: test-wsl2-image
+  version: "1.0.0"
+
+target:
+  os: ubuntu
+  dist: ubuntu24
+  arch: x86_64
+  imageType: wsl2
+
+disk:
+  name: wsl2-rootfs
+  artifacts:
+    - type: tar
+      compression: gz
+      clusterCompression: false
+
+systemConfig:
+  name: default
+  packages:
+    - ubuntu-minimal
+`
+	var raw interface{}
+	if err := yaml.Unmarshal([]byte(wsl2TemplateYAML), &raw); err != nil {
+		t.Fatalf("yml parsing error: %v", err)
+	}
+	dataJSON, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatalf("json marshaling error: %v", err)
+	}
+	if err := ValidateImageTemplateJSON(dataJSON); err == nil {
+		t.Error("expected a WSL2 tar artifact with clusterCompression to fail validation, but it passed")
+	}
+}
+
+// TestConfigurationsStageValidation guards the stage marker on configurations[] commands:
+// a misspelled key ("stgae") or an unknown stage must FAIL validation. Otherwise the
+// command would silently run in the default stage, before the bootloader and initramfs
+// exist, which is the exact order the stage is there to change.
+func TestConfigurationsStageValidation(t *testing.T) {
+	base := `image:
+  name: t
+  version: "1.0.0"
+target:
+  os: ubuntu
+  dist: ubuntu24
+  arch: x86_64
+  imageType: raw
+systemConfig:
+  name: t
+  configurations:
+    - cmd: "echo hi"
+      %s
+`
+	cases := []struct {
+		name    string
+		line    string
+		wantErr bool
+	}{
+		{"post-bootloader stage passes", `stage: post-bootloader`, false},
+		{"empty stage passes", `stage: ""`, false},
+		{"omitted stage passes", ``, false}, // the backward-compatible path: every existing template
+		{"unknown stage fails", `stage: post-boot`, true},
+		{"typo'd stage key fails", `stgae: post-bootloader`, true},
+		{"unrelated unknown key fails", `timeout: 30`, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var raw interface{}
+			if err := yaml.Unmarshal([]byte(fmt.Sprintf(base, tc.line)), &raw); err != nil {
+				t.Fatalf("yml parsing error: %v", err)
+			}
+			dataJSON, err := json.Marshal(raw)
+			if err != nil {
+				t.Fatalf("json marshaling error: %v", err)
+			}
+			err = ValidateImageTemplateJSON(dataJSON)
+			if tc.wantErr && err == nil {
+				t.Errorf("expected %q to fail schema validation, but it passed", tc.line)
+			}
+			if !tc.wantErr && err != nil {
+				t.Errorf("expected %q to pass schema validation, got: %v", tc.line, err)
+			}
+		})
+	}
+}
+
+// TestConfigurationsCmdRequired checks that a configurations entry without cmd (for example
+// only a stage) fails validation instead of running as an empty command.
+func TestConfigurationsCmdRequired(t *testing.T) {
+	const tmpl = `image:
+  name: t
+  version: "1.0.0"
+target:
+  os: ubuntu
+  dist: ubuntu24
+  arch: x86_64
+  imageType: raw
+systemConfig:
+  name: t
+  configurations:
+    - %s
+`
+	cases := []struct {
+		name    string
+		entry   string
+		wantErr bool
+	}{
+		{"cmd present passes", `cmd: "echo hi"`, false},
+		{"stage without cmd fails", `stage: post-bootloader`, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var raw interface{}
+			if err := yaml.Unmarshal([]byte(fmt.Sprintf(tmpl, tc.entry)), &raw); err != nil {
+				t.Fatalf("yml parsing error: %v", err)
+			}
+			dataJSON, err := json.Marshal(raw)
+			if err != nil {
+				t.Fatalf("json marshaling error: %v", err)
+			}
+			err = ValidateImageTemplateJSON(dataJSON)
+			if tc.wantErr && err == nil {
+				t.Errorf("expected %q to fail schema validation, but it passed", tc.entry)
+			}
+			if !tc.wantErr && err != nil {
+				t.Errorf("expected %q to pass schema validation, got: %v", tc.entry, err)
+			}
+		})
+	}
+}
