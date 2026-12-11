@@ -1153,14 +1153,6 @@ func ResolveDependencies(requested []ospackage.PackageInfo, all []ospackage.Pack
 	}
 	neededSet := make(map[string]struct{})
 	resolvedDeps := make(map[string]ospackage.PackageInfo) // Track resolved dependencies for conflict detection
-	// seedByName holds the explicitly requested packages (the resolution seed) keyed
-	// by name. It lets an OR-dependency prefer an alternative the caller already asked
-	// for, even before that alternative has been dequeued into neededSet/resolvedDeps,
-	// and carries the requested version so a versioned alternative can be evaluated.
-	seedByName := make(map[string]ospackage.PackageInfo, len(requested))
-	for _, pi := range requested {
-		seedByName[pi.Name] = pi
-	}
 	queue := make([]ospackage.PackageInfo, 0, len(requested))
 	for _, pi := range requested {
 		if pi.Version != "" {
@@ -1178,6 +1170,7 @@ func ResolveDependencies(requested []ospackage.PackageInfo, all []ospackage.Pack
 	result := make([]ospackage.PackageInfo, 0)
 	var parentChildPairs [][]ospackage.PackageInfo // Track parent->child relationships for reporting
 	gotMissingPkg := false
+	var providerBacked []providerBackedDep
 
 	for len(queue) > 0 {
 		cur := queue[0]
@@ -1209,35 +1202,14 @@ func ResolveDependencies(requested []ospackage.PackageInfo, all []ospackage.Pack
 			// already-selected one (e.g. va-driver-all's
 			// "intel-media-va-driver | intel-media-va-driver-non-free" pulling the free
 			// driver even though the non-free one was requested). Only the requested
-			// seed and already-resolved packages count as "selected"; the baseline is
-			// not visible to this repo-only resolver.
-			if alternativeAlreadySelected(cur.RequiresVer, depName, func(name string) (string, bool) {
-				if p, ok := resolvedDeps[name]; ok {
-					return p.Version, true
+			// seed and already-resolved packages (the seeds are in resolvedDeps from the
+			// start) count as "selected"; the baseline is not visible to this repo-only
+			// resolver.
+			if hasOrEdgeStartingWith(cur.RequiresVer, depName) {
+				if supplier, ok := alternativeSelectedBySomeSupplier(cur.RequiresVer, depName, selectedPackages(resolvedDeps)); ok {
+					providerBacked = append(providerBacked, providerBackedDep{consumer: cur, dep: depName, provider: supplier})
+					continue
 				}
-				if p, ok := seedByName[name]; ok {
-					return p.Version, true
-				}
-				for _, p := range resolvedDeps {
-					for _, provided := range p.Provides {
-						if CleanDependencyName(provided) == name {
-							return "", true
-						}
-					}
-				}
-				for _, p := range seedByName {
-					for _, provided := range p.Provides {
-						if CleanDependencyName(provided) == name {
-							return "", true
-						}
-					}
-				}
-				if _, ok := neededSet[name]; ok {
-					return "", true
-				}
-				return "", false
-			}) {
-				continue
 			}
 			if resolvedPkg, seen := resolvedDeps[depName]; seen {
 				// Dependency already resolved - check for version conflicts
@@ -1358,9 +1330,27 @@ func ResolveDependencies(requested []ospackage.PackageInfo, all []ospackage.Pack
 										}
 									}
 
+									// Rebind every alias of the removed package that the replacement
+									// still supplies, and drop the rest so the removed package is no
+									// longer treated as selected.
+									for key, pkg := range resolvedDeps {
+										if pkg.Name != resolvedPkg.Name || pkg.Version != resolvedPkg.Version {
+											continue
+										}
+										if newCandidate.Name == key || providesName(newCandidate, key) {
+											resolvedDeps[key] = newCandidate
+										} else {
+											delete(resolvedDeps, key)
+										}
+									}
+
+									// A copy of the removed package that is still queued would be
+									// selected later and make its replacement look redundant.
+									queue = withoutPackage(queue, resolvedPkg)
+
 									// Add new candidate to queue and resolvedDeps
 									queue = append(queue, newCandidate)
-									resolvedDeps[depName] = newCandidate
+									rememberResolvedDependency(resolvedDeps, depName, newCandidate)
 									AddParentChildPair(cur, newCandidate, &parentChildPairs)
 									continue
 								}
@@ -1373,6 +1363,21 @@ func ResolveDependencies(requested []ospackage.PackageInfo, all []ospackage.Pack
 			}
 
 			candidates := findAllCandidates(depName, all)
+			// Look for an eligible provider first: building the selection snapshot
+			// for the constraint check is only worth it when one exists.
+			provider, ok := providedBySelectedHigherPriority(depName, candidates, resolvedDeps)
+			if !ok && len(candidates) == 0 {
+				provider, ok = selectedProviderOfBlocked(depName, all, resolvedDeps)
+			}
+			if ok {
+				terms := unsatisfiedTermsStartingWith(cur.RequiresVer, depName, selectedPackages(resolvedDeps))
+				if depConstraints, _ := extractVersionRequirement(firstAlternatives(terms), depName); !hasVersionOperator(depConstraints) {
+					log.Debugf("dependency %s of %s_%s is provided by selected %s_%s from a higher-priority repository; not adding the lower-priority package of that name",
+						depName, cur.Name, cur.Version, provider.Name, provider.Version)
+					providerBacked = append(providerBacked, providerBackedDep{consumer: cur, dep: depName, provider: provider.Name})
+					continue
+				}
+			}
 			if len(candidates) >= 1 {
 				// Pick the candidate using the resolver and add it to the queue
 				chosenCandidate, err := resolveMultiCandidates(cur, depName, candidates)
@@ -1424,6 +1429,10 @@ func ResolveDependencies(requested []ospackage.PackageInfo, all []ospackage.Pack
 				continue
 			}
 		}
+	}
+
+	if err := checkProviderBackedDeps(providerBacked, result); err != nil {
+		return nil, err
 	}
 
 	// check missing dep and write report
@@ -2034,6 +2043,288 @@ func findAllCandidates(depName string, all []ospackage.PackageInfo) []ospackage.
 	return filtered
 }
 
+// providerBackedDep records a dependency left unadded because a selected
+// package provides it, so the final selection can be checked to still do so.
+type providerBackedDep struct {
+	consumer ospackage.PackageInfo
+	dep      string
+	provider string
+}
+
+// termsStartingWith returns the terms of reqVers whose first alternative is
+// name. The dependency being resolved is that first alternative, so version
+// constraints on name in a later alternative of an unrelated OR term do not
+// apply to it.
+func termsStartingWith(reqVers []string, name string) []string {
+	var terms []string
+	for _, term := range reqVers {
+		if CleanDependencyName(strings.Split(term, "|")[0]) == name {
+			terms = append(terms, term)
+		}
+	}
+	return terms
+}
+
+// selectedPackages lists the distinct packages currently selected. Requested
+// seeds are already part of resolved, and unlike a seed list it drops versions
+// that a later replacement has removed.
+func selectedPackages(resolved map[string]ospackage.PackageInfo) []ospackage.PackageInfo {
+	seen := make(map[string]struct{}, len(resolved))
+	var pkgs []ospackage.PackageInfo
+	for _, pkg := range resolved {
+		key := pkg.Name + "_" + pkg.Version
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		pkgs = append(pkgs, pkg)
+	}
+	return pkgs
+}
+
+// unsatisfiedTermsStartingWith is termsStartingWith without the OR terms that
+// another selected package already satisfies (tried against each selected
+// supplier, so the outcome does not depend on map order): their version
+// constraints on name no longer restrict what may supply it.
+func unsatisfiedTermsStartingWith(reqVers []string, name string, selected []ospackage.PackageInfo) []string {
+	var terms []string
+	for _, term := range termsStartingWith(reqVers, name) {
+		if !edgeSatisfiedBySomeSupplier(term, name, selected) {
+			terms = append(terms, term)
+		}
+	}
+	return terms
+}
+
+// firstAlternatives keeps only the first alternative of each OR term: that is
+// the one naming the dependency being resolved, so a later alternative that
+// repeats the name does not add constraints to it.
+func firstAlternatives(terms []string) []string {
+	firsts := make([]string, len(terms))
+	for i, term := range terms {
+		firsts[i] = strings.TrimSpace(strings.Split(term, "|")[0])
+	}
+	return firsts
+}
+
+// hasVersionOperator reports whether any constraint carries a version
+// operator; alternative-only entries ("a | b") do not.
+func hasVersionOperator(constraints []VersionConstraint) bool {
+	for _, c := range constraints {
+		if c.Op != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// providedBySelectedHigherPriority reports whether depName, an unversioned
+// dependency with real packages of that name among candidates, is already
+// provided by a selected package from a repository ranked strictly above every
+// one of those real packages, and returns that provider. apt satisfies the
+// dependency through that provider; pulling in the lower-ranked real package
+// instead would force versions the higher-ranked package set cannot satisfy.
+func providedBySelectedHigherPriority(depName string, candidates []ospackage.PackageInfo, selected map[string]ospackage.PackageInfo) (ospackage.PackageInfo, bool) {
+	if len(candidates) == 0 || candidates[0].Name != depName {
+		return ospackage.PackageInfo{}, false
+	}
+	best := packagePriority(candidates[0])
+	for _, c := range candidates[1:] {
+		if p := packagePriority(c); p > best {
+			best = p
+		}
+	}
+	for _, sel := range selected {
+		if sel.Name == depName || packagePriority(sel) <= best {
+			continue
+		}
+		if providesName(sel, depName) {
+			return sel, true
+		}
+	}
+	return ospackage.PackageInfo{}, false
+}
+
+// selectedProviderOfBlocked handles a dependency whose only real packages are
+// all forbidden by a pin (priority < 0), so none is a candidate: apt never
+// installs them, and a selected package providing the name satisfies it.
+func selectedProviderOfBlocked(depName string, all []ospackage.PackageInfo, selected map[string]ospackage.PackageInfo) (ospackage.PackageInfo, bool) {
+	blocked := false
+	for _, pkg := range all {
+		if pkg.Name == depName {
+			if !shouldBlockPackage(pkg) {
+				return ospackage.PackageInfo{}, false
+			}
+			blocked = true
+		}
+	}
+	if !blocked {
+		return ospackage.PackageInfo{}, false
+	}
+	for _, sel := range selected {
+		if sel.Name != depName && providesName(sel, depName) {
+			return sel, true
+		}
+	}
+	return ospackage.PackageInfo{}, false
+}
+
+// providesName reports whether pkg lists name in its Provides.
+func providesName(pkg ospackage.PackageInfo, name string) bool {
+	for _, provided := range pkg.Provides {
+		if CleanDependencyName(provided) == name {
+			return true
+		}
+	}
+	return false
+}
+
+// hasOrEdgeStartingWith reports whether reqVers has an OR term whose first
+// alternative is name.
+func hasOrEdgeStartingWith(reqVers []string, name string) bool {
+	for _, term := range termsStartingWith(reqVers, name) {
+		if strings.Contains(term, "|") {
+			return true
+		}
+	}
+	return false
+}
+
+// alternativeSelectedBySomeSupplier reports whether every OR edge of reqVers
+// that starts with dep is already met by another alternative in selected, each
+// selected package being tried as the supplier so the answer does not depend on
+// map order, and returns the name of a package that met the first edge. A bare
+// term naming dep is mandatory and never skipped, as in alternativeAlreadySelected.
+func alternativeSelectedBySomeSupplier(reqVers []string, dep string, selected []ospackage.PackageInfo) (string, bool) {
+	supplierName := ""
+	for _, term := range termsStartingWith(reqVers, dep) {
+		if !strings.Contains(term, "|") {
+			return "", false
+		}
+		name, ok := edgeSupplier(term, dep, selected)
+		if !ok {
+			return "", false
+		}
+		if supplierName == "" {
+			supplierName = name
+		}
+	}
+	return supplierName, supplierName != ""
+}
+
+// withoutPackage returns queue without the entries equal to pkg by name and version.
+func withoutPackage(queue []ospackage.PackageInfo, pkg ospackage.PackageInfo) []ospackage.PackageInfo {
+	kept := queue[:0:0]
+	for _, q := range queue {
+		if q.Name != pkg.Name || q.Version != pkg.Version {
+			kept = append(kept, q)
+		}
+	}
+	return kept
+}
+
+// edgeSatisfiedBySomeSupplier reports whether one OR edge is met when each
+// package in final is tried in turn as the supplier of its other alternatives,
+// so a name supplied at several versions does not depend on package order.
+func edgeSatisfiedBySomeSupplier(edge, dep string, final []ospackage.PackageInfo) bool {
+	_, ok := edgeSupplier(edge, dep, final)
+	return ok
+}
+
+// edgeSupplier is edgeSatisfiedBySomeSupplier that also returns the name of the
+// package that meets the edge.
+func edgeSupplier(edge, dep string, final []ospackage.PackageInfo) (string, bool) {
+	for _, pkg := range final {
+		supplier := func(name string) (string, bool) {
+			if pkg.Name == name {
+				return pkg.Version, true
+			}
+			if providesName(pkg, name) {
+				v, _ := versionForDependency(pkg, name)
+				return v, true
+			}
+			return "", false
+		}
+		if alternativeAlreadySelected([]string{edge}, dep, supplier) {
+			return pkg.Name, true
+		}
+	}
+	return "", false
+}
+
+// allTermsSatisfiedByFinal reports whether every term of reqVers that starts
+// with dep is met by the final selection: either dep itself (checked against
+// its version constraint at each selected supplier) or, for an OR term, one of
+// its other alternatives. Without any such term, dep is taken as unversioned.
+func allTermsSatisfiedByFinal(reqVers []string, dep string, final []ospackage.PackageInfo) bool {
+	terms := termsStartingWith(reqVers, dep)
+	if len(terms) == 0 {
+		// No raw terms (a package listing only Requires): dep is unversioned.
+		terms = []string{dep}
+	}
+	for _, term := range terms {
+		if !firstAlternativeSatisfiedByFinal(term, final) && !edgeSatisfiedBySomeSupplier(term, dep, final) {
+			return false
+		}
+	}
+	return true
+}
+
+// firstAlternativeSatisfiedByFinal reports whether some selected package
+// supplies the first alternative of term at a version meeting its constraint.
+// A supplier whose version is unknown only meets an unversioned alternative.
+func firstAlternativeSatisfiedByFinal(term string, final []ospackage.PackageInfo) bool {
+	name, op, ver := splitAltNameConstraint(strings.Split(term, "|")[0])
+	if name == "" {
+		return false
+	}
+	for _, pkg := range final {
+		supplied, ok := pkg.Version, pkg.Name == name
+		if !ok && providesName(pkg, name) {
+			supplied, _ = versionForDependency(pkg, name)
+			ok = true
+		}
+		if !ok {
+			continue
+		}
+		if op == "" || ver == "" || (supplied != "" && debVersionSatisfies(supplied, op, ver)) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkProviderBackedDeps fails when a dependency left unadded because a
+// selected package provided it is no longer satisfied by the final selection.
+// Records whose consumer was replaced are skipped (the replacement's own
+// dependencies were traversed). A dependency counts as satisfied when a final
+// package is named dep or provides it, or when another alternative of its OR
+// term is selected, as apt would accept.
+func checkProviderBackedDeps(deps []providerBackedDep, final []ospackage.PackageInfo) error {
+	for _, d := range deps {
+		consumerSelected := false
+		for _, pkg := range final {
+			if pkg.Name == d.consumer.Name && pkg.Version == d.consumer.Version {
+				consumerSelected = true
+				break
+			}
+		}
+		if !consumerSelected {
+			continue
+		}
+		if allTermsSatisfiedByFinal(d.consumer.RequiresVer, d.dep, final) {
+			continue
+		}
+		terms := termsStartingWith(d.consumer.RequiresVer, d.dep)
+		if len(terms) == 0 {
+			terms = []string{d.dep}
+		}
+		return fmt.Errorf("%s_%s requires %q, which was met by %s but is not met by the final selection",
+			d.consumer.Name, d.consumer.Version, strings.Join(terms, "; "), d.provider)
+	}
+	return nil
+}
+
 func rememberResolvedDependency(resolvedDeps map[string]ospackage.PackageInfo, key string, pkg ospackage.PackageInfo) {
 	if key != "" {
 		resolvedDeps[key] = pkg
@@ -2141,8 +2432,19 @@ func splitAltNameConstraint(alt string) (name, op, ver string) {
 	if rel == -1 {
 		return name, "", ""
 	}
-	if fields := strings.Fields(alt[open+1 : open+rel]); len(fields) == 2 {
+	fields := strings.Fields(alt[open+1 : open+rel])
+	switch len(fields) {
+	case 2:
 		return name, fields[0], fields[1]
+	case 1:
+		// Compact relation such as "=2" or ">=1.0".
+		n := 0
+		for n < len(fields[0]) && strings.ContainsRune("<>=", rune(fields[0][n])) {
+			n++
+		}
+		if n > 0 && n < len(fields[0]) {
+			return name, fields[0][:n], fields[0][n:]
+		}
 	}
 	return name, "", ""
 }

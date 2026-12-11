@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - main
+      - 'release/**'
     paths:
       - 'image-templates/ubuntu24/ubuntu24-x86_64-edgepack*.yml'
       - 'image-templates/ubuntu26/ubuntu26-x86_64-edgepack*.yml'
@@ -20,6 +21,7 @@ on:
   pull_request:
     branches:
       - main
+      - 'release/**'
     paths:
       - 'image-templates/ubuntu24/ubuntu24-x86_64-edgepack*.yml'
       - 'image-templates/ubuntu26/ubuntu26-x86_64-edgepack*.yml'
@@ -61,6 +63,7 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e #v7.0.0
         with:
           go-version: stable
+          cache: false
 
       - name: Build image-composer-tool
         run: go build ./cmd/image-composer-tool
