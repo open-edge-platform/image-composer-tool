@@ -1195,23 +1195,43 @@ systemConfig:
 
 #### `systemConfig.configurations[]`
 
-Shell commands executed inside the chroot during the configuration stage.
+Shell commands executed inside the chroot of the image being built.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `cmd` | string | Shell command to execute |
+| `cmd` | string | Shell command to execute. Required. |
+| `stage` | string | When to run the command: `""` (default) or `post-bootloader`. |
+
+`stage` accepts only those two values, and an entry with any other key, or without `cmd`, is
+rejected when the template is loaded.
+
+- **default (no `stage`)**: the command runs with the system configuration, after the packages are
+  installed and before the bootloader and initramfs are built.
+- **`stage: post-bootloader`**: the command runs after the bootloader and initramfs are built, the
+  last point where the image's content can change (the SBOM, read-only root, disk encryption, UKI
+  and image signing follow). Use it for installers that rebuild the initramfs or read the boot
+  partition.
+- Commands of one stage run in the order they are listed.
+- `post-bootloader` is rejected with the `systemd-boot` bootloader (its initramfs and EFI bootloader
+  are built later, in the UKI step) and in rootfs and initrd builds (they install no bootloader).
+- Overlay builds run `post-bootloader` commands after the GRUB configuration is regenerated and the
+  additional files are copied.
+- `configurations[].stage` is a different key from `additionalFiles[].stage` (`pre-initramfs`).
 
 ```yaml
 systemConfig:
   configurations:
     - cmd: systemctl enable docker
     - cmd: echo "BuildDate=$(date)" >> /etc/image-info
+    - cmd: /opt/vendor/install.sh
+      stage: post-bootloader   # needs the bootloader and initramfs to exist
 ```
 
 `configurations` run after the `provisioning`, `cloudInit`, and `aptPolicy`
 sections are applied, so a command can still adjust their result. The `proxy`
-section is written after `configurations`, so build-time commands such as
-`apt-get install` use the build host's network, not the deployment-site proxy.
+section is written after all `configurations` commands, including `post-bootloader` ones, so
+build-time commands such as `apt-get install` use the build host's network, not the
+deployment-site proxy.
 
 #### `systemConfig.proxy`
 

@@ -147,3 +147,67 @@ var errCommandFailedForTest = &configTestError{"command failed"}
 type configTestError struct{ msg string }
 
 func (e *configTestError) Error() string { return e.msg }
+
+// TestRunOverlayConfigurations_StagesRunSeparately checks the default pass skips
+// stage: post-bootloader commands, the post-bootloader pass runs only those, and
+// each pass keeps template order.
+func TestRunOverlayConfigurations_StagesRunSeparately(t *testing.T) {
+	origMount, origUmount := mountSysfs, umountSysfs
+	origExec := configExecFn
+	defer func() {
+		mountSysfs, umountSysfs = origMount, origUmount
+		configExecFn = origExec
+	}()
+	mountSysfs = func(string) error { return nil }
+	umountSysfs = func(string) error { return nil }
+
+	var gotCmds []string
+	configExecFn = func(cmdStr string, _ bool, _ string, _ []string) (string, error) {
+		gotCmds = append(gotCmds, cmdStr)
+		return "", nil
+	}
+
+	tmpl := &config.ImageTemplate{SystemConfig: config.SystemConfig{Configurations: []config.ConfigurationInfo{
+		{Cmd: "default-1"},
+		{Cmd: "post-1", Stage: config.ConfigurationStagePostBootloader},
+		{Cmd: "default-2"},
+		{Cmd: "post-2", Stage: config.ConfigurationStagePostBootloader},
+	}}}
+
+	run := func(fn func(*config.ImageTemplate, string) error) []string {
+		gotCmds = nil
+		if err := fn(tmpl, "/wd/mnt/root"); err != nil {
+			t.Fatalf("run: %v", err)
+		}
+		return gotCmds
+	}
+	check := func(got []string, want ...string) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("ran %d commands %v, want %v", len(got), got, want)
+		}
+		for i := range want {
+			if !strings.Contains(got[i], want[i]) {
+				t.Errorf("command %d = %q, want it to carry %q", i, got[i], want[i])
+			}
+		}
+	}
+	check(run(RunOverlayConfigurations), "default-1", "default-2")
+	check(run(RunOverlayPostBootloaderConfigurations), "post-1", "post-2")
+}
+
+func TestRunOverlayConfigurations_PostBootloaderNoCommandsIsNoOp(t *testing.T) {
+	// Only default-stage commands: the post-bootloader pass must not mount anything.
+	if err := RunOverlayPostBootloaderConfigurations(overlayConfigTemplate("echo hi"), "/wd/mnt/root"); err != nil {
+		t.Fatalf("expected a no-op, got %v", err)
+	}
+}
+
+func TestRunOverlayConfigurations_UnknownStageFails(t *testing.T) {
+	tmpl := &config.ImageTemplate{SystemConfig: config.SystemConfig{Configurations: []config.ConfigurationInfo{
+		{Cmd: "echo hi", Stage: "post-boot"},
+	}}}
+	if err := RunOverlayConfigurations(tmpl, "/wd/mnt/root"); err == nil {
+		t.Error("an unknown stage must fail instead of being skipped")
+	}
+}
