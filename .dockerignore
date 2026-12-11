@@ -1,8 +1,9 @@
 # Paths Docker leaves out of the build context, the files it sends to the
 # image build. build/ict/Dockerfile copies only sources, so leave out the rest.
 # A checkout where ICT has run holds large build trees (cache/, workspace/,
-# webui-workspace/), often owned by root: sending them would slow every image
-# build, and an unreadable file would fail it.
+# and webui-workspace/ in a checkout that ran the former Web UI server),
+# often owned by root: sending them would slow every image build, and an
+# unreadable file would fail it.
 .git
 .github
 .vscode
@@ -21,6 +22,6 @@ dist
 *.log
 /image-composer-tool
 /live-installer
-web/node_modules
-web/dist
+# Advanced-mode templates the former Web UI server could leave in a checkout;
+# the image copies image-templates/, so keep them out of it.
 image-templates/.ict-adv-*.yml

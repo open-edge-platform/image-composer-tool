@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - main
+      - 'release/**'
     paths:
       - 'image-templates/ubuntu24/ubuntu24-x86_64-edgepack*.yml'
       - 'image-templates/ubuntu26/ubuntu26-x86_64-edgepack*.yml'
@@ -20,6 +21,7 @@ on:
   pull_request:
     branches:
       - main
+      - 'release/**'
     paths:
       - 'image-templates/ubuntu24/ubuntu24-x86_64-edgepack*.yml'
       - 'image-templates/ubuntu26/ubuntu26-x86_64-edgepack*.yml'
@@ -58,9 +60,10 @@ jobs:
           sudo apt-get install -y tree jq systemd-ukify mmdebstrap systemd-boot
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e #v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 #v7.1.0
         with:
           go-version: stable
+          cache: false
 
       - name: Build image-composer-tool
         run: go build ./cmd/image-composer-tool

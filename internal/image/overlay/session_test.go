@@ -25,6 +25,7 @@ type builderSeams struct {
 	createUsers   func(*config.ImageTemplate, string) error
 	proxy         func(string, config.ProxyConfig) error
 	configure     func(*config.ImageTemplate, string) error
+	postBoot      func(*config.ImageTemplate, string) error
 	regenBoot     func(*config.ImageTemplate, *BaselineInfo, string, *InstallResult, *ResolutionPlan, bool) error
 	grubRegen     func(*config.ImageTemplate, *BaselineInfo, string) error
 	addFiles      func(*config.ImageTemplate, string, string) error
@@ -41,7 +42,7 @@ func saveBuilderSeams() builderSeams {
 		removeCopy: builderRemoveCopy,
 		detect:     builderDetectFn, validateUsers: builderValidateUsersFn, resolve: builderResolveFn, preflight: builderPreflightFn,
 		printPlan: builderPrintPlanFn,
-		install:   builderInstallFn, createUsers: builderCreateUsersFn, configure: builderConfigureFn, regenBoot: builderRegenBootFn,
+		install:   builderInstallFn, createUsers: builderCreateUsersFn, configure: builderConfigureFn, postBoot: builderPostBootFn, regenBoot: builderRegenBootFn,
 		grubRegen: builderGrubRegenFn, addFiles: builderAddFilesFn, resize: builderResizeFn,
 		sbom: builderSBOMFn, emit: builderEmitFn, inspect: builderInspectFn,
 		convert: builderConvertFn,
@@ -61,6 +62,7 @@ func (s builderSeams) restore() {
 	builderSBOMFn, builderEmitFn, builderInspectFn = s.sbom, s.emit, s.inspect
 	builderConvertFn = s.convert
 	builderProxyFn = s.proxy
+	builderPostBootFn = s.postBoot
 }
 
 // builderRecorder tracks calls through the seams and lets a test inject errors at
@@ -84,6 +86,7 @@ type builderRecorder struct {
 	installErr       error
 	createUsersErr   error
 	configureErr     error
+	postBootErr      error
 	regenErr         error
 	grubRegenErr     error
 	addFilesErr      error
@@ -180,6 +183,10 @@ func installOverlayTestBuilder(t *testing.T, r *builderRecorder) *Builder {
 	builderConfigureFn = func(*config.ImageTemplate, string) error {
 		r.note("configure")
 		return r.configureErr
+	}
+	builderPostBootFn = func(*config.ImageTemplate, string) error {
+		r.note("postBoot")
+		return r.postBootErr
 	}
 	builderRegenBootFn = func(*config.ImageTemplate, *BaselineInfo, string, *InstallResult, *ResolutionPlan, bool) error {
 		r.note("regenBoot")
@@ -353,6 +360,96 @@ func TestBuilder_NoProxyOnlyRemovesExistingAPTProxy(t *testing.T) {
 	} else if string(got) != `Acquire::http::Proxy "http://other:3128";` {
 		t.Errorf("unrelated APT proxy fragment = %q, want it unchanged", got)
 	}
+}
+
+// withPostBootloaderCommand adds one stage: post-bootloader command to the test template.
+func withPostBootloaderCommand(b *Builder) {
+	b.template.SystemConfig.Configurations = []config.ConfigurationInfo{
+		{Cmd: "echo default"},
+		{Cmd: "/opt/vendor/install.sh", Stage: config.ConfigurationStagePostBootloader},
+	}
+}
+
+// TestBuilder_PostBootloaderStageRunsAfterGrubRegeneration checks the post-bootloader
+// commands run after boot and GRUB regeneration and the additional files, and that the
+// deployment-site proxy is written after them, not before.
+func TestBuilder_PostBootloaderStageRunsAfterGrubRegeneration(t *testing.T) {
+	defer saveBuilderSeams().restore()
+	r := &builderRecorder{}
+	b := installOverlayTestBuilder(t, r)
+	withPostBootloaderCommand(b)
+	b.template.SystemConfig.Proxy = config.ProxyConfig{HTTPProxy: "http://proxy.example.com:3128"}
+	builderProxyFn = func(string, config.ProxyConfig) error { r.note("proxy"); return nil }
+
+	if err := b.Preprocess(); err != nil {
+		t.Fatalf("Preprocess: %v", err)
+	}
+	if err := b.Build(); err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+
+	want := []string{"resize", "install", "users", "configure", "addFiles:pre-initramfs", "regenBoot", "grubRegen", "addFiles", "postBoot", "proxy"}
+	got := r.calls[indexOf(r.calls, "resize"):]
+	if !equalStrings(got, want) {
+		t.Errorf("stage order = %v, want %v", got, want)
+	}
+	var stages []string
+	for _, ts := range b.Timings() {
+		stages = append(stages, ts.Stage)
+	}
+	if indexOf(stages, "Post-Bootloader Configurations") != indexOf(stages, "Additional Files")+1 || stages[len(stages)-1] != "Proxy" {
+		t.Errorf("timing stages = %v, want Post-Bootloader Configurations right after Additional Files, then Proxy", stages)
+	}
+}
+
+// TestBuilder_PostBootloaderStageAbsentKeepsOrder checks a template with only default-stage
+// commands does not get the extra stage, and keeps writing the proxy right after Configurations.
+func TestBuilder_PostBootloaderStageAbsentKeepsOrder(t *testing.T) {
+	defer saveBuilderSeams().restore()
+	r := &builderRecorder{}
+	b := installOverlayTestBuilder(t, r)
+	b.template.SystemConfig.Configurations = []config.ConfigurationInfo{{Cmd: "echo default"}}
+	b.template.SystemConfig.Proxy = config.ProxyConfig{HTTPProxy: "http://proxy.example.com:3128"}
+	builderProxyFn = func(string, config.ProxyConfig) error { r.note("proxy"); return nil }
+
+	if err := b.Preprocess(); err != nil {
+		t.Fatalf("Preprocess: %v", err)
+	}
+	if err := b.Build(); err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if indexOf(r.calls, "postBoot") != -1 {
+		t.Errorf("post-bootloader stage ran without a command in that stage: %v", r.calls)
+	}
+	if i := indexOf(r.calls, "configure"); r.calls[i+1] != "proxy" {
+		t.Errorf("proxy must follow configure, got %v", r.calls)
+	}
+}
+
+func TestBuilder_PostBootloaderFailureStopsBuild(t *testing.T) {
+	defer saveBuilderSeams().restore()
+	r := &builderRecorder{postBootErr: errors.New("install.sh failed")}
+	b := installOverlayTestBuilder(t, r)
+	withPostBootloaderCommand(b)
+
+	if err := b.Preprocess(); err != nil {
+		t.Fatalf("Preprocess: %v", err)
+	}
+	if err := b.Build(); !errors.Is(err, r.postBootErr) {
+		t.Fatalf("Build error = %v, want the post-bootloader failure", err)
+	}
+	if r.calls[len(r.calls)-1] != "postBoot" {
+		t.Errorf("build continued after the post-bootloader failure: %v", r.calls)
+	}
+}
+
+func indexOf(list []string, want string) int {
+	for i, v := range list {
+		if v == want {
+			return i
+		}
+	}
+	return -1
 }
 
 func TestBuilder_HappyPathOrdersStagesAndCleansUp(t *testing.T) {

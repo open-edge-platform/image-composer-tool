@@ -68,13 +68,8 @@ here with `user` and an empty password (set at deploy time) so the templates pas
 schema validation and stay buildable.
 
 Both target Panther Lake and pull the 6.18 Intel kernel from a pinned snapshot of
-the Intel edge overlay, so re-syncing them from upstream means re-checking
-`internal/api/service/data/package-repos.yaml` for new repositories — see the
-drift guard in `internal/api/service/repos_test.go`.
-
-Both are reachable from the web UI's Basic tab under Fed Aero — see the
-`fed-aero` combinations in
-[`internal/api/service/data/manifest.yaml`](../../internal/api/service/data/manifest.yaml).
+the Intel edge overlay. The Web UI, which lives in its own repository, offers
+them under **Fed Aero**.
 
 ## CI coverage
 

@@ -2,7 +2,7 @@
 
 <!--hide_directive
 <div class="component_card_widget">
-  <a class="icon_github" href="https://github.com/open-edge-platform/image-composer-tool">
+  <a class="icon_github" href="https://github.com/open-edge-platform/image-composer-tool/tree/main/">
      GitHub
   </a>
   <a class="icon_document" href="https://github.com/open-edge-platform/image-composer-tool/blob/main/README.md">
@@ -16,15 +16,13 @@ images from pre-built packages. Define your requirements in a YAML template,
 run one command to get a RAW image ready for deployment (ISO installers require an extra step; see the Installation Guide).
 
 **Supported distributions:** Azure Linux (azl3),
-[Edge Microvisor Toolkit](https://docs.openedgeplatform.intel.com/2026.2/edge-microvisor-toolkit/index.html)
+[Edge Microvisor Toolkit](https://docs.openedgeplatform.intel.com/dev/edge-microvisor-toolkit/index.html)
 (emt3), Wind River eLxr (elxr12), Ubuntu (ubuntu24), and Red Hat-compatible
 distributions (rcd10).
 
 ## Quick Start
 
 See the [Quick Start guide](./get-started/quick-start.md) to build your first image in three steps.
-To use the web UI in a Docker container instead, with nothing but Docker
-installed, see the [Web UI Quick Start](./get-started/web-ui-quick-start.md).
 To build from the command line in a Docker container, see the
 [CLI Quick Start (Docker)](./get-started/cli-docker-quick-start.md).
 
@@ -75,7 +73,6 @@ To build from the command line in a Docker container, see the
 :caption: Get Started
 
 Quick Start <./get-started/quick-start.md>
-Web UI Quick Start (Docker Compose) <./get-started/web-ui-quick-start.md>
 CLI Quick Start (Docker) <./get-started/cli-docker-quick-start.md>
 Prerequisites <./get-started/prerequisites.md>
 Installation <./get-started/installation.md>

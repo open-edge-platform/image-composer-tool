@@ -26,9 +26,6 @@ combinations. The table below lists the OS and architecture combinations that ar
 
 > **Only have Docker?** Run ICT in a container instead of building it:
 >
-> - **Web UI:** run `docker compose up --build` from a checkout and open
->   <http://127.0.0.1:8080>. See the
->   [Web UI Quick Start](./docs/user-guide/get-started/web-ui-quick-start.md).
 > - **CLI:** build the container image, then build your template into a host
 >   directory with `scripts/build-in-container.sh my-template.yml ./out`. See
 >   the [CLI Quick Start (Docker)](./docs/user-guide/get-started/cli-docker-quick-start.md).
@@ -152,7 +149,7 @@ see [Creating and Reusing Image Templates](./docs/user-guide/architecture/image-
 ## Get Help
 
 - Run `./image-composer-tool --help`
-- [Browse the documentation](https://docs.openedgeplatform.intel.com/2026.2/image-composer-tool/index.html)
+- [Browse the documentation](https://docs.openedgeplatform.intel.com/dev/platform-software/image-composer-tool/index.html)
 - [Start a discussion](https://github.com/open-edge-platform/image-composer-tool/discussions)
 - [Troubleshoot build issues](./docs/user-guide/architecture/image-composer-tool-build-process.md#troubleshooting-build-issues)
 

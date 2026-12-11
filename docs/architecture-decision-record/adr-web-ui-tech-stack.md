@@ -5,7 +5,7 @@
 **Updated**: 2026-06-28
 **Authors**: ICT Team
 **Technical Area**: Web Frontend, REST API, Developer Tooling
-**Related**: [OpenAPI Spec](../../api/v1/openapi-template-builder.yaml), [UI Prototype](../../web/prototype/template-builder.html), [ADR: Package Picker UX](adr-package-picker-ux.md)
+**Related**: OpenAPI Spec (no longer in this repository; it lives with the web UI), UI Prototype (no longer in this repository; it lives with the web UI), [ADR: Package Picker UX](adr-package-picker-ux.md)
 
 ---
 
