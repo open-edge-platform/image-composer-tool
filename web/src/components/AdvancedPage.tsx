@@ -125,6 +125,11 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
   // removals and package actions, while a recompose for an override is in
   // flight; it depends on the selection, not on the overrides.
   const [lastTemplateYaml, setLastTemplateYaml] = useState<string | undefined | null>(null)
+  // The generated delta from the last successful compose ('' with no
+  // overrides), and the packages and repos it was composed for. Author mode
+  // takes the repositories and DKMS switch new packages need from it, so it
+  // is used only while those still match.
+  const [lastDelta, setLastDelta] = useState<{ key: string; yaml: string } | null>(null)
   // The Edge Pack for the selected OS, for the same check. Fetched here rather
   // than taken from the Packages step, which unmounts once the wizard moves on
   // and starts each visit with nothing loaded. Keyed by OS so a stale pack is
@@ -166,6 +171,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
   const openedText = openedActive ? opened?.text : undefined
   useEffect(() => {
     setLastTemplateYaml(null)
+    setLastDelta(null)
     setOverlay(false)
   }, [openedText])
 
@@ -257,6 +263,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
     setLastTemplateRepos([])
     setLastTemplateOnlyRepos([])
     setLastTemplateYaml(null)
+    setLastDelta(null)
     setOverlay(false)
     setOEPInstallerToken('')
     setLastOEPInstaller(undefined)
@@ -264,6 +271,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
 
   const packagesKey = useMemo(() => addedPackages.map(encodePackage).sort().join('\n'), [addedPackages])
   const reposKey = useMemo(() => [...enabledRepos].sort().join('\n'), [enabledRepos])
+  const deltaKey = packagesKey + '\0' + reposKey
 
   // Serialised for the same reason packages are keyed on their joined encoding:
   // the model is a fresh object on every edit, so memoising on it directly would
@@ -346,6 +354,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
     if (!active || !complete) return
     let cancelled = false
     setLoading(true)
+    const key = deltaKey
     api
       .compose(composeReq)
       .then((r) => {
@@ -357,6 +366,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
           setLastTemplateRepos(r.templateRepos ?? [])
           setLastTemplateOnlyRepos(r.templateOnlyRepos ?? [])
           setLastTemplateYaml(r.templateYaml)
+          setLastDelta({ key, yaml: r.deltaYaml ?? '' })
           setLastOEPInstaller(r.oepInstaller)
           // Seed the editable image name and disk layout from the resolved
           // template (both no-ops once the user has edited — guarded by the
@@ -374,7 +384,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
     return () => {
       cancelled = true
     }
-  }, [active, complete, composeReq])
+  }, [active, complete, composeReq, deltaKey])
 
   // Overlay mode is read from a compose of the bare selection, not from the
   // compose above: that one carries the user's overrides, and the overrides
@@ -482,14 +492,32 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
       // The two debounced fields are then re-read live: a discrete action
       // shouldn't wait on a typing pause, so the build gets whatever is
       // currently on screen rather than the value the Review preview settled on.
-      const buildReq: ComposeRequest = {
-        ...composeReq,
-        imageName: imageNameEdited ? imageName : undefined,
-        baseImage: baseImageEdited && baseImage.trim() ? baseImage.trim() : undefined,
-        disk: diskEdited && disk ? toDiskConfig(disk, { overlay }) : undefined,
-        credentials: credentials.length > 0 ? credentials : undefined,
-        users: newUsers.length > 0 ? newUsers : undefined,
+      //
+      // In Author mode the edited template is what gets built: every change is
+      // already in its text, so only the logins from the dialog ride along.
+      const authored = authoring && authorEdit && 'text' in authorEdit ? authorEdit.text : undefined
+      // Never fall back to the Customize build in Author mode: it would drop
+      // the removals and other edits only the authored text carries.
+      if (author && !authorProblem && authored === undefined) {
+        setError("The edited template isn't ready yet. Wait for the preview to finish, then try again.")
+        return
       }
+      const buildReq: ComposeRequest =
+        authored !== undefined
+          ? {
+              ...selection,
+              templateYaml: authored,
+              credentials: credentials.length > 0 ? credentials : undefined,
+              users: newUsers.length > 0 ? newUsers : undefined,
+            }
+          : {
+              ...composeReq,
+              imageName: imageNameEdited ? imageName : undefined,
+              baseImage: baseImageEdited && baseImage.trim() ? baseImage.trim() : undefined,
+              disk: diskEdited && disk ? toDiskConfig(disk, { overlay }) : undefined,
+              credentials: credentials.length > 0 ? credentials : undefined,
+              users: newUsers.length > 0 ? newUsers : undefined,
+            }
       // Re-compose against buildReq (the current, non-debounced image name)
       // right before starting the build, so the logged YAML matches what the
       // build actually runs rather than the debounced preview.
@@ -552,13 +580,16 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
   const authorProblem = author && lastTemplateYaml !== null ? authoringProblem(lastTemplateYaml) : null
   const authoring = author && !!lastTemplateYaml && !authorProblem
   const authorEdit = useMemo((): { text: string; baseline: string } | { error: string } | null => {
-    if (!authoring || !lastTemplateYaml || !composed) return null
+    // Independent of `composed`, which a recompose clears: the edited text
+    // must not vanish while a login refresh is in flight.
+    const authorDelta = lastDelta?.key === deltaKey ? lastDelta.yaml : null
+    if (!authoring || !lastTemplateYaml || !matchedTemplate || authorDelta === null) return null
     try {
       // The repositories new packages need come from the generated delta,
       // which already maps the enabled repos to packageRepositories entries,
       // and so does the DKMS switch an Edge Pack package needs.
-      const delta = deltaYaml
-        ? (parseYaml(deltaYaml) as {
+      const delta = authorDelta
+        ? (parseYaml(authorDelta) as {
             packageRepositories?: Record<string, unknown>[]
             systemConfig?: { dkms?: { enabled?: boolean } }
           })
@@ -570,17 +601,17 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
         baseImage: baseImageEdited && baseImage.trim() ? baseImage.trim() : undefined,
         disk: diskEdited && disk ? toDiskConfig(disk, { overlay }) : undefined,
         repos: delta?.packageRepositories,
-        basedOn: composed.template,
+        basedOn: matchedTemplate,
         enableDkms: delta?.systemConfig?.dkms?.enabled === true,
       })
       // The template as it would save with no changes, recording basedOn, so
       // that alone doesn't count as a change.
-      const baseline = applyAuthorEdits(lastTemplateYaml, { packages: [], removed: [], basedOn: composed.template })
+      const baseline = applyAuthorEdits(lastTemplateYaml, { packages: [], removed: [], basedOn: matchedTemplate })
       return { text, baseline }
     } catch (e) {
       return { error: (e as Error).message }
     }
-  }, [authoring, lastTemplateYaml, composed, deltaYaml, addedPackages, removedPackages, imageNameEdited, imageName, baseImageEdited, baseImage, diskEdited, disk, overlay])
+  }, [authoring, lastTemplateYaml, matchedTemplate, lastDelta, deltaKey, addedPackages, removedPackages, imageNameEdited, imageName, baseImageEdited, baseImage, diskEdited, disk, overlay])
 
   // Opens a template from the user's machine. Its metadata.basedOn names the
   // template it was authored from, which selects the matching use case; a
@@ -800,9 +831,20 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
                     saved={authorSaved?.template === composed.template ? authorSaved : null}
                     onSaved={(s) => setAuthorSaved({ template: composed.template, ...s })}
                   />
-                  <p className="mt-4 text-xs text-slate-500">
-                    Building an edited template from here is coming next. To build now, switch to Customize.
-                  </p>
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={onComposeClick}
+                      disabled={busy || buildInProgress}
+                      title="Build an image from the template above"
+                      className="rounded-md bg-[#0071c5] px-5 py-2.5 font-semibold text-white hover:bg-[#00285a] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {busy ? 'Starting…' : buildInProgress ? 'Composing…' : 'Compose Image'}
+                    </button>
+                    {buildInProgress && (
+                      <span className="text-sm text-amber-600">additional concurrent builds are currently restricted</span>
+                    )}
+                  </div>
                 </>
               )
             ) : complete && composed ? (
