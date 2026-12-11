@@ -16,7 +16,7 @@ metadata:
 
 image:
   name: edgepack-server-os-image-ubuntu
-  version: "24.04"
+  version: "24.04.1"
 
 target:
   os: ubuntu
@@ -149,6 +149,9 @@ systemConfig:
     - lsscsi
     - i2c-tools
     - gnupg
+    # pollinate.service (enabled by ubuntu-standard/server) shells out to xxd; without it
+    # the unit exits 127 on first boot and leaves systemd in a degraded state.
+    - xxd
     - socat
     - rpm
     - tcpdump
