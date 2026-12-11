@@ -310,7 +310,8 @@ erased, the network the first boot needs, and network boot are in
 
 - The installer log is `/tmp/unattended-installer.log` in the installer
   environment. On failure the installer drops to a shell instead of rebooting.
-- `Another unattended installer instance is already running` is expected: the
+- `The unattended installer is already running on another console. This is
+  normal:` is expected: the
   installer environment logs root in on every console (for example the VGA
   console and the serial console), and only the first login runs the install.
   The other consoles follow the installer log until the install finishes or
