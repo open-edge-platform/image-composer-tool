@@ -5,7 +5,7 @@
 // use case, the template is composed in place of the use case's own, and Save
 // writes back to the opened file.
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AdvancedPage } from './AdvancedPage'
 import { useStore } from '../store'
@@ -155,5 +155,30 @@ describe('Open Template', () => {
     expect(req.templateYaml).toBe(SAVED.replace('    - vim\n', ''))
     expect(req.packages).toBeUndefined()
     expect(req.disk).toBeUndefined()
+  })
+  it('builds the edited template while a refresh is still in flight', async () => {
+    render(<AdvancedPage active onBuildStarted={() => {}} buildInProgress={false} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Template…' }))
+    await screen.findByText('my-bkc.yml')
+    useStore.getState().setPackageRemoved('vim', true)
+
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled).toBe(false))
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Compose Image' }))
+    const dialog = await screen.findByRole('dialog')
+
+    // The refresh a rename starts never answers; the build must still be the
+    // authored template, not the Customize request.
+    const calls = mockApi.compose.mock.calls.length
+    mockApi.compose.mockImplementationOnce(() => new Promise(() => {}))
+    act(() => useStore.getState().setImageName('renamed'))
+    await waitFor(() => expect(mockApi.compose.mock.calls.length).toBeGreaterThan(calls))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Compose Image' }))
+
+    await waitFor(() => expect(mockApi.startBuild).toHaveBeenCalledTimes(1))
+    const req = mockApi.startBuild.mock.calls[0][0] as ComposeRequest
+    expect(req.templateYaml).toContain('name: renamed')
+    expect(req.templateYaml).not.toContain('- vim')
+    expect(req.packages).toBeUndefined()
   })
 })

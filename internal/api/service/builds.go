@@ -452,6 +452,12 @@ func (s *Service) StartBuild(req BuildRequest) (*BuildAccepted, error) {
 		tokenFile, err = s.writeOEPToken(req.OEPInstallerToken)
 		if err != nil {
 			s.releaseBuildSlot(id) // no child spawned; free the slot for the next start
+			// No build will run to remove the files written for it.
+			for _, p := range []string{deltaPath, openedPath} {
+				if p != "" {
+					_ = os.Remove(p)
+				}
+			}
 			logger.Logger().Errorf("build %s: %v", id, err)
 			return nil, newError(http.StatusInternalServerError, "WORKDIR",
 				"cannot store the GitHub token for the build")
