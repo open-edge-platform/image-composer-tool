@@ -588,6 +588,9 @@ func LoadTemplate(path string, validateFull bool) (*ImageTemplate, error) {
 		return nil, err
 	}
 	resolveProvisioningPaths(template, path)
+	if err := resolveOEPInstallerList(template, path); err != nil {
+		return nil, err
+	}
 
 	// Store the template path info
 	canonicalPath, absErr := filepath.Abs(path)
