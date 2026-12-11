@@ -37,8 +37,8 @@ The unattended ISO templates need a login for their sudo `admin` user, whose
 `additionalfiles/base-platform/admin.pub` ships as a placeholder with no key:
 pass `--ssh-authorized-key admin=FILE`, put a real key in `admin.pub`, or add a
 password hash. See [`../ubuntu24/README.md`](../ubuntu24/README.md#edgepack-templates)
-for the shared details. The unattended ISO templates are reachable from the web
-UI's Basic tab under Platform Enablement Upstream BKC.
+for the shared details. The Web UI, which lives in its own repository, offers
+the unattended ISO templates under **Platform Enablement Upstream BKC**.
 
 ## Fed Aero OEP Installer blueprints
 
