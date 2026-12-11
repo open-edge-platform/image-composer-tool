@@ -138,6 +138,12 @@ systemConfig:
     # only depends on dkms. ICT installs packages in list order, so install
     # libc6-dev before intel-edge-base-standard.
     - libc6-dev
+    # Edge Pack's own mesa packages require this exact version (for example
+    # "mesa-libgallium (= 26.0.8-1ppa1~resolute1)"). The Ubuntu archive now carries a
+    # newer mesa, and the package resolver picks that one for this package alone, so
+    # the install fails on an unsatisfiable dependency. Pin Edge Pack's version, and
+    # update it when Edge Pack publishes a new mesa.
+    - mesa-libgallium_26.0.8-1ppa1~resolute1
     # ── EdgePack: mandatory base (core graphics/media + NPU + GPU compute + platform-enablement DKMS drivers) ──
     # Also installs intel-edge-npu, intel-edge-compute-extra and edge-rapl-dkms (new in 2026.3).
     - intel-edge-base-standard
