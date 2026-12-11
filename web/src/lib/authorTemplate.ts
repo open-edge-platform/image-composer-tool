@@ -195,24 +195,24 @@ function splices(text: string, doc: Document, edits: AuthorEdits): Splice[] | nu
       const lead = text.endsWith('\n') ? '\n' : '\n\n'
       const repos = edits.repos.filter((r, i, all) => all.findIndex((o) => o.url === r.url && o.codename === r.codename) === i)
       out.push({ start: text.length, end: text.length, text: lead + 'packageRepositories:\n' + block(repos, 2) })
-      return out
-    }
-    const seq = blockNode(pair.value)
-    if (!seq || !isSeq(seq) || seq.items.length === 0) return null
-    const key = (r: { url?: unknown; codename?: unknown }) => `${r.url ?? ''} ${r.codename ?? ''}`
-    const have = new Set(seq.items.filter(isMap).map((m) => key({ url: m.get('url'), codename: m.get('codename') })))
-    const fresh: Record<string, unknown>[] = []
-    for (const repo of edits.repos) {
-      if (have.has(key(repo))) continue
-      have.add(key(repo))
-      fresh.push(repo)
-    }
-    const first = seq.items[0] as Node
-    if (fresh.length > 0 && first.range) {
-      const dash = first.range[0] - lineStart(text, first.range[0]) - 2
-      const at = seq.range[2]
-      const lead = text[at - 1] === '\n' ? '' : '\n'
-      out.push({ start: at, end: at, text: lead + block(fresh, dash) })
+    } else {
+      const seq = blockNode(pair.value)
+      if (!seq || !isSeq(seq) || seq.items.length === 0) return null
+      const key = (r: { url?: unknown; codename?: unknown }) => `${r.url ?? ''} ${r.codename ?? ''}`
+      const have = new Set(seq.items.filter(isMap).map((m) => key({ url: m.get('url'), codename: m.get('codename') })))
+      const fresh: Record<string, unknown>[] = []
+      for (const repo of edits.repos) {
+        if (have.has(key(repo))) continue
+        have.add(key(repo))
+        fresh.push(repo)
+      }
+      const first = seq.items[0] as Node
+      if (fresh.length > 0 && first.range) {
+        const dash = first.range[0] - lineStart(text, first.range[0]) - 2
+        const at = seq.range[2]
+        const lead = text[at - 1] === '\n' ? '' : '\n'
+        out.push({ start: at, end: at, text: lead + block(fresh, dash) })
+      }
     }
   }
 

@@ -230,6 +230,14 @@ describe('basedOn', () => {
     )
   })
 
+  it('records it alongside a first packageRepositories block', () => {
+    const t = 'image:\n  name: x\n'
+    const repo = { url: 'https://example.com/repo', codename: 'noble' }
+    const out = applyAuthorEdits(t, { ...none, basedOn: based, repos: [repo] })
+    expect(basedOnOf(out)).toBe(based)
+    expect(out).toContain('packageRepositories:\n')
+  })
+
   it('reads nothing from a template without it', () => {
     expect(basedOnOf(nvl)).toBeUndefined()
   })
