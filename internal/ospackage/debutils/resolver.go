@@ -1205,24 +1205,11 @@ func ResolveDependencies(requested []ospackage.PackageInfo, all []ospackage.Pack
 			// seed and already-resolved packages (the seeds are in resolvedDeps from the
 			// start) count as "selected"; the baseline is not visible to this repo-only
 			// resolver.
-			selectedVersion := func(name string) (string, bool) {
-				if p, ok := resolvedDeps[name]; ok {
-					v, _ := versionForDependency(p, name)
-					return v, true
+			if hasOrEdgeStartingWith(cur.RequiresVer, depName) {
+				if supplier, ok := alternativeSelectedBySomeSupplier(cur.RequiresVer, depName, selectedPackages(resolvedDeps)); ok {
+					providerBacked = append(providerBacked, providerBackedDep{consumer: cur, dep: depName, provider: supplier})
+					continue
 				}
-				for _, p := range resolvedDeps {
-					if providesName(p, name) {
-						v, _ := versionForDependency(p, name)
-						return v, true
-					}
-				}
-				if _, ok := neededSet[name]; ok {
-					return "", true
-				}
-				return "", false
-			}
-			if alternativeAlreadySelected(cur.RequiresVer, depName, selectedVersion) {
-				continue
 			}
 			if resolvedPkg, seen := resolvedDeps[depName]; seen {
 				// Dependency already resolved - check for version conflicts
@@ -1356,6 +1343,10 @@ func ResolveDependencies(requested []ospackage.PackageInfo, all []ospackage.Pack
 											delete(resolvedDeps, key)
 										}
 									}
+
+									// A copy of the removed package that is still queued would be
+									// selected later and make its replacement look redundant.
+									queue = withoutPackage(queue, resolvedPkg)
 
 									// Add new candidate to queue and resolvedDeps
 									queue = append(queue, newCandidate)
@@ -2188,10 +2179,61 @@ func providesName(pkg ospackage.PackageInfo, name string) bool {
 	return false
 }
 
+// hasOrEdgeStartingWith reports whether reqVers has an OR term whose first
+// alternative is name.
+func hasOrEdgeStartingWith(reqVers []string, name string) bool {
+	for _, term := range termsStartingWith(reqVers, name) {
+		if strings.Contains(term, "|") {
+			return true
+		}
+	}
+	return false
+}
+
+// alternativeSelectedBySomeSupplier reports whether every OR edge of reqVers
+// that starts with dep is already met by another alternative in selected, each
+// selected package being tried as the supplier so the answer does not depend on
+// map order, and returns the name of a package that met the first edge. A bare
+// term naming dep is mandatory and never skipped, as in alternativeAlreadySelected.
+func alternativeSelectedBySomeSupplier(reqVers []string, dep string, selected []ospackage.PackageInfo) (string, bool) {
+	supplierName := ""
+	for _, term := range termsStartingWith(reqVers, dep) {
+		if !strings.Contains(term, "|") {
+			return "", false
+		}
+		name, ok := edgeSupplier(term, dep, selected)
+		if !ok {
+			return "", false
+		}
+		if supplierName == "" {
+			supplierName = name
+		}
+	}
+	return supplierName, supplierName != ""
+}
+
+// withoutPackage returns queue without the entries equal to pkg by name and version.
+func withoutPackage(queue []ospackage.PackageInfo, pkg ospackage.PackageInfo) []ospackage.PackageInfo {
+	kept := queue[:0:0]
+	for _, q := range queue {
+		if q.Name != pkg.Name || q.Version != pkg.Version {
+			kept = append(kept, q)
+		}
+	}
+	return kept
+}
+
 // edgeSatisfiedBySomeSupplier reports whether one OR edge is met when each
 // package in final is tried in turn as the supplier of its other alternatives,
 // so a name supplied at several versions does not depend on package order.
 func edgeSatisfiedBySomeSupplier(edge, dep string, final []ospackage.PackageInfo) bool {
+	_, ok := edgeSupplier(edge, dep, final)
+	return ok
+}
+
+// edgeSupplier is edgeSatisfiedBySomeSupplier that also returns the name of the
+// package that meets the edge.
+func edgeSupplier(edge, dep string, final []ospackage.PackageInfo) (string, bool) {
 	for _, pkg := range final {
 		supplier := func(name string) (string, bool) {
 			if pkg.Name == name {
@@ -2204,10 +2246,10 @@ func edgeSatisfiedBySomeSupplier(edge, dep string, final []ospackage.PackageInfo
 			return "", false
 		}
 		if alternativeAlreadySelected([]string{edge}, dep, supplier) {
-			return true
+			return pkg.Name, true
 		}
 	}
-	return false
+	return "", false
 }
 
 // allTermsSatisfiedByFinal reports whether every term of reqVers that starts

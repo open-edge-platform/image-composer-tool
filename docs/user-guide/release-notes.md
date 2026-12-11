@@ -392,6 +392,13 @@
   the higher-priority repository's build and made the Ubuntu 26.04 EdgePack
   images fail to install. Versioned dependencies and providers of equal or
   lower priority resolve as before.
+- The Debian package resolver now checks every selected package that may
+  supply an alternative of an OR dependency (`a | b`), so the result no
+  longer depends on map order. An OR dependency that is skipped because
+  another alternative is already selected is checked again against the final
+  selection, and resolution fails if that alternative was replaced by a
+  build without it. A package that is replaced while still queued is no
+  longer selected afterwards.
 - Raw image builds failed when a package's post-install script built for
   `uname -r`, as the Edge Pack 2026.3 `edge-*-dkms` packages do. Inside the
   build chroot `uname -r` reports the build host's kernel, so those scripts
