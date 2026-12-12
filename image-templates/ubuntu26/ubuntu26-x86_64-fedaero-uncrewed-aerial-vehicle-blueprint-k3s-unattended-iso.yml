@@ -53,14 +53,14 @@ systemConfig:
   oepInstaller:
     # The package list the OEP Installer publishes for uncrewed_aerial_vehicle_blueprint with
     # K3s on Ubuntu 26.04, from the public edge-ai-libraries repository and pinned to
-    # a commit; sbomSha256 checks the file. ICT installs the CLI the list was
+    # a commit and checked against its digest in oep-installer.pin. ICT
+    # installs the CLI the list was
     # generated with (its cli-url header) and takes the modules and install
     # arguments from the list. The list uses the public Edge Pack repository and
     # names 7.0.0-42 headers and tools, matching the parent's kernel: a list
     # for another kernel needs the parent's kernel to change with it. To follow a
-    # newer list, update sbomUrl and sbomSha256 together.
-    sbomUrl: https://raw.githubusercontent.com/open-edge-platform/edge-ai-libraries/69450d03d4262d901d0051800b3357302bc0d58a/frameworks/oep-installer-cli/rendered/sbom-uncrewed-aerial-vehicle-blueprint-k3s-ubuntu-26.04.yaml
-    sbomSha256: c96e1afd447d5c973a3b4f012ef4c1233cd5595d780fb94b4ce9f6deead3d402
+    # newer list, run scripts/bump-fedaero-pin.sh to re-pin oep-installer.pin.
+    list: uncrewed-aerial-vehicle-blueprint-k3s-ubuntu-26.04
     # An existing systemConfig.users entry: the parent's `admin` (its login key
     # is passed at build time with --ssh-authorized-key admin=FILE).
     user: admin

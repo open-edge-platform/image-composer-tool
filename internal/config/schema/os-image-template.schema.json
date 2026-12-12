@@ -419,6 +419,7 @@
       "properties": {
         "url": { "type": "string", "pattern": "^https://[^\\s@]+$", "description": "HTTPS URL of the rendered openedge-cli file (not a GitHub web page), pinned to a commit or tag. Optional: when omitted, ICT installs the CLI the sbomUrl output names in its cli-url header" },
         "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$", "description": "Hex SHA-256 digest of the file at url; required with url" },
+        "list": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$", "description": "Name of a package list in the oep-installer.pin found next to the template or in a parent directory. ICT takes sbomUrl and sbomSha256 from that file, so a re-pin edits one file. Use it instead of sbomUrl and sbomSha256" },
         "sbomUrl": { "type": "string", "pattern": "^https://[^\\s@]+$", "description": "HTTPS URL of the openedge-cli list --sbom output the OEP Installer publishes for the modules (not a GitHub web page). Pin it to a commit or tag with sbomSha256 for a reproducible image; a branch URL follows the branch" },
         "sbomSha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$", "description": "Hex SHA-256 digest of the file at sbomUrl. Optional: when omitted, the file is not verified" },
         "modules": {
@@ -435,7 +436,9 @@
           "description": "Extra arguments passed to openedge-cli install (no spaces, quotes, $ or ;). Optional: when omitted, the arguments of the sbomUrl output's install-cmdline; when set, including [] for none, must equal them"
         }
       },
-      "required": ["sbomUrl", "user"],
+      "required": ["user"],
+      "oneOf": [ { "required": ["sbomUrl"] }, { "required": ["list"] } ],
+      "not": { "required": ["list", "sbomSha256"] },
       "dependentRequired": { "url": ["sha256"], "sha256": ["url"] },
       "additionalProperties": false
     },

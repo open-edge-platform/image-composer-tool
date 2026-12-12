@@ -1452,7 +1452,8 @@ described in the
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `sbomUrl` | string | Yes | `https://` URL of the published `list --sbom` output, pinned to a commit or tag, or on a branch (see below). For a file on GitHub, use its `raw.githubusercontent.com` URL; a `github.com/.../blob/...` or `.../tree/...` page URL is rejected |
+| `list` | string | One of `list`, `sbomUrl` | Name of a package list pinned in `oep-installer.pin`, found next to the template or in a parent directory. ICT takes `sbomUrl` and `sbomSha256` from that file, so following a newer OEP Installer release edits one file and no template (see [Pinning lists in one file](#pinning-lists-in-one-file)). Cannot be combined with `sbomUrl` or `sbomSha256` |
+| `sbomUrl` | string | One of `list`, `sbomUrl` | `https://` URL of the published `list --sbom` output, pinned to a commit or tag, or on a branch (see below). For a file on GitHub, use its `raw.githubusercontent.com` URL; a `github.com/.../blob/...` or `.../tree/...` page URL is rejected |
 | `sbomSha256` | string | No | Hex SHA-256 digest of the file at `sbomUrl`; the build fails if the download does not match. When omitted, the file is not verified, and the build log records the digest of what was downloaded |
 | `user` | string | Yes | A `systemConfig.users` entry (not `root`) that runs `openedge-cli` on first boot |
 | `url` | string | No | `https://` URL of the rendered `openedge-cli` file, pinned to a commit or tag. The same GitHub rule as for `sbomUrl` applies. When omitted, ICT installs the CLI the output was generated with, named by its `cli-url` header |
@@ -1572,6 +1573,44 @@ CLI is verified only when the output gives its `cli-sha256`. A change of
 kernel or kernel parameters on the branch still needs the template to change
 with it. For a release, pin `sbomUrl` to a commit or tag and set `sbomSha256`:
 the output then pins the CLI by commit and, with `cli-sha256`, by digest.
+
+##### Pinning lists in one file
+
+Templates that share one OEP Installer release can name their list with `list`
+and pin every list in `image-templates/oep-installer.pin`, so a new release
+changes that one file and no template:
+
+```yaml
+# image-templates/oep-installer.pin
+repository: https://raw.githubusercontent.com/open-edge-platform/edge-ai-libraries
+commit: 69450d03d4262d901d0051800b3357302bc0d58a   # full 40-character SHA
+directory: frameworks/oep-installer-cli/rendered
+lists:
+  handheld-blueprint-docker-ubuntu-24.04.5: c78ae31d...   # SHA-256 of the list file
+```
+
+```yaml
+# a template
+systemConfig:
+  oepInstaller:
+    list: handheld-blueprint-docker-ubuntu-24.04.5
+    user: admin
+```
+
+A list's file is `<repository>/<commit>/<directory>/sbom-<name>.yaml`. When the
+template loads, ICT looks for `oep-installer.pin` in the template's directory
+and each parent, and sets `sbomUrl` and `sbomSha256` from it. The merged
+template and the one the image carries therefore hold the same two fields as a
+template that sets them directly, and the build fails on a digest mismatch as
+before. A loading error names the template field and the pin file when the
+file is missing, the list is not in it, or its commit, directory or a digest is
+malformed.
+
+To move the Fed Aero blueprint templates to a new release, run
+`scripts/bump-fedaero-pin.sh [COMMIT]`. It downloads every list at the commit
+(the tip of `release-2026.3.0` when none is given), rewrites `commit` and each
+digest, and changes nothing if any download fails. `--dry-run` shows the old
+and new digests without writing.
 
 ## Package Repositories
 
