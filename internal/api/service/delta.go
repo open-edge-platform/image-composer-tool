@@ -433,13 +433,66 @@ func (s *Service) openTemplate(tmpl, path, text string) (string, string, func(),
 		return "", "", nil, newError(http.StatusBadRequest, "BAD_REQUEST",
 			"the opened template uses extends, which Author mode doesn't support yet")
 	}
+	return writeBeside(tmpl, path, text)
+}
+
+// writeBeside writes a server-made variant of the template tmpl (at path) beside
+// it, under a server-chosen name, so relative paths in it resolve as they do for
+// tmpl. Returns the same three values as openTemplate.
+func writeBeside(tmpl, path, text string) (string, string, func(), error) {
 	name := ".ict-open-" + uuid.NewString() + ".yml"
 	full := filepath.Join(filepath.Dir(path), name)
 	if err := os.WriteFile(full, []byte(text), 0o600); err != nil {
 		return "", "", nil, newError(http.StatusInternalServerError, "TEMPLATE_INVALID",
-			fmt.Sprintf("writing the opened template: %v", err))
+			fmt.Sprintf("writing the template: %v", err))
 	}
 	return full, filepath.ToSlash(filepath.Join(filepath.Dir(tmpl), name)), func() { _ = os.Remove(full) }, nil
+}
+
+// withCommandOrder applies sel.Commands to the template tmpl (at path), whose
+// text is given when it is an opened template rather than a file of the
+// catalog. It returns the template to resolve in its place, written beside it,
+// a cleanup func, and whether the order differed from the template's own - or
+// path, tmpl, a no-op and false when sel asks for no reorder or for the order
+// the template already has. A bad order is an *Error (400).
+func withCommandOrder(tmpl, path, text string, sel Selection) (string, string, func(), bool, error) {
+	noop := func() {}
+	if len(sel.Commands) == 0 {
+		return path, tmpl, noop, false, nil
+	}
+	if text == "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return "", "", nil, false, newError(http.StatusInternalServerError, "TEMPLATE_STAT_FAILED",
+				fmt.Sprintf("reading matched template file: %v", err))
+		}
+		text = string(raw)
+	}
+	out, changed, err := applyCommandOrder(text, sel.Commands)
+	if err != nil {
+		return "", "", nil, false, err
+	}
+	if !changed {
+		return path, tmpl, noop, false, nil
+	}
+	full, name, cleanup, err := writeBeside(tmpl, path, out)
+	if err != nil {
+		return "", "", nil, false, err
+	}
+	return full, name, cleanup, true, nil
+}
+
+// applyCommandOrder is reorderCommands for a caller that reports errors over
+// HTTP: a bad order is a 400, a template it can't rewrite a 422.
+func applyCommandOrder(text string, order []string) (string, bool, error) {
+	out, changed, err := reorderCommands([]byte(text), order)
+	if err != nil {
+		if errors.Is(err, errBadCommandOrder) {
+			return "", false, newError(http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		}
+		return "", false, newError(http.StatusUnprocessableEntity, "TEMPLATE_INVALID", err.Error())
+	}
+	return string(out), changed, nil
 }
 
 // writeDelta writes a generated delta into TemplatesDir under a server-chosen

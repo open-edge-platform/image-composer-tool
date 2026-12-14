@@ -980,6 +980,24 @@ func (s *Service) resolveBuildTemplate(req *BuildRequest, workDir string) (path,
 	if perr != nil {
 		return "", "", nil, "", fmt.Errorf("resolving template path: %w", perr) // server-side (bad manifest)
 	}
+	// A command reorder is applied to an opened template's text before it is
+	// written, so one file carries both; the matched template is instead
+	// rewritten beside itself below. Either way an order the template already
+	// has is dropped, so the build summary does not report a reorder.
+	if len(c.Commands) > 0 && c.TemplateYAML != "" {
+		text, changed, rerr := applyCommandOrder(c.TemplateYAML, c.Commands)
+		if rerr != nil {
+			return "", "", nil, "", rerr // already an *Error: 400 or 422
+		}
+		// Copy rather than mutate, as for the hashed credentials below.
+		withOrder := *c
+		withOrder.TemplateYAML = text
+		if !changed {
+			withOrder.Commands = nil
+		}
+		c = &withOrder
+		req.Compose = c
+	}
 	// A template opened in Author mode is built in place of the matched one,
 	// written beside it; a delta for any logins then extends it instead.
 	parentTmpl := tmpl
@@ -995,6 +1013,25 @@ func (s *Service) resolveBuildTemplate(req *BuildRequest, workDir string) (path,
 			}
 		}()
 		opened, full, parentTmpl = openedPath, openedPath, openedTmpl
+	} else if len(c.Commands) > 0 {
+		orderedPath, orderedTmpl, cleanupOrdered, reordered, oerr := withCommandOrder(tmpl, full, "", *c)
+		if oerr != nil {
+			return "", "", nil, "", oerr // already an *Error: 400, 422 or 500
+		}
+		if reordered {
+			// Owned by the build like an opened template: finish() removes it.
+			defer func() {
+				if err != nil {
+					cleanupOrdered()
+				}
+			}()
+			opened, full, parentTmpl = orderedPath, orderedPath, orderedTmpl
+		} else {
+			withoutOrder := *c
+			withoutOrder.Commands = nil
+			c = &withoutOrder
+			req.Compose = c
+		}
 	}
 	if !c.hasOverrides() {
 		// Without a delta the curated template is built as-is, so this is the

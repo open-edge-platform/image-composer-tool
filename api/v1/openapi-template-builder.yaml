@@ -1370,6 +1370,45 @@ components:
           maxItems: 32
           items:
             $ref: '#/components/schemas/NewUserInput'
+        commands:
+          type: array
+          description: |
+            The matched template's own `systemConfig.configurations` commands
+            (or the opened template's, with `templateYaml`), in the order the
+            build should run them. Must name exactly the template's commands -
+            the same strings, each as many times as the template runs it - so
+            it reorders and never adds, drops or edits one; anything else is
+            rejected with 400. Omitted means "not reordered", and so does the
+            order the template already has.
+
+            Not part of the generated delta: an `extends` child's
+            configurations are appended to its parent's, so a delta cannot
+            reorder them. The server instead resolves a reordered copy of the
+            template in its place. Commands an `extends` parent or the OS
+            defaults add are not the template's own and still run first.
+          maxItems: 1024
+          items:
+            type: string
+
+    CommandSection:
+      type: object
+      required: [commands]
+      description: |
+        One run of a template's own commands and the comment that describes
+        it. A commented command starts a section and the uncommented commands
+        after it join it; an uncommented command with no comment above it is a
+        section of its own.
+      properties:
+        comment:
+          type: string
+          description: |
+            The comment above the section's first command (or after it on the
+            same line), with the `#` markers stripped and a blank comment line
+            kept as an empty line. Omitted when no comment describes it.
+        commands:
+          type: array
+          items:
+            type: string
 
     NewUserInput:
       type: object
@@ -1777,6 +1816,9 @@ components:
           description: Template accounts a login was supplied for.
           items:
             type: string
+        commandsReordered:
+          type: boolean
+          description: True when the template's own commands run in a changed order.
 
     DiskChangeSummary:
       type: object
@@ -1886,6 +1928,16 @@ components:
             $ref: "#/components/schemas/PackageRepo"
         oepInstaller:
           $ref: "#/components/schemas/OEPInstallerInfo"
+        commandSections:
+          type: array
+          description: |
+            The matched (or opened) template's own `systemConfig.configurations`
+            commands, grouped by the comments that describe them, in the
+            template's order - never the request's `commands` order, so a client
+            always has the original to show a reorder against. Omitted when the
+            template runs no commands of its own.
+          items:
+            $ref: "#/components/schemas/CommandSection"
         summary:
           $ref: "#/components/schemas/ComposeSummary"
 

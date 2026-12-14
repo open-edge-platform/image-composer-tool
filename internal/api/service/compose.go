@@ -71,6 +71,14 @@ type Selection struct {
 	// never be confused with attaching a password to a curated account.
 	// Lookup-neutral like the fields above.
 	NewUsers []NewUserInput
+	// Commands are the matched (or opened) template's own
+	// systemConfig.configurations commands in the order the CMD Config step
+	// left them. Must name exactly the template's commands: a reorder, never an
+	// edit. Nil means "not reordered". Not part of the generated delta - an
+	// extends child's configurations are appended to its parent's, so a delta
+	// cannot reorder them - but applied by building a reordered copy of the
+	// template in its place (withCommandOrder). Lookup-neutral.
+	Commands []string
 }
 
 // CredentialInput is a login the caller supplies for one existing template
@@ -387,6 +395,9 @@ type AdvancedChanges struct {
 	Disk           *DiskChangeSummary `json:",omitempty"`
 	NewUsers       []string           `json:",omitempty"`
 	CredentialsFor []string           `json:",omitempty"`
+	// CommandsReordered is true when the CMD Config step changed the order the
+	// template's own commands run in.
+	CommandsReordered bool `json:",omitempty"`
 }
 
 // DiskChangeSummary is the display-relevant part of a disk override.
@@ -406,15 +417,19 @@ type DiskPartitionSummary struct {
 }
 
 // advancedChanges summarises a selection's overrides, or nil when it has none.
+//
+// sel.Commands counts as a change only when set: Compose and StartBuild clear
+// it when it names the order the template already has.
 func advancedChanges(sel Selection) *AdvancedChanges {
-	if !sel.hasOverrides() {
+	if !sel.hasOverrides() && len(sel.Commands) == 0 {
 		return nil
 	}
 	a := &AdvancedChanges{
-		ImageName: sel.ImageName,
-		BaseImage: sel.BaseImage,
-		Packages:  sel.Packages,
-		Repos:     sel.Repos,
+		ImageName:         sel.ImageName,
+		BaseImage:         sel.BaseImage,
+		Packages:          sel.Packages,
+		Repos:             sel.Repos,
+		CommandsReordered: len(sel.Commands) > 0,
 	}
 	if d := sel.Disk; d != nil {
 		ds := &DiskChangeSummary{Size: d.Size, PartitionTable: d.PartitionTableType}
@@ -477,6 +492,11 @@ type ComposeResult struct {
 	// included, for Author mode to edit. Set only when the authoring
 	// capability is granted.
 	TemplateYAML string
+	// CommandSections are the matched (or opened) template's own commands,
+	// grouped by the comments that describe them, in the template's order -
+	// not the selection's, so the CMD Config step always has the original to
+	// show its reorder against and to reset to. Nil when it runs none.
+	CommandSections []CommandSection
 }
 
 // Compose resolves the selections to a template, applies any Advanced-mode
@@ -569,10 +589,33 @@ func (s *Service) Compose(sel Selection) (*ComposeResult, error) {
 		path, parentTmpl = opened, openedTmpl
 	}
 
-	resolvePath := path
+	// The template's own text: what the CMD Config step's sections are read
+	// from, and what a reorder rearranges.
+	source := sel.TemplateYAML
+	if source == "" {
+		raw, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return nil, newError(http.StatusInternalServerError, "TEMPLATE_STAT_FAILED",
+				fmt.Sprintf("reading matched template file: %v", rerr))
+		}
+		source = string(raw)
+	}
+	// A reorder resolves a reordered copy of the template in its place. path
+	// stays the template as written: Author mode is sent its text, and the
+	// baseline below is resolved from it.
+	orderedPath, orderedTmpl, cleanupOrder, reordered, oerr := withCommandOrder(parentTmpl, path, source, sel)
+	if oerr != nil {
+		return nil, oerr
+	}
+	defer cleanupOrder()
+	if !reordered {
+		sel.Commands = nil
+	}
+
+	resolvePath := orderedPath
 	var deltaYAML string
 	if sel.hasOverrides() {
-		deltaPath, data, cleanup, derr := s.deltaForOverride(parentTmpl, path, sel)
+		deltaPath, data, cleanup, derr := s.deltaForOverride(orderedTmpl, orderedPath, sel)
 		if derr != nil {
 			if errors.Is(derr, errBadBaseImage) {
 				return nil, newError(http.StatusBadRequest, "BAD_REQUEST", derr.Error())
@@ -617,6 +660,14 @@ func (s *Service) Compose(sel Selection) (*ComposeResult, error) {
 		Credentials:  credentialRequirements(merged),
 		OEPInstaller: s.oepInstallerInfo(merged),
 	}
+	// Unreadable sections leave the step empty rather than failing the compose:
+	// the template has already loaded, so it is valid YAML, and this cannot
+	// fail in practice.
+	if sections, serr := commandSections([]byte(source)); serr == nil {
+		res.CommandSections = sections
+	} else {
+		logger.Logger().Warnf("compose: reading the commands of %s failed: %v", tmpl, serr)
+	}
 	s.setTemplateRepos(res, sel.OS, merged.PackageRepositories)
 	if s.cfg.Authoring {
 		raw, rerr := os.ReadFile(path)
@@ -633,7 +684,7 @@ func (s *Service) Compose(sel Selection) (*ComposeResult, error) {
 	// YAML above already *is* the base — and a failure here is not worth failing
 	// the compose over: the resolved template is the answer, the baseline is
 	// context.
-	if sel.hasOverrides() {
+	if sel.hasOverrides() || reordered {
 		if base, berr := config.LoadAndMergeTemplate(path); berr == nil {
 			if baseBytes, merr := config.MarshalTemplateYAML(config.RedactSensitiveData(base)); merr == nil {
 				res.BaseYAML = string(baseBytes)
