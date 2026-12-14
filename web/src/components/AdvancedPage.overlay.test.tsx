@@ -109,7 +109,7 @@ describe('AdvancedPage for an overlay template', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/placeholder/)
 
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled).toBe(false))
-    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Compose Image' }))
 
     // The dialog asks for it too, and won't compose until it's right.

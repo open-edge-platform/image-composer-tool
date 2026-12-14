@@ -49,6 +49,7 @@ function advancedHeadline(c: AdvancedChanges, removed: string[] = []): string {
     removed.length ? `${removed.length} removed` : null,
     n(c.repos?.length, 'repo'),
     c.disk ? 'disk layout' : null,
+    c.commandsReordered ? 'command order' : null,
     n(c.newUsers?.length, 'new user'),
     n(c.credentialsFor?.length, 'login'),
   ].filter(Boolean)
@@ -115,6 +116,7 @@ function AdvancedChangesList({ changes, removed = [] }: { changes: AdvancedChang
         </>
       ) : null,
     ],
+    ['Commands', changes.commandsReordered ? 'Run in a changed order (CMD Config step)' : null],
     ['Users added', list(changes.newUsers)],
     ['Logins set for', list(changes.credentialsFor)],
   ]

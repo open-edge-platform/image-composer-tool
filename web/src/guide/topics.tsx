@@ -174,11 +174,11 @@ const basic: GuideTopic = {
 const advanced: GuideTopic = {
   id: 'advanced',
   title: 'Customize with Advanced',
-  summary: 'Add packages and change the disk layout, one step at a time.',
+  summary: 'Add packages, change the disk layout and reorder commands, one step at a time.',
   body: (
     <>
       <P>
-        The <Ui>Advanced</Ui> tab walks you through four steps, shown as numbered circles at the
+        The <Ui>Advanced</Ui> tab walks you through five steps, shown as numbered circles at the
         top. Use <Ui>Next</Ui> and <Ui>Back</Ui> to move between them, or click a circle to jump
         to that step.
       </P>
@@ -225,7 +225,29 @@ const advanced: GuideTopic = {
         </P>
       </Section>
 
-      <Section title="Step 4: Review">
+      <Section title="Step 4: CMD Config">
+        <P>
+          See the commands the template runs inside the image while it is built, grouped under the
+          comments that describe them. Click a group to see its commands in full.
+        </P>
+        <Steps>
+          <li>
+            Drag a group by its handle to run it earlier or later, or open it and drag a command to
+            reorder the commands within it. With the keyboard, focus a handle and press{' '}
+            <Ui>Alt</Ui>+<Ui>Up</Ui> or <Ui>Alt</Ui>+<Ui>Down</Ui>.
+          </li>
+          <li>
+            <Ui>Reset to template order</Ui> puts everything back. Most templates run no commands of
+            their own, so there is often nothing to do here.
+          </li>
+        </Steps>
+        <Tip>
+          A command often needs the ones before it, such as a download before the install that uses
+          it. A command moved too early fails the build, so check the new order still makes sense.
+        </Tip>
+      </Section>
+
+      <Section title="Step 5: Review">
         <Steps>
           <li>Read the summary of what you changed.</li>
           <li>

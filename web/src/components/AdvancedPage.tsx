@@ -4,6 +4,7 @@ import { UndoRedo } from './UndoRedo'
 import type { Selection } from '../store'
 import { api } from '../api/client'
 import type {
+  CommandSection,
   ComposeRequest,
   ComposeResponse,
   CredentialInput,
@@ -18,6 +19,7 @@ import { SkuPlatformSelects } from './SkuPlatformSelects'
 import { PackagesStep } from './PackagesStep'
 import { Input } from './Input'
 import { DiskStep } from './DiskStep'
+import { CommandsStep } from './CommandsStep'
 import { BaseImageField } from './BaseImageField'
 import { AdvancedChangesCard } from './AdvancedChangesCard'
 import { credentialsComplete } from './CredentialsStep'
@@ -31,6 +33,7 @@ import { AuthorReview } from './AuthorReview'
 import { parse as parseYaml } from 'yaml'
 import { useBaseLock } from '../lib/baseLock'
 import { overlayIncompatiblePackages, strandedPackages } from '../lib/edgepack'
+import { isReordered, orderFits, orderedCommands, sameSections } from '../lib/commands'
 
 // How long to wait after the last keystroke in Image Name before re-composing.
 // Each compose call with an override generates and deletes a server-side file
@@ -58,7 +61,7 @@ const OVERLAY_PACKAGES_ERROR =
 // first step (Target / "Choose Image Configuration") is built out today; the
 // remaining steps host the resolved-template preview and placeholders for work
 // that lands in later tasks.
-const STEPS = ['Target', 'Packages', 'Disk', 'Review'] as const
+const STEPS = ['Target', 'Packages', 'Disk', 'CMD Config', 'Review'] as const
 
 interface AdvancedPageProps {
   active: boolean
@@ -82,6 +85,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
   const diskEdited = useStore((s) => s.diskEdited)
   const advancedMode = useStore((s) => s.advancedMode)
   const removedPackages = useStore((s) => s.removedPackages)
+  const commandOrder = useStore((s) => s.commandOrder)
 
   const [step, setStep] = useState(0)
   const [composed, setComposed] = useState<ComposeResponse | null>(null)
@@ -119,6 +123,11 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
   // flight.
   const [lastTemplateRepos, setLastTemplateRepos] = useState<string[]>([])
   const [lastTemplateOnlyRepos, setLastTemplateOnlyRepos] = useState<PackageRepo[]>([])
+  // The matched template's own commands from the last successful compose,
+  // undefined until one lands for this selection. Held for the same reason
+  // lastBasePackages is: the CMD Config step must not drop back to loading
+  // while a recompose is in flight.
+  const [lastCommandSections, setLastCommandSections] = useState<CommandSection[] | undefined>(undefined)
   // The Edge Pack for the selected OS, for the same check. Fetched here rather
   // than taken from the Packages step, which unmounts once the wizard moves on
   // and starts each visit with nothing loaded. Keyed by OS so a stale pack is
@@ -239,6 +248,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
     setLastBasePackages(null)
     setLastTemplateRepos([])
     setLastTemplateOnlyRepos([])
+    setLastCommandSections(undefined)
     setOverlay(false)
     setOEPInstallerToken('')
     setLastOEPInstaller(undefined)
@@ -292,6 +302,17 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
   // debounced values themselves, so a value that changes without being sent
   // (the disk layout re-encoded once overlay mode is known, say) doesn't
   // trigger another compose, each of which clears the page's error.
+  // The CMD Config step's order, sent only when it fits the template's commands
+  // and differs from their own order: the template's own order is no override.
+  // Keyed on the JSON text for the same reason the credentials are. No
+  // debounce: every change is a discrete drop or key press.
+  const commandsReordered =
+    !!lastCommandSections && !!commandOrder && orderFits(lastCommandSections, commandOrder) && isReordered(commandOrder)
+  const commandsKey = useMemo(
+    () => (commandsReordered && lastCommandSections && commandOrder ? JSON.stringify(orderedCommands(lastCommandSections, commandOrder)) : ''),
+    [commandsReordered, lastCommandSections, commandOrder],
+  )
+
   const imageNameOverride = imageNameEdited ? debouncedImageName : undefined
   const diskOverrideKey = diskEdited ? debouncedDiskKey : ''
   const composeReq: ComposeRequest = useMemo(
@@ -307,9 +328,10 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
       disk: diskOverrideKey ? JSON.parse(diskOverrideKey) : undefined,
       credentials: debouncedCredentialsKey !== '[]' ? (JSON.parse(debouncedCredentialsKey) as CredentialInput[]) : undefined,
       users: debouncedNewUsersKey !== '[]' ? (JSON.parse(debouncedNewUsersKey) as NewUserInput[]) : undefined,
+      commands: commandsKey ? (JSON.parse(commandsKey) as string[]) : undefined,
     }),
     [selection, imageNameOverride, baseImageOverride, packagesKey, reposKey, diskOverrideKey,
-      debouncedCredentialsKey, debouncedNewUsersKey, openedActive, opened?.text],
+      debouncedCredentialsKey, debouncedNewUsersKey, openedActive, opened?.text, commandsKey],
   )
 
   // Entering Advanced always lands on the first step, mirroring the prototype's
@@ -338,6 +360,10 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
           setLastBasePackages(r.basePackages ?? [])
           setLastTemplateRepos(r.templateRepos ?? [])
           setLastTemplateOnlyRepos(r.templateOnlyRepos ?? [])
+          // The same commands keep the same list, so the CMD Config step keeps
+          // its open sections through the recompose each reorder triggers.
+          const sections = r.commandSections ?? []
+          setLastCommandSections((prev) => (sameSections(prev, sections) ? prev : sections))
           setLastOEPInstaller(r.oepInstaller)
           // Seed the editable image name and disk layout from the resolved
           // template (both no-ops once the user has edited — guarded by the
@@ -521,12 +547,20 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
   // A step reads as done once the user is past it — except Target, which also
   // needs every required field filled (the selection is shared with Basic, so
   // it can be cleared there while the wizard sits on a later step), and
-  // Packages and Disk, which come pre-filled from the template and so only read
-  // as done once the user has actually changed something there.
+  // Packages, Disk and CMD Config, which come pre-filled from the template and
+  // so only read as done once the user has actually changed something there.
   const packagesChanged = addedPackages.length > 0 || enabledRepos.length > 0
   const stepDone = (i: number) =>
     i < step &&
-    (i === 0 ? targetComplete : i === 1 ? packagesChanged : i === 2 ? diskEdited && !diskInvalid : true)
+    (i === 0
+      ? targetComplete
+      : i === 1
+        ? packagesChanged
+        : i === 2
+          ? diskEdited && !diskInvalid
+          : i === 3
+            ? commandsReordered
+            : true)
   // Red, ahead of green, for a step whose values will not build.
   const stepHasIssues = (i: number) => (i === 1 && packagesHaveIssues) || (i === 2 && (diskInvalid || !!baseImageIssue))
   // The wizard does not move past Target with a field missing, nor past Disk
@@ -558,6 +592,10 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
         baseImage: baseImageEdited && baseImage.trim() ? baseImage.trim() : undefined,
         disk: diskEdited && disk ? toDiskConfig(disk, { overlay }) : undefined,
         repos: delta?.packageRepositories,
+        commands:
+          commandsReordered && lastCommandSections && commandOrder
+            ? { sections: lastCommandSections, order: commandOrder }
+            : undefined,
         basedOn: composed.template,
       })
       // The template as it would save with no changes, recording basedOn, so
@@ -567,7 +605,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
     } catch (e) {
       return { error: (e as Error).message }
     }
-  }, [authoring, composed?.templateYaml, deltaYaml, addedPackages, removedPackages, imageNameEdited, imageName, baseImageEdited, baseImage, diskEdited, disk, overlay])
+  }, [authoring, composed?.templateYaml, deltaYaml, addedPackages, removedPackages, imageNameEdited, imageName, baseImageEdited, baseImage, diskEdited, disk, overlay, commandsReordered, lastCommandSections, commandOrder])
 
   // Opens a template from the user's machine. Its metadata.basedOn names the
   // template it was authored from, which selects the matching use case; a
@@ -682,8 +720,8 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
             <button
               type="button"
               onClick={() => setStep(i)}
-              // Later steps stay locked until Target is filled in, and Review
-              // until the Disk step's errors are fixed.
+              // Later steps stay locked until Target is filled in, and those
+              // after Disk until the Disk step's errors are fixed.
               disabled={(i > 0 && !targetComplete) || (i > 2 && diskInvalid)}
               className={
                 'flex h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed ' +
@@ -716,7 +754,7 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
       <div
         className={
           'mx-auto rounded-lg border border-slate-200 bg-white p-6 shadow-sm ' +
-          (step === 1 ? 'max-w-6xl' : step === 2 ? 'max-w-5xl' : 'max-w-3xl')
+          (step === 1 ? 'max-w-6xl' : step === 2 || step === 3 ? 'max-w-5xl' : 'max-w-3xl')
         }
       >
         {/* Top right of the step box, in a row of its own so it never covers
@@ -758,7 +796,9 @@ export function AdvancedPage({ active, onBuildStarted, buildInProgress }: Advanc
 
         {step === 2 && <DiskStep overlay={overlay} />}
 
-        {step === 3 && (
+        {step === 3 && <CommandsStep sections={lastCommandSections} templateName={matchedTemplate} />}
+
+        {step === 4 && (
           <div>
             <h2 className="mb-1 text-lg font-bold text-[#00285a]">
               {authoring ? 'Review Template' : 'Review Image Configuration'}

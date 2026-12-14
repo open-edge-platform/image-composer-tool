@@ -108,6 +108,21 @@ export interface ComposeRequest {
   // Accounts to create that the template does not declare. Unlike credentials,
   // these carry the account's full configuration (groups, sudo, shell, …).
   users?: NewUserInput[]
+  // The template's own commands in the order the CMD Config step left them.
+  // Must name exactly the template's commands, reordered. Omitted means "not
+  // reordered". Not part of the delta: the server builds a reordered copy of
+  // the template instead, since a delta's commands are appended to its
+  // parent's.
+  commands?: string[]
+}
+
+// One run of a template's own commands and the comment that describes it (see
+// api/v1/openapi-template-builder.yaml).
+export interface CommandSection {
+  // The comment above the run's first command, '#' markers stripped. Absent
+  // when no comment describes it, which makes the command a section of its own.
+  comment?: string
+  commands: string[]
 }
 
 // A login supplied for one user the curated template already declares. Either
@@ -191,6 +206,8 @@ export interface AdvancedChanges {
   newUsers?: string[]
   // Template accounts a login was supplied for (names only, never secrets).
   credentialsFor?: string[]
+  // The template's own commands run in a changed order.
+  commandsReordered?: boolean
 }
 
 export interface DiskChangeSummary {
@@ -238,6 +255,10 @@ export interface ComposeResponse {
   // as a vendor snapshot only this template uses. Their ids work in package
   // searches like a catalog id.
   templateOnlyRepos?: PackageRepo[]
+  // The template's own commands grouped by their comments, always in the
+  // template's order (never the request's), so the CMD Config step has the
+  // original to show a reorder against. Absent when it runs none.
+  commandSections?: CommandSection[]
   // Present when the resolved template downloads OEP Installer files, which
   // may need a GitHub token for a private repository.
   oepInstaller?: OEPInstallerInfo

@@ -74,6 +74,9 @@ func toSelection(r httpapi.ComposeRequest) service.Selection {
 	sel.Disk = toDiskOverride(r.Disk)
 	sel.Credentials = toCredentials(r.Credentials)
 	sel.NewUsers = toNewUsers(r.Users)
+	if r.Commands != nil && len(*r.Commands) > 0 {
+		sel.Commands = *r.Commands
+	}
 	return sel
 }
 
@@ -478,6 +481,8 @@ func fromAdvancedChanges(a *service.AdvancedChanges) *httpapi.AdvancedChanges {
 		Repos:          optStrs(a.Repos),
 		NewUsers:       optStrs(a.NewUsers),
 		CredentialsFor: optStrs(a.CredentialsFor),
+
+		CommandsReordered: optBool(a.CommandsReordered),
 	}
 	if d := a.Disk; d != nil {
 		parts := make([]httpapi.DiskPartitionSummary, len(d.Partitions))
@@ -536,6 +541,13 @@ func fromComposeResult(r *service.ComposeResult) httpapi.ComposeResponse {
 	}
 	if r.OEPInstaller.Uses {
 		out.OepInstaller = &httpapi.OEPInstallerInfo{Uses: true, ServerToken: r.OEPInstaller.ServerToken}
+	}
+	if len(r.CommandSections) > 0 {
+		sections := make([]httpapi.CommandSection, len(r.CommandSections))
+		for i, cs := range r.CommandSections {
+			sections[i] = httpapi.CommandSection{Comment: optStr(cs.Comment), Commands: cs.Commands}
+		}
+		out.CommandSections = &sections
 	}
 	return out
 }
