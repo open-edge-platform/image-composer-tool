@@ -103,7 +103,7 @@ describe('Open Template', () => {
     )
 
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled).toBe(false))
-    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     fireEvent.click(await screen.findByRole('button', { name: /^.Template/ }))
     expect((await screen.findByLabelText('Edited template')).textContent).toBe(SAVED)
     expect(screen.getByText(/No changes yet/)).toBeTruthy()
@@ -144,7 +144,7 @@ describe('Open Template', () => {
     useStore.getState().setPackageRemoved('vim', true)
 
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled).toBe(false))
-    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Compose Image' }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Compose Image' }))

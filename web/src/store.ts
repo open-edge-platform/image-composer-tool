@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Capabilities, Manifest, Combination } from './api/types'
 import type { DiskModel } from './lib/disk'
+import type { CommandOrder } from './lib/commands'
 
 // Selection state for the Basic tab.
 export interface Selection {
@@ -133,6 +134,12 @@ interface AppState {
   // defaults" has something to restore. Without it, resetting would blank the
   // step until the next compose, and a compose only fires on a selection change.
   diskSeed: DiskModel | null
+  // The order the CMD Config step put the template's own commands in, or null
+  // for the template's own order. Indexes the matched template's commands, so
+  // like the disk layout it is dropped on any selection change.
+  commandOrder: CommandOrder | null
+  setCommandOrder: (order: CommandOrder) => void
+  resetCommandOrder: () => void
   // Template packages removed in Author mode, by name. Customize can't remove
   // anything (its changes are layered on the template), so it ignores these.
   removedPackages: string[]
@@ -212,6 +219,9 @@ export const useStore = create<AppState>((set) => {
     disk: null,
     diskEdited: false,
     diskSeed: null,
+    commandOrder: null,
+    setCommandOrder: (order) => setEdit(() => ({ commandOrder: order })),
+    resetCommandOrder: () => setEdit(() => ({ commandOrder: null })),
     removedPackages: [],
     setPackageRemoved: (name, removed) =>
       setEdit((state) => ({
@@ -383,6 +393,7 @@ function selectionChanged(state: AppState, selection: Selection): Partial<AppSta
     disk: null,
     diskEdited: false,
     diskSeed: null,
+    commandOrder: null,
     // Removals name the previous template's packages.
     removedPackages: [],
     ...(osChanged ? { enabledRepos: [], addedPackages: [] } : {}),
@@ -400,6 +411,7 @@ const EDIT_KEYS = [
   'imageNameEdited',
   'baseImage',
   'baseImageEdited',
+  'commandOrder',
 ] as const
 export type EditSnapshot = Pick<AppState, (typeof EDIT_KEYS)[number]>
 

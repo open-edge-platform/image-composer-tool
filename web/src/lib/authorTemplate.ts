@@ -9,6 +9,8 @@
 
 import { isMap, isScalar, isSeq, parseDocument, stringify, type Document, type Node, type Pair, type Scalar } from 'yaml'
 import { encodePackage, type AddedPackage } from '../store'
+import type { CommandSection } from '../api/types'
+import { spliceCommandOrder, type CommandOrder } from './commands'
 
 export interface AuthorEdits {
   // The user's package picks: a new package, or a template package given a
@@ -26,6 +28,10 @@ export interface AuthorEdits {
   // packageRepositories entries the added packages need. One whose url and
   // codename the template already lists is not added again.
   repos?: Record<string, unknown>[]
+  // The CMD Config step's order for the template's own commands, set only
+  // when it differs from theirs. sections are the template's commands as the
+  // server grouped them, which order indexes.
+  commands?: { sections: CommandSection[]; order: CommandOrder }
   // The curated template this one is based on, recorded as metadata.basedOn
   // so that opening the file again selects the same use case.
   basedOn?: string
@@ -172,6 +178,16 @@ function splices(text: string, doc: Document, edits: AuthorEdits): Splice[] | nu
     out.push({ start: lineStart(text, pair.key.range[0]), end: value.range[2], text: stringify({ disk: edits.disk }, { lineWidth: 0 }) })
   }
 
+  if (edits.commands !== undefined) {
+    const seq = blockNode(doc.getIn(['systemConfig', 'configurations'], true))
+    if (!seq || !isSeq(seq)) return null
+    const ranges = seq.items.map((item) => (item as Node).range)
+    if (ranges.some((r) => !r)) return null
+    const moved = spliceCommandOrder(text, ranges as [number, number, number][], edits.commands.sections, edits.commands.order)
+    if (moved === null) return null
+    out.push(moved)
+  }
+
   if (edits.repos?.length) {
     const pair = topPair(doc, 'packageRepositories')
     if (!pair) {
@@ -273,6 +289,13 @@ function applyViaDocument(doc: Document, edits: AuthorEdits): string {
     doc.deleteIn(['baseline', 'source', isURL ? 'path' : 'url'])
   }
   if (edits.disk !== undefined) doc.set('disk', doc.createNode(edits.disk))
+  if (edits.commands !== undefined) {
+    const seq = doc.getIn(['systemConfig', 'configurations'], true)
+    if (isSeq(seq)) {
+      const items = [...seq.items]
+      seq.items = edits.commands.order.flat().map((i) => items[i])
+    }
+  }
   if (edits.basedOn !== undefined) doc.setIn(['metadata', 'basedOn'], edits.basedOn)
   return doc.toString({ lineWidth: 0 })
 }

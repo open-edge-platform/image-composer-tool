@@ -63,7 +63,7 @@ describe('AdvancedPage credentials', () => {
     render(<AdvancedPage active onBuildStarted={() => {}} buildInProgress={false} />)
     // Next stays disabled until the compose response seeds the Image Name.
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled).toBe(false))
-    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
 
     fireEvent.click(await screen.findByRole('button', { name: 'Compose Image' }))
     const dialog = await screen.findByRole('dialog')
@@ -89,7 +89,7 @@ describe('AdvancedPage credentials', () => {
     }))
     render(<AdvancedPage active onBuildStarted={() => {}} buildInProgress={false} />)
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled).toBe(false))
-    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
 
     fireEvent.click(await screen.findByRole('button', { name: 'Compose Image' }))
     const dialog = await screen.findByRole('dialog')
