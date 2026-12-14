@@ -1,6 +1,6 @@
 # Ubuntu 26.04 templates
 
-`target.dist: ubuntu26` — 6 templates.
+`target.dist: ubuntu26` — 11 templates.
 
 | Template | Arch | Type | Purpose | CI |
 | --- | --- | --- | --- | --- |
@@ -10,6 +10,12 @@
 | [`ubuntu26-x86_64-nvl-bkc-overlay-raw.yml`](./ubuntu26-x86_64-nvl-bkc-overlay-raw.yml) <br>*overlay mode* | x86_64 | raw | starter for the Nova Lake (NVL) BKC overlay | — |
 | [`ubuntu26-x86_64-edgepack-unattended-iso.yml`](./ubuntu26-x86_64-edgepack-unattended-iso.yml) <br>*EdgePack* | x86_64 | iso | unattended installer for an Intel EdgePack (PTL/WCL) desktop with users, SSH keys, cloud-init, provisioning | — |
 | [`ubuntu26-x86_64-edgepack-server-unattended-iso.yml`](./ubuntu26-x86_64-edgepack-server-unattended-iso.yml) <br>*EdgePack* | x86_64 | iso | unattended installer for a minimal Intel EdgePack (PTL/WCL) server | — |
+| [`ubuntu26-x86_64-fedaero-handheld-blueprint-docker-unattended-iso.yml`](./ubuntu26-x86_64-fedaero-handheld-blueprint-docker-unattended-iso.yml) <br>*Fed Aero blueprint* | x86_64 | iso | Fed Aero handheld, OEP Installer with Docker, unattended installer | — |
+| [`ubuntu26-x86_64-fedaero-handheld-blueprint-k3s-unattended-iso.yml`](./ubuntu26-x86_64-fedaero-handheld-blueprint-k3s-unattended-iso.yml) <br>*Fed Aero blueprint* | x86_64 | iso | Fed Aero handheld, OEP Installer with K3s, unattended installer | — |
+| [`ubuntu26-x86_64-fedaero-mission-sensing-service-blueprint-docker-unattended-iso.yml`](./ubuntu26-x86_64-fedaero-mission-sensing-service-blueprint-docker-unattended-iso.yml) <br>*Fed Aero blueprint* | x86_64 | iso | Fed Aero mission sensing service, OEP Installer with Docker, unattended installer | — |
+| [`ubuntu26-x86_64-fedaero-mission-sensing-service-blueprint-k3s-unattended-iso.yml`](./ubuntu26-x86_64-fedaero-mission-sensing-service-blueprint-k3s-unattended-iso.yml) <br>*Fed Aero blueprint* | x86_64 | iso | Fed Aero mission sensing service, OEP Installer with K3s, unattended installer | — |
+| [`ubuntu26-x86_64-fedaero-uncrewed-aerial-vehicle-blueprint-docker-unattended-iso.yml`](./ubuntu26-x86_64-fedaero-uncrewed-aerial-vehicle-blueprint-docker-unattended-iso.yml) <br>*Fed Aero blueprint* | x86_64 | iso | Fed Aero uncrewed aerial vehicle, OEP Installer with Docker, unattended installer | — |
+| [`ubuntu26-x86_64-fedaero-uncrewed-aerial-vehicle-blueprint-k3s-unattended-iso.yml`](./ubuntu26-x86_64-fedaero-uncrewed-aerial-vehicle-blueprint-k3s-unattended-iso.yml) <br>*Fed Aero blueprint* | x86_64 | iso | Fed Aero uncrewed aerial vehicle, OEP Installer with K3s, unattended installer | — |
 
 ## Nova Lake BKC starter
 

@@ -57,9 +57,8 @@ func TestBasePlatformInstallerEnvironmentFiles(t *testing.T) {
 			}
 			for _, f := range initrd.SystemConfig.AdditionalFiles {
 				if isLiveInstaller(f.Local) {
-					got, err := filepath.Abs(filepath.Join(filepath.Dir(initrdPath), f.Local))
-					if err != nil || got != wantLiveInstaller {
-						t.Errorf("live-installer source %q resolves to %s, want %s", f.Local, got, wantLiveInstaller)
+					if !resolvesTo(initrd.PathList, f.Local, wantLiveInstaller) {
+						t.Errorf("live-installer source %q does not resolve to %s from any of %v", f.Local, wantLiveInstaller, initrd.PathList)
 					}
 					continue
 				}
@@ -69,4 +68,18 @@ func TestBasePlatformInstallerEnvironmentFiles(t *testing.T) {
 			}
 		})
 	}
+}
+
+// resolvesTo reports whether relPath, taken relative to the directory of any
+// of templatePaths, is the absolute path want. Unlike
+// config.ResolveTemplateRelativePath it does not require the file to exist, so
+// it works before the binary is built.
+func resolvesTo(templatePaths []string, relPath, want string) bool {
+	for _, tp := range templatePaths {
+		got, err := filepath.Abs(filepath.Join(filepath.Dir(tp), relPath))
+		if err == nil && got == want {
+			return true
+		}
+	}
+	return false
 }
