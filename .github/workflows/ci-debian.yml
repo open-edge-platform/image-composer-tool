@@ -3,8 +3,6 @@
 name: Debian Package
 
 on:
-  push:
-    tags: ['ict-*']
   pull_request:
     branches: [main, 'release/**']
   workflow_dispatch:
