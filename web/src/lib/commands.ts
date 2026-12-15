@@ -117,30 +117,35 @@ export interface SectionLabel {
 // (\u2500 \u2501 \u2550), dashes (\u2013 \u2014), == or -- and the like.
 const DECORATION = /^[\s\u2500\u2501\u2550\-\u2013\u2014=*#~_|]+|[\s\u2500\u2501\u2550\-\u2013\u2014=*#~_|]+$/g
 
-// labelSection names a section after its comment, as the author wrote it: the
-// line closest to the commands (the first line of the comment's last
-// paragraph), stripped of decoration and a trailing period. Earlier paragraphs
-// usually head a run of sections or carry a note, and are kept as notes.
+// labelSection names a section after its comment, as the author wrote it,
+// stripped of decoration and a trailing period. Which line is the name depends
+// on how the comment is laid out:
+//   - a one-line paragraph right above the commands is their own label; any
+//     paragraphs before it head a run of sections or carry a note;
+//   - otherwise the comment opens with its heading and goes on to explain, so
+//     the name is the first line of its first paragraph.
+// Every other line is kept as a note. A trailing "(...)" or a " -- " aside
+// after the name becomes the hint.
 export function labelSection(section: CommandSection): SectionLabel {
   const paragraphs = (section.comment ?? '')
     .split(/\n\s*\n/)
-    .map((p) => p.split('\n').map((l) => l.trim()).filter(Boolean))
+    .map((p) => p.split('\n').map((l) => l.trim()).filter((l) => l.replace(DECORATION, '')))
     .filter((p) => p.length > 0)
-  const last = paragraphs[paragraphs.length - 1]
-  let title = last ? last[0].replace(DECORATION, '').replace(/[.:]$/, '').trim() : ''
+  const last = paragraphs.length - 1
+  const at = last >= 0 && paragraphs[last].length === 1 ? last : 0
+  let title = paragraphs[at]?.[0].replace(DECORATION, '').replace(/[.:]$/, '').trim() ?? ''
   if (!title) {
-    return { title: autoName(section.commands[0] ?? ''), notes: paragraphs.map((p) => p.join(' ')), autoNamed: true }
+    return { title: autoName(section.commands[0] ?? ''), notes: [], autoNamed: true }
   }
   let hint: string | undefined
-  const paren = /^(.+?)\s*\(([^()]+)\)$/.exec(title)
-  if (paren) {
-    title = paren[1]
-    hint = paren[2]
+  const aside = /^(.+?)\s*\(([^()]+)\)$/.exec(title) ?? /^(.+?)\s+(?:--|\u2013|\u2014)\s+(.+)$/.exec(title)
+  if (aside) {
+    title = aside[1]
+    hint = aside[2]
   }
-  const notes = [
-    ...paragraphs.slice(0, -1).map((p) => p.map((l) => l.replace(DECORATION, '')).join(' ')),
-    ...(last.length > 1 ? [last.slice(1).join(' ')] : []),
-  ].filter(Boolean)
+  const notes = paragraphs
+    .map((p, i) => (i === at ? p.slice(1) : p).map((l) => l.replace(DECORATION, '')).join(' '))
+    .filter(Boolean)
   return { title: title[0].toUpperCase() + title.slice(1), hint, notes, autoNamed: false }
 }
 

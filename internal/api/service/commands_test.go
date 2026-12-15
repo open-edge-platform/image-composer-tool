@@ -98,9 +98,15 @@ func TestCommandSectionsCatalogTemplates(t *testing.T) {
 		}
 		if filepath.Base(f) == "ubuntu24-x86_64-minimal-ptl-pv-raw.yml" {
 			sawPTL = true
-			if len(sections) != 5 || sections[1].Comment != "Install NPU driver for PTL" || len(sections[1].Commands) != 5 {
-				t.Errorf("PTL sections = %d, second = %q with %d commands; want 5, the NPU driver section with 5",
-					len(sections), sections[1].Comment, len(sections[1].Commands))
+			// Found by its comment: a copy of the catalog may add sections around it.
+			npu := -1
+			for i, s := range sections {
+				if s.Comment == "Install NPU driver for PTL" {
+					npu = i
+				}
+			}
+			if npu < 0 || len(sections[npu].Commands) != 5 {
+				t.Errorf("PTL sections = %#v; want an NPU driver section with 5 commands", sections)
 			}
 		}
 		tmpl, err := config.LoadTemplate(f, false)

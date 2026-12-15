@@ -57,6 +57,30 @@ describe('labelSection', () => {
     })
   })
 
+  it('names a comment that opens with its heading and goes on to explain', () => {
+    // A heading under a rule, then paragraphs of explanation, as a template
+    // that has to set up trust before its downloads might comment it.
+    const comment = [
+      '-----------------------------------------------',
+      'Corporate TLS trust, FIRST -- every `wget https://...` below depends on it.',
+      '',
+      'The build runs on an agent whose egress terminates TLS and re-signs with',
+      'a private root, which this chroot does not trust.',
+      '',
+      'Inlined rather than shipped via additionalFiles because those paths resolve',
+      "against ICT's own checkout, not this repo.",
+    ].join('\n')
+    expect(labelSection({ comment, commands: ['x'] })).toEqual({
+      title: 'Corporate TLS trust, FIRST',
+      hint: 'every `wget https://...` below depends on it',
+      notes: [
+        'The build runs on an agent whose egress terminates TLS and re-signs with a private root, which this chroot does not trust.',
+        "Inlined rather than shipped via additionalFiles because those paths resolve against ICT's own checkout, not this repo.",
+      ],
+      autoNamed: false,
+    })
+  })
+
   it('names an uncommented section after its first command', () => {
     expect(labelSection({ commands: ["echo 'robotics-jazzy' > /etc/hostname"] })).toEqual({
       title: 'Write /etc/hostname',
