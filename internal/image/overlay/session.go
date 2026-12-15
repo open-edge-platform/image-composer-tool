@@ -164,6 +164,11 @@ func (b *Builder) Preprocess() (err error) {
 	if b.preprocessed {
 		return fmt.Errorf("overlay build: Preprocess already ran")
 	}
+	// An unset token variable or an unreadable CA file of a download is found here,
+	// before the baseline is acquired, not after the packages are installed.
+	if err := checkAdditionalDownloads(b.template); err != nil {
+		return fmt.Errorf("overlay preprocess: %w", err)
+	}
 
 	// If anything below fails, unwind the partial mount/loop state immediately so
 	// the lifecycle is not left half-open between phases.
@@ -730,9 +735,12 @@ func (b *Builder) imageVersion() string {
 // missing entries). It drives the boot-regeneration force flag so such a file is
 // baked into the initramfs even when no boot-relevant package was installed.
 func (b *Builder) hasPreInitramfsAdditionalFiles() bool {
-	for _, f := range b.template.GetAdditionalFileInfo() {
-		if additionalFileStage(f) == config.AdditionalFileStagePreInitramfs {
-			return true
+	// A download is placed in the image like a local file, so it counts too.
+	for _, files := range [][]config.AdditionalFileInfo{b.template.GetAdditionalFileInfo(), b.template.GetAdditionalFileDownloads()} {
+		for _, f := range files {
+			if additionalFileStage(f) == config.AdditionalFileStagePreInitramfs {
+				return true
+			}
 		}
 	}
 	return false

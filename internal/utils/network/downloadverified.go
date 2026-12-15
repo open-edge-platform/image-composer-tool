@@ -460,3 +460,27 @@ func (e scrubbedError) Error() string {
 }
 
 func (e scrubbedError) Unwrap() error { return e.err }
+
+// NewVerifiedDownload builds a VerifiedDownload from a template's settings: the
+// bearer token is read from the environment variable tokenEnv (when given) and the
+// private CA from the PEM file caCertPath. It fails when the variable is unset,
+// rather than sending an unauthenticated request that a private server answers
+// with a misleading 404.
+func NewVerifiedDownload(rawURL, sha256hex, tokenEnv string, headers map[string]string, caCertPath string) (VerifiedDownload, error) {
+	spec := VerifiedDownload{URL: rawURL, SHA256: sha256hex, Headers: headers}
+	if tokenEnv != "" {
+		spec.Token = os.Getenv(tokenEnv)
+		if strings.TrimSpace(spec.Token) == "" {
+			return spec, fmt.Errorf("download of %s needs a token, but the environment variable %s is not set "+
+				"(with sudo, run it as: sudo -E)", RedactURL(rawURL), tokenEnv)
+		}
+	}
+	if caCertPath != "" {
+		pem, err := os.ReadFile(caCertPath)
+		if err != nil {
+			return spec, fmt.Errorf("read the caCert of %s: %w", RedactURL(rawURL), err)
+		}
+		spec.CACertPEM = pem
+	}
+	return spec, nil
+}

@@ -71,6 +71,7 @@ func TestRunOverlayAdditionalFiles_CopiesEachEntryUnderMount(t *testing.T) {
 		return nil
 	}
 
+	root := t.TempDir()
 	initrd := writeTempSource(t, "initrd.img")
 	conf := writeTempSource(t, "app.conf")
 	tmpl := overlayAddFilesTemplate(t,
@@ -78,20 +79,20 @@ func TestRunOverlayAdditionalFiles_CopiesEachEntryUnderMount(t *testing.T) {
 		config.AdditionalFileInfo{Local: conf, Final: "/etc/app/app.conf"},
 	)
 
-	if err := RunOverlayAdditionalFiles(tmpl, "/wd/mnt/root", config.AdditionalFileStageDefault); err != nil {
+	if err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStageDefault); err != nil {
 		t.Fatalf("RunOverlayAdditionalFiles: %v", err)
 	}
 	if len(calls) != 2 {
 		t.Fatalf("expected 2 copies, got %d: %+v", len(calls), calls)
 	}
 	// Final path must be joined onto the mount, and -p preserves metadata like create mode.
-	wantDst := []string{"/wd/mnt/root/boot/initrd.img-custom", "/wd/mnt/root/etc/app/app.conf"}
+	wantDst := []string{root + "/boot/initrd.img-custom", root + "/etc/app/app.conf"}
 	for i, c := range calls {
 		if c.dst != wantDst[i] {
 			t.Errorf("copy[%d] dst = %q, want %q", i, c.dst, wantDst[i])
 		}
-		if c.flags != "-p" {
-			t.Errorf("copy[%d] flags = %q, want -p", i, c.flags)
+		if c.flags != copyFlags {
+			t.Errorf("copy[%d] flags = %q, want %q", i, c.flags, copyFlags)
 		}
 	}
 }
@@ -111,6 +112,7 @@ func TestRunOverlayAdditionalFiles_FiltersByStage(t *testing.T) {
 		return nil
 	}
 
+	root := t.TempDir()
 	dracutMod := writeTempSource(t, "99-custom.conf")
 	appConf := writeTempSource(t, "app.conf")
 	tmpl := overlayAddFilesTemplate(t,
@@ -120,19 +122,19 @@ func TestRunOverlayAdditionalFiles_FiltersByStage(t *testing.T) {
 
 	// Pre-initramfs pass copies only the dracut module.
 	copied = nil
-	if err := RunOverlayAdditionalFiles(tmpl, "/wd/mnt/root", config.AdditionalFileStagePreInitramfs); err != nil {
+	if err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStagePreInitramfs); err != nil {
 		t.Fatalf("pre-initramfs pass: %v", err)
 	}
-	if len(copied) != 1 || copied[0] != "/wd/mnt/root/usr/lib/dracut/modules.d/99custom/module-setup.sh" {
+	if len(copied) != 1 || copied[0] != root+"/usr/lib/dracut/modules.d/99custom/module-setup.sh" {
 		t.Errorf("pre-initramfs pass copied %v, want only the dracut module", copied)
 	}
 
 	// Default pass copies only the unmarked entry.
 	copied = nil
-	if err := RunOverlayAdditionalFiles(tmpl, "/wd/mnt/root", config.AdditionalFileStageDefault); err != nil {
+	if err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStageDefault); err != nil {
 		t.Fatalf("default pass: %v", err)
 	}
-	if len(copied) != 1 || copied[0] != "/wd/mnt/root/etc/app/app.conf" {
+	if len(copied) != 1 || copied[0] != root+"/etc/app/app.conf" {
 		t.Errorf("default pass copied %v, want only the unmarked app.conf", copied)
 	}
 }
@@ -145,7 +147,7 @@ func TestRunOverlayAdditionalFiles_CopyErrorFailsBuild(t *testing.T) {
 	}
 	src := writeTempSource(t, "f")
 	tmpl := overlayAddFilesTemplate(t, config.AdditionalFileInfo{Local: src, Final: "/etc/f"})
-	if err := RunOverlayAdditionalFiles(tmpl, "/wd/mnt/root", config.AdditionalFileStageDefault); err == nil {
+	if err := RunOverlayAdditionalFiles(tmpl, t.TempDir(), config.AdditionalFileStageDefault); err == nil {
 		t.Fatal("expected error when a copy fails, got nil")
 	}
 }
@@ -164,7 +166,7 @@ func TestRunOverlayAdditionalFiles_RejectsTraversalAndSymlink(t *testing.T) {
 	t.Run("dot-dot traversal escapes the mount", func(t *testing.T) {
 		copied = false
 		tmpl := overlayAddFilesTemplate(t, config.AdditionalFileInfo{Local: src, Final: "../../etc/passwd"})
-		err := RunOverlayAdditionalFiles(tmpl, "/wd/mnt/root", config.AdditionalFileStageDefault)
+		err := RunOverlayAdditionalFiles(tmpl, t.TempDir(), config.AdditionalFileStageDefault)
 		if err == nil {
 			t.Fatal("expected a traversal escape to be rejected")
 		}
@@ -190,4 +192,57 @@ func TestRunOverlayAdditionalFiles_RejectsTraversalAndSymlink(t *testing.T) {
 			t.Error("no copy may run when the destination chain contains a symlink")
 		}
 	})
+}
+
+// TestRunOverlayAdditionalFiles_FollowsLinksThatStayInsideTheImage covers the merged-
+// /usr layout: /lib is a link to usr/lib, and a file for /lib/x lands in usr/lib.
+func TestRunOverlayAdditionalFiles_FollowsLinksThatStayInsideTheImage(t *testing.T) {
+	orig := copyAdditionalFileFn
+	defer func() { copyAdditionalFileFn = orig }()
+	var got string
+	copyAdditionalFileFn = func(src, dst, flags string, sudo bool) error { got = dst; return nil }
+
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "usr", "lib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("usr/lib", filepath.Join(root, "lib")); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := overlayAddFilesTemplate(t, config.AdditionalFileInfo{Local: writeTempSource(t, "x.conf"), Final: "/lib/x.conf"})
+	if err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStageDefault); err != nil {
+		t.Fatalf("a link that stays inside the image must be followed: %v", err)
+	}
+	if want := filepath.Join(root, "usr", "lib", "x.conf"); got != want {
+		t.Errorf("copied to %q, want %q", got, want)
+	}
+}
+
+// TestRunOverlayAdditionalFiles_ReplacesAFinalLinkInsteadOfWritingThroughIt: a link at
+// the destination itself could point at a host path, so it is removed and the file is
+// written in its place.
+func TestRunOverlayAdditionalFiles_ReplacesAFinalLinkInsteadOfWritingThroughIt(t *testing.T) {
+	orig := copyAdditionalFileFn
+	defer func() { copyAdditionalFileFn = orig }()
+	var flags string
+	copyAdditionalFileFn = func(src, dst, f string, sudo bool) error { flags = f; return nil }
+
+	root, hostFile := t.TempDir(), filepath.Join(t.TempDir(), "host-file")
+	if err := os.MkdirAll(filepath.Join(root, "etc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "etc", "app.conf")
+	if err := os.Symlink(hostFile, link); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := overlayAddFilesTemplate(t, config.AdditionalFileInfo{Local: writeTempSource(t, "app.conf"), Final: "/etc/app.conf"})
+	if err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStageDefault); err != nil {
+		t.Fatalf("RunOverlayAdditionalFiles: %v", err)
+	}
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Errorf("the link at the destination must be removed before the copy, Lstat err = %v", err)
+	}
+	if flags != copyFlags {
+		t.Errorf("flags = %q, want %q", flags, copyFlags)
+	}
 }

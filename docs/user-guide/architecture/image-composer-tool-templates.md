@@ -1230,11 +1230,50 @@ systemConfig:
       stage: pre-initramfs
 ```
 
-> **Status of `download`:** this release only accepts and validates the setting.
-> A build does not download the file yet, so an entry has no effect on the image.
-> Two entries of one stage may not write the same place when one of them is a
-> download and the other a local file, because downloads are applied after the
-> local files of the stage.
+In overlay builds the destination of every entry, local or downloaded, is resolved
+inside the image, following the image's own symlinks (on Ubuntu `/lib` is a link to
+`usr/lib`) and never leaving it, so a template that writes to `/lib/...` works in
+both raw and overlay mode. A file already at the destination that is a symlink is
+replaced, not written through.
+
+Two entries of one stage may not write the same place when one of them is a
+download and the other a local file, because downloads are applied after the local
+files of the stage.
+
+Overlay builds can also download a file, with the same pinning as package downloads.
+A downloaded file is placed with mode `0644`.
+
+```yaml
+systemConfig:
+  additionalFiles:
+    - final: /usr/lib/firmware/intel/sof-ace-tplg/sof-nvl.tplg
+      download:
+        url: https://example.com/fw/sof-nvl.tplg
+        sha256: 478b55ae8f2f0ce1babc3c2caabce2952fad0392134e1ea528b21cd5abfdfe55
+    # Extract part of an archive: keep only ucm2/ and drop the top directory.
+    - final: /usr/share/alsa
+      download:
+        url: https://example.com/alsa-ucm-conf-1.2.15.3.tar.gz
+        sha256: 30955687f3b17d8b257983a546bedb08448df236a3293cdb459492de8e6fb81a
+        unpack:
+          path: alsa-ucm-conf-1.2.15.3/ucm2
+          stripComponents: 1
+```
+
+`unpack.path` is matched against the names in the archive before `stripComponents`
+leading elements are dropped, as with `tar --strip-components`. Entries that leave
+the destination, hard links, device nodes and links that point outside the unpacked
+directory (also through a chain of links) fail the build, and no entry is written
+through a link the archive created. Files and directories keep the permission
+bits of the archive (a `0600` file stays `0600`); the setuid, setgid and sticky
+bits are dropped, a directory always keeps `rwx` for its owner, and a directory the
+archive only names files under is created as `0755`. The archive is unpacked into an empty scratch
+directory and merged into the image without changing the mode of a directory that
+is already there. A link in the archive that goes up (`..`) from a name that is not
+in the archive is refused, because the image could hold a link of that name. A
+directory of the archive cannot replace a link of the image (on a merged-`/usr`
+Ubuntu, `/lib`): put such an archive's files under `/usr/lib` or set `final` to the
+directory below the link. Create-mode builds reject `download`.
 
 > **Generated files (create mode):** a build fails if an entry installs to a file
 > that an enabled provisioning setting writes after the files are copied, since

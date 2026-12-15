@@ -12,9 +12,73 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 
+	"github.com/open-edge-platform/image-composer-tool/internal/config"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/file"
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/network"
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/runctx"
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/shell"
 )
+
+// Seams, so the stage is unit-testable without a network or root.
+var (
+	additionalDownloadFn = network.DownloadVerifiedContext
+	copyAdditionalDirFn  = mergeTree
+	// removeLinkFn removes the link at a path of the image. It runs elevated like
+	// the copy: the image's directories are often root's, and ICT may not be.
+	removeLinkFn = func(p string) error {
+		_, err := shell.ExecCmd("rm -f "+shell.QuoteArg(p), true, shell.HostPath, nil)
+		return err
+	}
+	// makeParentsFn creates the missing directories of dir with the usual modes
+	// whatever the umask of ICT or of sudo is, and leaves existing ones as they are.
+	makeParentsFn = func(dir string) error {
+		_, err := shell.ExecCmd("sh -c "+shell.QuoteArg("umask 022 && mkdir -p "+shell.QuoteArg(dir)), true, shell.HostPath, nil)
+		return err
+	}
+)
+
+// copyFlags keep the modes and replace a destination file instead of writing
+// through it: a file that is already in the image may be a link, and its target
+// could be a path of the host.
+const copyFlags = "-p --remove-destination"
+
+// downloadCopyFlags place a downloaded file with its mode and timestamps and without
+// its owner: the scratch file belongs to the user ICT runs as, and cp -p would give
+// that uid to a file in the image, where an account with the same uid could then
+// write to it. Like copyFlags, they replace a destination file instead of writing
+// through it.
+const downloadCopyFlags = "--preserve=mode,timestamps --remove-destination"
+
+// mergeTree merges the tree at src into the directory dst with cp, creating dst when
+// it is missing. The copy does not depend on the umask of ICT or of sudo: dst itself
+// is created under umask 022, and the tree is copied under umask 000, so a tree that
+// was extracted with the right modes (0660, 0770) arrives with them. cp does not
+// change the mode of a directory that is already in dst.
+// It has the signature of file.CopyDir.
+func mergeTree(src, dst, flags string, sudo bool) error {
+	src, err := filepath.Abs(src)
+	if err != nil {
+		return err
+	}
+	dst, err = filepath.Abs(dst)
+	if err != nil {
+		return err
+	}
+	script := fmt.Sprintf("umask 022 && mkdir -p %s && umask 000 && cp -r %s %s %s",
+		shell.QuoteArg(dst), flags, shell.QuoteArg(src+"/."), shell.QuoteArg(dst))
+	if _, err := shell.ExecCmd("sh -c "+shell.QuoteArg(script), sudo, shell.HostPath, nil); err != nil {
+		return fmt.Errorf("merge %s into %s: %w", src, dst, err)
+	}
+	return nil
+}
+
+// copyTreeFlags are for merging an unpacked tree into the image. They do not use -p:
+// it would also give the directories that are already in the image (/root, /tmp) the
+// modes of the scratch tree. The unpacker sets the modes of the files it writes, so
+// they come out right without it.
+const copyTreeFlags = "--remove-destination"
 
 // maxUnpackEntries bounds both the headers of an archive and the files, links and
 // directories (the implicit parents too) that it creates. A variable, for tests.
@@ -38,6 +102,219 @@ var maxGzipMembers = 1024
 // maxUnpackTotal bounds what one archive may unpack to in all. Members that are each
 // below maxUnpackFileSize could otherwise fill the workspace between them.
 var maxUnpackTotal = int64(8) << 30
+
+// checkAdditionalDownloads runs the cheap checks of every additionalFiles download
+// before the build starts: the token variable is set (the usual mistake is sudo
+// without -E) and the CA file can be read. Otherwise they fail in the additional
+// files stage, after the baseline is mounted and packages are resolved and removed.
+func checkAdditionalDownloads(template *config.ImageTemplate) error {
+	for _, f := range template.GetAdditionalFileDownloads() {
+		d := f.Download
+		if _, err := network.NewVerifiedDownload(d.URL, d.SHA256, d.TokenEnv, d.Headers, d.CACert); err != nil {
+			return fmt.Errorf("additionalFiles %s: %w", f.Final, err)
+		}
+	}
+	return nil
+}
+
+// copyAdditionalDownloads fetches the downloaded additionalFiles entries of one
+// stage and places them in the root: a file at its final path, an unpacked archive
+// in the directory at its final path. Every download is checked against its
+// sha256 before anything is written into the root.
+func copyAdditionalDownloads(template *config.ImageTemplate, rootMount, stage string) error {
+	var entries []config.AdditionalFileInfo
+	for _, f := range template.GetAdditionalFileDownloads() {
+		if additionalFileStage(f) == stage {
+			entries = append(entries, f)
+		}
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	// The archive and its unpacked tree can be large: they go where the build keeps
+	// its other temporary files, not in the system's /tmp.
+	tempDir := config.TempDir()
+	if err := os.MkdirAll(tempDir, 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", tempDir, err)
+	}
+	work, err := os.MkdirTemp(tempDir, "ict-addfiles-*")
+	if err != nil {
+		return fmt.Errorf("create a temporary directory for downloads: %w", err)
+	}
+	defer os.RemoveAll(work)
+
+	log.Infof("Overlay additional files: downloading %d %s file(s)", len(entries), stageLabel(stage))
+	for i, f := range entries {
+		scratch := filepath.Join(work, fmt.Sprintf("%d", i))
+		if err := placeDownload(f, rootMount, scratch); err != nil {
+			return fmt.Errorf("overlay additional files: %s: %w", f.Final, err)
+		}
+		// What is placed is in the image now; the archive and its tree must not
+		// stay until the stage ends, or the scratch space adds up over the entries.
+		if err := os.RemoveAll(scratch); err != nil {
+			log.Warnf("Overlay additional files: remove %s: %v", scratch, err)
+		}
+	}
+	return nil
+}
+
+// placeDownload fetches one entry into scratch and puts it in the root.
+func placeDownload(f config.AdditionalFileInfo, rootMount, scratch string) error {
+	dst, err := confinedChrootDest(rootMount, f.Final)
+	if err != nil {
+		return fmt.Errorf("unsafe destination: %w", err)
+	}
+	if err := os.MkdirAll(scratch, 0o700); err != nil {
+		return err
+	}
+	d := f.Download
+	spec, err := network.NewVerifiedDownload(d.URL, d.SHA256, d.TokenEnv, d.Headers, d.CACert)
+	if err != nil {
+		return err
+	}
+	name, err := network.FilenameFromURL(d.URL)
+	if err != nil {
+		return fmt.Errorf("the download URL: %w", err)
+	}
+	archive := filepath.Join(scratch, name)
+	if err := additionalDownloadFn(runctx.Context(), spec, archive); err != nil {
+		return err
+	}
+	if d.Unpack == nil {
+		// The scratch file is private (0600); a file placed in the image is not.
+		if err := os.Chmod(archive, 0o644); err != nil {
+			return err
+		}
+		// cp would put the file inside a directory that already has this name and
+		// report success, leaving nothing at the destination.
+		if fi, serr := os.Lstat(dst); serr == nil && fi.IsDir() {
+			return fmt.Errorf("%s is a directory in the image; a downloaded file needs a file path", f.Final)
+		}
+		if _, ok, lerr := linkedDirectory(rootMount, f.Final, dst); lerr != nil {
+			return lerr
+		} else if ok {
+			return fmt.Errorf("%s is a link to a directory in the image; a downloaded file needs a file path", f.Final)
+		}
+		// Only now, with the download verified, is anything in the image touched.
+		if err := replaceFinalSymlink(dst); err != nil {
+			return err
+		}
+		// cp would make the missing parents with the umask of the elevated shell.
+		if err := makeParentsFn(filepath.Dir(dst)); err != nil {
+			return fmt.Errorf("create the directory of %s: %w", f.Final, err)
+		}
+		return copyAdditionalFileFn(archive, dst, downloadCopyFlags, true)
+	}
+	link, err := isSymlink(dst)
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", f.Final, err)
+	}
+	if link {
+		return fmt.Errorf("%s is a symlink; an archive is unpacked into a directory, not through a link", f.Final)
+	}
+	tree := filepath.Join(scratch, "tree")
+	if err := unpackTar(archive, d.Unpack.Path, d.Unpack.StripComponents, tree); err != nil {
+		return err
+	}
+	return copyAdditionalDirFn(tree, dst, copyTreeFlags, true)
+}
+
+// isSymlink reports whether p is a symlink. A path that is not there is not one; any
+// other failure to look (a directory ICT may not search, say) is an error, because
+// an unseen link could redirect the elevated copy.
+func isSymlink(p string) (bool, error) {
+	fi, err := os.Lstat(p)
+	if err != nil {
+		if missing(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return fi.Mode()&os.ModeSymlink != 0, nil
+}
+
+// missing reports whether err only says that nothing is at the path.
+func missing(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+}
+
+// linkedDirectory reports whether dst, the host path of the in-image path final, is a
+// link that leads to a directory inside the image (on a merged-/usr Ubuntu, /lib), and
+// returns the host path of that directory. A link whose target cannot be looked at
+// (a directory ICT may not search) is an error, not "a link to a file": the caller
+// would replace it, and the link may well lead to a directory.
+func linkedDirectory(rootMount, final, dst string) (string, bool, error) {
+	link, err := isSymlink(dst)
+	if err != nil {
+		return "", false, fmt.Errorf("inspect %s: %w", final, err)
+	}
+	if !link {
+		return "", false, nil
+	}
+	host, fi, err := resolveInRootInfo(rootMount, final)
+	if err != nil {
+		if missing(err) {
+			return "", false, nil // a dangling link: nothing to put a file in
+		}
+		return "", false, fmt.Errorf("resolve the link %s: %w", final, err)
+	}
+	return host, fi.IsDir(), nil
+}
+
+// checkResolvedOverlap refuses a stage in which a download and a local file end up in
+// the same place once the links of the image are followed: /lib/fw.bin and
+// /usr/lib/fw.bin are one file on a merged-/usr Ubuntu. Downloads are applied after
+// the local files, so the one that wins would not be the one the template lists
+// last. The template check compares only the spellings, as it has no image yet.
+func checkResolvedOverlap(template *config.ImageTemplate, rootMount, stage string, locals []config.AdditionalFileInfo) error {
+	for _, d := range template.GetAdditionalFileDownloads() {
+		if additionalFileStage(d) != stage {
+			continue
+		}
+		dd, err := confinedChrootDest(rootMount, d.Final)
+		if err != nil {
+			continue // placing the download reports it
+		}
+		for _, l := range locals {
+			ld, err := confinedChrootDest(rootMount, l.Final)
+			if err != nil {
+				continue
+			}
+			dir, ok, err := linkedDirectory(rootMount, l.Final, ld)
+			if err != nil {
+				return err
+			}
+			if ok {
+				ld = dir
+			}
+			for _, dest := range []string{ld, filepath.Join(ld, filepath.Base(l.Local))} {
+				if dest == dd || (d.Download.Unpack != nil && within(dd, dest)) {
+					return fmt.Errorf("additionalFiles %s (a download) and %s write the same place in the image, and downloads are applied after the local files of the stage; "+
+						"give them different stages or different destinations", d.Final, l.Final)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// replaceFinalSymlink makes room for a file at dst. Ubuntu ships some files as links
+// (the SOF firmware, for one); the new file replaces the link, as `install` does. The
+// copy must never write through it: an absolute link target would name a path on the
+// host, not in the image.
+func replaceFinalSymlink(dst string) error {
+	link, err := isSymlink(dst)
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", dst, err)
+	}
+	if !link {
+		return nil
+	}
+	if err := removeLinkFn(dst); err != nil {
+		return fmt.Errorf("replace the symlink %s: %w", dst, err)
+	}
+	return nil
+}
 
 // unpackTar extracts a .tar, .tar.gz or .tgz into dstDir. Only the member selected
 // by member (everything when empty) is extracted, with stripComponents leading
@@ -354,6 +631,10 @@ const maxLinkHops = 40
 func resolveWithin(root, rel string) error {
 	queue := strings.Split(filepath.ToSlash(rel), "/")
 	var cur []string
+	// gone[i] is true when cur[i] does not exist in the tree. A ".." after such a
+	// name cannot be followed lexically: the image may hold a link of that name
+	// that the merge would step through.
+	var gone []bool
 	hops := 0
 	for len(queue) > 0 {
 		comp := queue[0]
@@ -365,13 +646,18 @@ func resolveWithin(root, rel string) error {
 			if len(cur) == 0 {
 				return fmt.Errorf("leads outside the unpacked directory")
 			}
-			cur = cur[:len(cur)-1]
+			if gone[len(gone)-1] {
+				return fmt.Errorf("goes up from %q, which is not in the unpacked directory", cur[len(cur)-1])
+			}
+			cur, gone = cur[:len(cur)-1], gone[:len(gone)-1]
 			continue
 		}
 		cur = append(cur, comp)
+		gone = append(gone, false)
 		fi, err := os.Lstat(filepath.Join(append([]string{root}, cur...)...))
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
+				gone[len(gone)-1] = true
 				continue
 			}
 			return fmt.Errorf("cannot be resolved: %w", err)
@@ -389,7 +675,7 @@ func resolveWithin(root, rel string) error {
 		if path.IsAbs(target) {
 			return fmt.Errorf("is absolute and leads outside the unpacked directory")
 		}
-		cur = cur[:len(cur)-1]
+		cur, gone = cur[:len(cur)-1], gone[:len(gone)-1]
 		queue = append(strings.Split(target, "/"), queue...)
 	}
 	return nil
@@ -441,4 +727,50 @@ func writeUnpackedLink(hdr *tar.Header, target, dstDir string) error {
 func within(dir, target string) bool {
 	rel, err := filepath.Rel(dir, target)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// confinedChrootDest returns the host path for the in-image path final, following
+// the symlinks the image itself uses (on a merged-/usr Ubuntu, /lib is a link to
+// usr/lib) but never leaving rootMount. A ".." in final that would climb out of the
+// root is rejected. The final component is returned as it is, even when it is a
+// symlink: the caller decides what to do with it and must not write through it.
+func confinedChrootDest(rootMount, final string) (string, error) {
+	if _, err := safeChrootDest(rootMount, final); err != nil {
+		return "", err
+	}
+	parts := strings.Split(strings.Trim(path.Clean("/"+final), "/"), "/")
+	for i := len(parts) - 1; i >= 0; i-- {
+		host, err := resolveInRootDir(rootMount, "/"+strings.Join(parts[:i], "/"))
+		if err != nil {
+			if missing(err) {
+				continue
+			}
+			// Not finding a directory is expected; failing to look is not, and a
+			// directory that cannot be seen could be a link out of the image.
+			return "", fmt.Errorf("%s: %w", final, err)
+		}
+		// The part of the path that did not resolve must hold no link either: a
+		// dangling absolute link, for one, names a host path that root's mkdir and cp
+		// would follow. The final component is left to the caller.
+		cur := host
+		for _, part := range parts[i : len(parts)-1] {
+			cur = filepath.Join(cur, part)
+			fi, lerr := os.Lstat(cur)
+			if lerr != nil {
+				if missing(lerr) {
+					break // not there yet: nothing below it to follow
+				}
+				return "", fmt.Errorf("%s: %w", final, lerr)
+			}
+			if fi.Mode()&os.ModeSymlink != 0 {
+				return "", fmt.Errorf("%s: %s is a symlink that does not resolve inside the image", final, strings.TrimPrefix(cur, filepath.Clean(rootMount)))
+			}
+		}
+		dst := filepath.Join(append([]string{host}, parts[i:]...)...)
+		if !within(rootMount, dst) {
+			return "", fmt.Errorf("%s resolves outside the image root", final)
+		}
+		return dst, nil
+	}
+	return "", fmt.Errorf("cannot resolve %s inside the image root", final)
 }

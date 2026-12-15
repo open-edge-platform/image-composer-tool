@@ -4,16 +4,22 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/open-edge-platform/image-composer-tool/internal/config"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/file"
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/network"
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/runctx"
 )
 
 type tarEntry struct {
@@ -211,6 +217,264 @@ func TestUnpackTarFailsWhenNothingMatches(t *testing.T) {
 	}
 }
 
+func downloadTemplate(entries ...config.AdditionalFileInfo) *config.ImageTemplate {
+	return &config.ImageTemplate{SystemConfig: config.SystemConfig{AdditionalFiles: entries}}
+}
+
+func installDownloadSeams(t *testing.T, content map[string][]byte) (*[]network.VerifiedDownload, *[][2]string) {
+	t.Helper()
+	withOverlaySBOMTempDir(t) // the scratch space is under config.TempDir()
+	origDl, origFile, origDir := additionalDownloadFn, copyAdditionalFileFn, copyAdditionalDirFn
+	t.Cleanup(func() { additionalDownloadFn, copyAdditionalFileFn, copyAdditionalDirFn = origDl, origFile, origDir })
+	var specs []network.VerifiedDownload
+	var copies [][2]string
+	additionalDownloadFn = func(_ context.Context, d network.VerifiedDownload, dst string) error {
+		specs = append(specs, d)
+		data, ok := content[filepath.Base(dst)]
+		if !ok {
+			return errors.New("no such download")
+		}
+		return os.WriteFile(dst, data, 0o600)
+	}
+	copyAdditionalFileFn = func(src, dst, flags string, _ bool) error {
+		if flags != downloadCopyFlags {
+			return errors.New("a downloaded file must be copied without its owner")
+		}
+		if fi, err := os.Stat(src); err != nil || fi.Mode().Perm() != 0o644 {
+			return errors.New("a downloaded file must be placed with mode 0644")
+		}
+		copies = append(copies, [2]string{"file", dst})
+		return nil
+	}
+	copyAdditionalDirFn = func(src, dst, _ string, _ bool) error {
+		if _, err := os.Stat(filepath.Join(src, "ucm2", "nvl", "nvl.conf")); err != nil {
+			return err
+		}
+		copies = append(copies, [2]string{"dir", dst})
+		return nil
+	}
+	return &specs, &copies
+}
+
+func TestRunOverlayAdditionalFilesPlacesDownloads(t *testing.T) {
+	t.Setenv("ICT_TEST_GALAXY", "tok")
+	specs, copies := installDownloadSeams(t, map[string][]byte{
+		"sof.tplg":   []byte("topology"),
+		"ucm.tar.gz": makeTarGz(t, ucmArchive),
+		"early.tplg": []byte("e"),
+	})
+	root := t.TempDir()
+	sha := strings.Repeat("a", 64)
+	tmpl := downloadTemplate(
+		config.AdditionalFileInfo{Final: "/lib/firmware/sof.tplg", Download: &config.AdditionalFileDownload{
+			PackageDownload: config.PackageDownload{URL: "https://x.example.com/p/sof.tplg?ref=1", SHA256: sha, TokenEnv: "ICT_TEST_GALAXY"}}},
+		config.AdditionalFileInfo{Final: "/usr/share/alsa", Download: &config.AdditionalFileDownload{
+			PackageDownload: config.PackageDownload{URL: "https://x.example.com/ucm.tar.gz", SHA256: sha},
+			Unpack:          &config.ArchiveUnpack{Path: "alsa-ucm-conf-1.2/ucm2", StripComponents: 1}}},
+		config.AdditionalFileInfo{Final: "/etc/early.tplg", Stage: config.AdditionalFileStagePreInitramfs, Download: &config.AdditionalFileDownload{
+			PackageDownload: config.PackageDownload{URL: "https://x.example.com/early.tplg", SHA256: sha}}},
+	)
+
+	if err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStageDefault); err != nil {
+		t.Fatal(err)
+	}
+	if len(*copies) != 2 || (*copies)[0] != [2]string{"file", filepath.Join(root, "lib/firmware/sof.tplg")} ||
+		(*copies)[1] != [2]string{"dir", filepath.Join(root, "usr/share/alsa")} {
+		t.Fatalf("copies = %v", *copies)
+	}
+	if (*specs)[0].Token != "tok" || len(*specs) != 2 {
+		t.Errorf("specs = %+v", *specs)
+	}
+	if err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStagePreInitramfs); err != nil {
+		t.Fatal(err)
+	}
+	if len(*copies) != 3 {
+		t.Errorf("the pre-initramfs download was not placed: %v", *copies)
+	}
+}
+
+func TestRunOverlayAdditionalFilesDownloadFailureNamesTheEntry(t *testing.T) {
+	installDownloadSeams(t, map[string][]byte{})
+	tmpl := downloadTemplate(config.AdditionalFileInfo{Final: "/etc/x", Download: &config.AdditionalFileDownload{
+		PackageDownload: config.PackageDownload{URL: "https://x.example.com/x", SHA256: strings.Repeat("a", 64)}}})
+	err := RunOverlayAdditionalFiles(tmpl, t.TempDir(), config.AdditionalFileStageDefault)
+	if err == nil || !strings.Contains(err.Error(), "/etc/x") {
+		t.Fatalf("err = %v, want the entry's final path in it", err)
+	}
+}
+
+func TestRunOverlayAdditionalFilesRejectsAnUnsafeDownloadDestination(t *testing.T) {
+	installDownloadSeams(t, map[string][]byte{"x": []byte("x")})
+	tmpl := downloadTemplate(config.AdditionalFileInfo{Final: "/../../etc/x", Download: &config.AdditionalFileDownload{
+		PackageDownload: config.PackageDownload{URL: "https://x.example.com/x", SHA256: strings.Repeat("a", 64)}}})
+	if err := RunOverlayAdditionalFiles(tmpl, t.TempDir(), config.AdditionalFileStageDefault); err == nil {
+		t.Fatal("a destination that escapes the root must be rejected")
+	}
+}
+
+func TestConfinedChrootDestFollowsInImageSymlinks(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "usr", "lib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("usr/lib", filepath.Join(root, "lib")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := confinedChrootDest(root, "/lib/firmware/intel/x.tplg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(root, "usr", "lib", "firmware", "intel", "x.tplg"); got != want {
+		t.Errorf("dest = %q, want %q", got, want)
+	}
+}
+
+func TestConfinedChrootDestRefusesEscapes(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "evil")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "real"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real", filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	// An absolute link is re-rooted at the image root. When that target is not in the
+	// image the link dangles there, but the host would follow it to a real directory:
+	// the destination must be refused, not returned unresolved.
+	if got, err := confinedChrootDest(root, "/evil/x"); err == nil {
+		t.Errorf("a dangling link to a host directory was accepted: %q", got)
+	}
+	if got, err := confinedChrootDest(root, "/evil/sub/dir/x"); err == nil {
+		t.Errorf("a dangling link above missing directories was accepted: %q", got)
+	}
+	// The final component is returned as it is, never followed: the caller replaces it.
+	if got, err := confinedChrootDest(root, "/link"); err != nil || got != filepath.Join(root, "link") {
+		t.Errorf("a final symlink must come back unresolved, got %q, %v", got, err)
+	}
+	if _, err := confinedChrootDest(root, "/../../etc/x"); err == nil {
+		t.Error("a path that climbs out of the root must be refused")
+	}
+}
+
+func TestPlaceDownloadReplacesAFinalSymlinkWithoutFollowingIt(t *testing.T) {
+	installDownloadSeams(t, map[string][]byte{"sof.ri": []byte("firmware")})
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "host-file")
+	if err := os.WriteFile(outside, []byte("host"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "usr", "lib", "fw"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("usr/lib", filepath.Join(root, "lib")); err != nil {
+		t.Fatal(err)
+	}
+	// Ubuntu's own link, here pointing at an absolute host path.
+	link := filepath.Join(root, "usr", "lib", "fw", "sof.ri")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := downloadTemplate(config.AdditionalFileInfo{Final: "/lib/fw/sof.ri", Download: &config.AdditionalFileDownload{
+		PackageDownload: config.PackageDownload{URL: "https://x.example.com/sof.ri", SHA256: strings.Repeat("a", 64)}}})
+
+	if err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStageDefault); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(link); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the link was not removed before the copy: %v", err)
+	}
+	if data, _ := os.ReadFile(outside); string(data) != "host" {
+		t.Errorf("the link target was touched: %q", data)
+	}
+}
+
+func TestPlaceDownloadLeavesTheLinkWhenTheDownloadFails(t *testing.T) {
+	installDownloadSeams(t, map[string][]byte{})
+	root := t.TempDir()
+	link := filepath.Join(root, "f")
+	if err := os.Symlink("elsewhere", link); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := downloadTemplate(config.AdditionalFileInfo{Final: "/f", Download: &config.AdditionalFileDownload{
+		PackageDownload: config.PackageDownload{URL: "https://x.example.com/f", SHA256: strings.Repeat("a", 64)}}})
+	if err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStageDefault); err == nil {
+		t.Fatal("the failing download must fail the stage")
+	}
+	if isLink, _ := isSymlink(link); !isLink {
+		t.Error("nothing in the image may change before the download is verified")
+	}
+}
+
+func TestPlaceDownloadRefusesToUnpackThroughASymlink(t *testing.T) {
+	installDownloadSeams(t, map[string][]byte{"ucm.tar.gz": makeTarGz(t, ucmArchive)})
+	root := t.TempDir()
+	if err := os.Symlink("/etc", filepath.Join(root, "alsa")); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := downloadTemplate(config.AdditionalFileInfo{Final: "/alsa", Download: &config.AdditionalFileDownload{
+		PackageDownload: config.PackageDownload{URL: "https://x.example.com/ucm.tar.gz", SHA256: strings.Repeat("a", 64)},
+		Unpack:          &config.ArchiveUnpack{Path: "alsa-ucm-conf-1.2/ucm2", StripComponents: 1}}})
+	err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStageDefault)
+	if err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("err = %v, want a refusal to unpack through a link", err)
+	}
+}
+
+func TestPlaceDownloadRefusesAFileOverADirectory(t *testing.T) {
+	installDownloadSeams(t, map[string][]byte{"f.bin": []byte("x")})
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "etc/f"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := downloadTemplate(config.AdditionalFileInfo{Final: "/etc/f", Download: &config.AdditionalFileDownload{
+		PackageDownload: config.PackageDownload{URL: "https://x.example.com/f.bin", SHA256: strings.Repeat("a", 64)}}})
+	err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStageDefault)
+	if err == nil || !strings.Contains(err.Error(), "is a directory") {
+		t.Fatalf("err = %v, want a refusal to place a file over a directory", err)
+	}
+}
+
+func TestPlaceDownloadCopiesWithoutWritingThroughExistingFiles(t *testing.T) {
+	withOverlaySBOMTempDir(t) // the scratch space is under config.TempDir()
+	origFile, origDir := copyAdditionalFileFn, copyAdditionalDirFn
+	t.Cleanup(func() { copyAdditionalFileFn, copyAdditionalDirFn = origFile, origDir })
+	var flags []string
+	copyAdditionalFileFn = func(_, _, f string, _ bool) error { flags = append(flags, f); return nil }
+	copyAdditionalDirFn = func(_, _, f string, _ bool) error { flags = append(flags, f); return nil }
+	origDl := additionalDownloadFn
+	t.Cleanup(func() { additionalDownloadFn = origDl })
+	additionalDownloadFn = func(_ context.Context, _ network.VerifiedDownload, dst string) error {
+		if strings.HasSuffix(dst, ".tar.gz") {
+			return os.WriteFile(dst, makeTarGz(t, ucmArchive), 0o600)
+		}
+		return os.WriteFile(dst, []byte("x"), 0o600)
+	}
+	sha := strings.Repeat("a", 64)
+	tmpl := downloadTemplate(
+		config.AdditionalFileInfo{Final: "/etc/f", Download: &config.AdditionalFileDownload{
+			PackageDownload: config.PackageDownload{URL: "https://x.example.com/f", SHA256: sha}}},
+		config.AdditionalFileInfo{Final: "/usr/share/d", Download: &config.AdditionalFileDownload{
+			PackageDownload: config.PackageDownload{URL: "https://x.example.com/d.tar.gz", SHA256: sha},
+			Unpack:          &config.ArchiveUnpack{}}},
+	)
+	if err := RunOverlayAdditionalFiles(tmpl, t.TempDir(), config.AdditionalFileStageDefault); err != nil {
+		t.Fatal(err)
+	}
+	if len(flags) != 2 {
+		t.Fatalf("copies = %v", flags)
+	}
+	for _, f := range flags {
+		if !strings.Contains(f, "--remove-destination") {
+			t.Errorf("flags %q: an existing file in the image (possibly a link) must be replaced, not written through", f)
+		}
+	}
+}
+
 func TestUnpackTarStopsAnArchiveThatUnpacksPastTheTotalLimit(t *testing.T) {
 	orig := maxUnpackTotal
 	maxUnpackTotal = 1000
@@ -227,6 +491,21 @@ func TestUnpackTarStopsAnArchiveThatUnpacksPastTheTotalLimit(t *testing.T) {
 	err := unpackTar(path, "", 0, filepath.Join(t.TempDir(), "out"))
 	if err == nil || !strings.Contains(err.Error(), "more than 1000 bytes") {
 		t.Fatalf("err = %v, want the total limit", err)
+	}
+}
+
+func TestPlaceDownloadPassesTheBuildContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer runctx.SetContext(ctx)()
+	cancel()
+	orig := additionalDownloadFn
+	t.Cleanup(func() { additionalDownloadFn = orig })
+	additionalDownloadFn = func(got context.Context, _ network.VerifiedDownload, _ string) error { return got.Err() }
+	f := config.AdditionalFileInfo{Final: "/etc/f", Download: &config.AdditionalFileDownload{
+		PackageDownload: config.PackageDownload{URL: "https://x.example.com/f", SHA256: strings.Repeat("a", 64)}}}
+	err := placeDownload(f, t.TempDir(), t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "canceled") {
+		t.Fatalf("err = %v, want the cancelled build context to reach the download", err)
 	}
 }
 
@@ -283,6 +562,33 @@ func TestResolveWithinFollowsLinksInsideTheTree(t *testing.T) {
 	}
 	if err := resolveWithin(root, "missing/../.."); err == nil {
 		t.Error("a path that climbs above the root through a missing name must be refused")
+	}
+}
+
+// The destination of a directory unpack is merged with cp, which must refuse to go
+// through a link of the image: that is what keeps a link in an untrusted baseline
+// from sending the copy to the build host. The test pins that behavior of cp.
+func TestCpDoesNotMergeADirectoryThroughALink(t *testing.T) {
+	cp, err := exec.LookPath("cp")
+	if err != nil {
+		t.Skip("cp is not available")
+	}
+	dir := t.TempDir()
+	host := filepath.Join(dir, "host")
+	for _, d := range []string{host, filepath.Join(dir, "root", "share"), filepath.Join(dir, "tree", "ucm2")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tree", "ucm2", "f"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(host, filepath.Join(dir, "root", "share", "ucm2")); err != nil {
+		t.Fatal(err)
+	}
+	_ = exec.Command(cp, "-r", "-p", "--remove-destination", filepath.Join(dir, "tree")+"/.", filepath.Join(dir, "root", "share")).Run()
+	if entries, _ := os.ReadDir(host); len(entries) != 0 {
+		t.Fatalf("cp wrote through a link of the image into %s: %v", host, entries)
 	}
 }
 
@@ -667,6 +973,336 @@ func TestUnpackTarKeepsOrdinaryPermissionBitsAndDropsTheSpecialOnes(t *testing.T
 		}
 		if fi.Mode() != mode {
 			t.Errorf("%s: mode %v, want %v", name, fi.Mode(), mode)
+		}
+	}
+}
+
+func init() {
+	// The image's links are removed and its directories made with sudo in a real
+	// build; a test owns its tree.
+	removeLinkFn = os.Remove
+	makeParentsFn = func(dir string) error { return os.MkdirAll(dir, 0o755) }
+}
+
+func TestMergingAnUnpackedTreeKeepsTheModesOfDirectoriesThatAreInTheImage(t *testing.T) {
+	withOverlaySBOMTempDir(t) // the scratch space is under config.TempDir()
+	origDir, origDl := copyAdditionalDirFn, additionalDownloadFn
+	t.Cleanup(func() { copyAdditionalDirFn, additionalDownloadFn = origDir, origDl })
+	copyAdditionalDirFn = func(src, dst, flags string, _ bool) error { return mergeTree(src, dst, flags, false) }
+	additionalDownloadFn = func(_ context.Context, _ network.VerifiedDownload, dst string) error {
+		return os.WriteFile(dst, makeTarGz(t, []tarEntry{{name: "d/", typ: tar.TypeDir}, {name: "d/run.sh", body: "#!/bin/sh"}}), 0o600)
+	}
+	root := t.TempDir()
+	dir := filepath.Join(root, "etc", "d")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := downloadTemplate(config.AdditionalFileInfo{Final: "/etc", Download: &config.AdditionalFileDownload{
+		PackageDownload: config.PackageDownload{URL: "https://x.example.com/d.tar.gz", SHA256: strings.Repeat("a", 64)},
+		Unpack:          &config.ArchiveUnpack{}}})
+	if err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStageDefault); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("the mode of an existing directory changed: %v, %v", fi, err)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "run.sh")); err != nil || fi.Mode().Perm() != 0o644 {
+		t.Errorf("the unpacked file has the wrong mode: %v, %v", fi, err)
+	}
+}
+
+func TestADirectoryThatCannotBeInspectedIsNotTakenForMissing(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can inspect any directory")
+	}
+	t.Parallel()
+	root := t.TempDir()
+	hidden := filepath.Join(root, "etc", "hidden")
+	if err := os.MkdirAll(hidden, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(root, "etc"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, "etc"), 0o755) })
+	if _, err := confinedChrootDest(root, "/etc/hidden/f"); err == nil {
+		t.Error("a destination below a directory that cannot be searched must be refused")
+	}
+	if link, err := isSymlink(filepath.Join(hidden, "f")); err == nil || link {
+		t.Errorf("isSymlink = %v, %v; a path that cannot be inspected is an error", link, err)
+	}
+	if link, err := isSymlink(filepath.Join(root, "etc", "none")); err == nil || link {
+		t.Errorf("isSymlink below an unreadable directory = %v, %v; want an error", link, err)
+	}
+	if link, err := isSymlink(filepath.Join(root, "nothing")); err != nil || link {
+		t.Errorf("a missing path is no link and no error: %v, %v", link, err)
+	}
+}
+
+func TestExistingLinksAreRemovedThroughTheElevatedSeam(t *testing.T) {
+	orig := removeLinkFn
+	t.Cleanup(func() { removeLinkFn = orig })
+	var removed []string
+	removeLinkFn = func(p string) error { removed = append(removed, p); return os.Remove(p) }
+	dir := t.TempDir()
+	link := filepath.Join(dir, "f")
+	if err := os.Symlink("elsewhere", link); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceFinalSymlink(link); err != nil {
+		t.Fatal(err)
+	}
+	if len(removed) != 1 || removed[0] != link {
+		t.Errorf("removed = %v", removed)
+	}
+}
+
+func TestEachDownloadsScratchIsRemovedOnceItIsPlaced(t *testing.T) {
+	withOverlaySBOMTempDir(t) // the scratch space is under config.TempDir()
+	origDl, origFile := additionalDownloadFn, copyAdditionalFileFn
+	t.Cleanup(func() { additionalDownloadFn, copyAdditionalFileFn = origDl, origFile })
+	copyAdditionalFileFn = func(_, _, _ string, _ bool) error { return nil }
+	var scratches []string
+	additionalDownloadFn = func(_ context.Context, _ network.VerifiedDownload, dst string) error {
+		scratches = append(scratches, filepath.Dir(dst))
+		for _, earlier := range scratches[:len(scratches)-1] {
+			if _, err := os.Stat(earlier); err == nil {
+				t.Errorf("the scratch of an earlier download is still there: %s", earlier)
+			}
+		}
+		return os.WriteFile(dst, []byte("x"), 0o600)
+	}
+	sha := strings.Repeat("a", 64)
+	tmpl := downloadTemplate(
+		config.AdditionalFileInfo{Final: "/etc/a", Download: &config.AdditionalFileDownload{PackageDownload: config.PackageDownload{URL: "https://x.example.com/a", SHA256: sha}}},
+		config.AdditionalFileInfo{Final: "/etc/b", Download: &config.AdditionalFileDownload{PackageDownload: config.PackageDownload{URL: "https://x.example.com/b", SHA256: sha}}},
+	)
+	if err := RunOverlayAdditionalFiles(tmpl, t.TempDir(), config.AdditionalFileStageDefault); err != nil {
+		t.Fatal(err)
+	}
+	if len(scratches) != 2 {
+		t.Fatalf("scratches = %v", scratches)
+	}
+}
+
+func TestALinkThatGoesUpFromAMissingNameIsRefused(t *testing.T) {
+	t.Parallel()
+	archive := writeArchive(t, []tarEntry{{name: "escape", typ: tar.TypeSymlink, link: "anchor/.."}})
+	if err := unpackTar(archive, "", 0, filepath.Join(t.TempDir(), "out")); err == nil {
+		t.Error("a link that steps up from a name that is not in the archive was accepted")
+	}
+	ok := writeArchive(t, []tarEntry{{name: "d/", typ: tar.TypeDir}, {name: "d/l", typ: tar.TypeSymlink, link: "../d"}})
+	if err := unpackTar(ok, "", 0, filepath.Join(t.TempDir(), "out")); err != nil {
+		t.Errorf("a link that goes up from a directory of the archive must be accepted: %v", err)
+	}
+}
+
+func TestADownloadOnlyPreInitramfsBuildForcesBootRegeneration(t *testing.T) {
+	t.Parallel()
+	tmpl := downloadTemplate(config.AdditionalFileInfo{Final: "/etc/x", Stage: config.AdditionalFileStagePreInitramfs, Download: &config.AdditionalFileDownload{
+		PackageDownload: config.PackageDownload{URL: "https://x.example.com/x", SHA256: strings.Repeat("a", 64)}}})
+	if !(&Builder{template: tmpl}).hasPreInitramfsAdditionalFiles() {
+		t.Error("a pre-initramfs download must count")
+	}
+	tmpl.SystemConfig.AdditionalFiles[0].Stage = ""
+	if (&Builder{template: tmpl}).hasPreInitramfsAdditionalFiles() {
+		t.Error("a download of the default stage must not count")
+	}
+}
+
+func TestMergingATreeDoesNotDependOnTheUmaskOfTheProcess(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "tree")
+	if err := os.MkdirAll(filepath.Join(src, "d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "d", "run"), []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "d", "data"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Group write is kept too: a 022 mask during the copy would strip it.
+	if err := os.MkdirAll(filepath.Join(src, "group"), 0o770); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "group", "data"), []byte("x"), 0o660); err != nil {
+		t.Fatal(err)
+	}
+	// Private modes are carried into the image as they are.
+	if err := os.MkdirAll(filepath.Join(src, "private"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "private", "key"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for p, mode := range map[string]os.FileMode{src: 0o755, filepath.Join(src, "d"): 0o755,
+		filepath.Join(src, "d", "run"): 0o755, filepath.Join(src, "d", "data"): 0o644,
+		filepath.Join(src, "group"): 0o770, filepath.Join(src, "group", "data"): 0o660,
+		filepath.Join(src, "private"): 0o700, filepath.Join(src, "private", "key"): 0o600} {
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	dst := filepath.Join(t.TempDir(), "image")
+	if err := mergeTree(src, dst, copyTreeFlags, false); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]os.FileMode{"d": 0o755, "d/run": 0o755, "d/data": 0o644, "private": 0o700, "private/key": 0o600,
+		"group": 0o770, "group/data": 0o660} {
+		if fi, err := os.Stat(filepath.Join(dst, name)); err != nil || fi.Mode().Perm() != want {
+			t.Errorf("%s: %v, %v; want %v", name, fi, err, want)
+		}
+	}
+}
+
+func TestPreprocessChecksTheDownloadsBeforeAnythingElse(t *testing.T) {
+	t.Setenv("ICT_TEST_MISSING_TOKEN", "")
+	tmpl := downloadTemplate(config.AdditionalFileInfo{Final: "/etc/x", Download: &config.AdditionalFileDownload{
+		PackageDownload: config.PackageDownload{URL: "https://x.example.com/x", SHA256: strings.Repeat("a", 64), TokenEnv: "ICT_TEST_MISSING_TOKEN"}}})
+	err := (&Builder{template: tmpl}).Preprocess()
+	if err == nil || !strings.Contains(err.Error(), "ICT_TEST_MISSING_TOKEN") {
+		t.Fatalf("err = %v, want the unset token variable named before the build starts", err)
+	}
+}
+
+func TestDownloadsUseTheConfiguredTempDirForScratch(t *testing.T) {
+	installDownloadSeams(t, map[string][]byte{})
+	var scratch string
+	additionalDownloadFn = func(_ context.Context, _ network.VerifiedDownload, dst string) error {
+		scratch = dst
+		return errors.New("stop here")
+	}
+	tmpl := downloadTemplate(config.AdditionalFileInfo{Final: "/etc/x", Download: &config.AdditionalFileDownload{
+		PackageDownload: config.PackageDownload{URL: "https://x.example.com/x", SHA256: strings.Repeat("a", 64)}}})
+	_ = RunOverlayAdditionalFiles(tmpl, t.TempDir(), config.AdditionalFileStageDefault)
+	if want := config.TempDir(); !strings.HasPrefix(scratch, want+string(filepath.Separator)) {
+		t.Errorf("the download went to %q, want a path under %q", scratch, want)
+	}
+}
+
+func TestADownloadedFileGetsItsMissingParentsFromTheUmaskIndependentSeam(t *testing.T) {
+	_, copies := installDownloadSeams(t, map[string][]byte{"data": []byte("d")})
+	var made []string
+	orig := makeParentsFn
+	t.Cleanup(func() { makeParentsFn = orig })
+	makeParentsFn = func(dir string) error { made = append(made, dir); return nil }
+	root := t.TempDir()
+	tmpl := downloadTemplate(config.AdditionalFileInfo{Final: "/usr/share/newapp/data", Download: &config.AdditionalFileDownload{
+		PackageDownload: config.PackageDownload{URL: "https://x.example.com/data", SHA256: strings.Repeat("a", 64)}}})
+	if err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStageDefault); err != nil {
+		t.Fatal(err)
+	}
+	if len(made) != 1 || made[0] != filepath.Join(root, "usr/share/newapp") || len(*copies) != 1 {
+		t.Errorf("parents made = %v, copies = %v", made, *copies)
+	}
+}
+
+// mergedUsrRoot is a root whose /lib is a link to usr/lib, as on Ubuntu.
+func mergedUsrRoot(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "usr", "lib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("usr/lib", filepath.Join(root, "lib")); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestALocalFileWhoseFinalIsALinkToADirectoryGoesInsideTheDirectory(t *testing.T) {
+	root := mergedUsrRoot(t)
+	var dst string
+	orig := copyAdditionalFileFn
+	t.Cleanup(func() { copyAdditionalFileFn = orig })
+	copyAdditionalFileFn = func(_, d, _ string, _ bool) error { dst = d; return nil }
+	src := filepath.Join(t.TempDir(), "fw.bin")
+	if err := os.WriteFile(src, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := downloadTemplate(config.AdditionalFileInfo{Local: src, Final: "/lib"})
+	if err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStageDefault); err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(root, "usr", "lib"); dst != want {
+		t.Errorf("copied to %q, want the directory %q", dst, want)
+	}
+	if fi, err := os.Lstat(filepath.Join(root, "lib")); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the /lib link must stay: %v, %v", fi, err)
+	}
+}
+
+func TestADownloadedFileIsNotPlacedOverALinkToADirectory(t *testing.T) {
+	installDownloadSeams(t, map[string][]byte{"lib": []byte("x")})
+	root := mergedUsrRoot(t)
+	tmpl := downloadTemplate(config.AdditionalFileInfo{Final: "/lib", Download: &config.AdditionalFileDownload{
+		PackageDownload: config.PackageDownload{URL: "https://x.example.com/lib", SHA256: strings.Repeat("a", 64)}}})
+	err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStageDefault)
+	if err == nil || !strings.Contains(err.Error(), "link to a directory") {
+		t.Fatalf("err = %v", err)
+	}
+	if fi, lerr := os.Lstat(filepath.Join(root, "lib")); lerr != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the /lib link was replaced: %v, %v", fi, lerr)
+	}
+}
+
+func TestALocalFileAndADownloadThatMeetThroughALinkAreRefused(t *testing.T) {
+	_, copies := installDownloadSeams(t, map[string][]byte{"fw.bin": []byte("x")})
+	root := mergedUsrRoot(t)
+	src := filepath.Join(t.TempDir(), "fw.bin")
+	if err := os.WriteFile(src, []byte("local"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := downloadTemplate(
+		config.AdditionalFileInfo{Final: "/usr/lib/fw.bin", Download: &config.AdditionalFileDownload{
+			PackageDownload: config.PackageDownload{URL: "https://x.example.com/fw.bin", SHA256: strings.Repeat("a", 64)}}},
+		config.AdditionalFileInfo{Local: src, Final: "/lib/fw.bin"},
+	)
+	err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStageDefault)
+	if err == nil || !strings.Contains(err.Error(), "same place") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(*copies) != 0 {
+		t.Errorf("something was copied before the refusal: %v", *copies)
+	}
+}
+
+func TestALinkWhoseTargetCannotBeInspectedIsNotReplaced(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can search any directory")
+	}
+	installDownloadSeams(t, map[string][]byte{"app": []byte("x")})
+	root := t.TempDir()
+	for _, d := range []string{"etc", "locked/app"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("../locked/app", filepath.Join(root, "etc", "app")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(root, "locked"), 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, "locked"), 0o755) })
+	src := filepath.Join(t.TempDir(), "app")
+	if err := os.WriteFile(src, []byte("local"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	local := downloadTemplate(config.AdditionalFileInfo{Local: src, Final: "/etc/app"})
+	download := downloadTemplate(config.AdditionalFileInfo{Final: "/etc/app", Download: &config.AdditionalFileDownload{
+		PackageDownload: config.PackageDownload{URL: "https://x.example.com/app", SHA256: strings.Repeat("a", 64)}}})
+	for name, tmpl := range map[string]*config.ImageTemplate{"local": local, "download": download} {
+		if err := RunOverlayAdditionalFiles(tmpl, root, config.AdditionalFileStageDefault); err == nil {
+			t.Errorf("%s: placement went ahead over a link that cannot be inspected", name)
+		}
+		if fi, err := os.Lstat(filepath.Join(root, "etc", "app")); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("%s: the link was replaced: %v, %v", name, fi, err)
 		}
 	}
 }
