@@ -205,8 +205,9 @@ const RedactedValue = "[REDACTED]"
 // safe display or logging. The top-level ImageTemplate is shallow-copied and only
 // SystemConfig is deep-copied — via redactSensitiveSystemConfig, which replaces
 // user passwords, hash algorithms, and secure-boot key/cert/cer paths with
-// "[REDACTED]". Every other field on the returned template (Baseline, Disk,
-// PackageRepositories, per-source package slices, and any other slices, maps, or
+// "[REDACTED]". The downloads of the package repositories and additionalFiles are
+// copied too, with their header values and URL query hidden. Every other field on
+// the returned template (Baseline, Disk, per-source package slices, and any other slices, maps, or
 // pointer targets) still aliases the input, so callers must NOT mutate those on
 // the returned value. Returns nil when template is nil so callers get a
 // well-defined empty value instead of a panic on the deref.
@@ -217,6 +218,9 @@ func RedactSensitiveData(template *ImageTemplate) *ImageTemplate {
 	// Shallow-copy the top-level struct; only SystemConfig gets deep-copied below.
 	redacted := *template
 	redacted.SystemConfig = redactSensitiveSystemConfig(template.SystemConfig)
+	// Custom download headers can hold an API key, and a download URL a signed query.
+	repos, files := template.mapDownloads(redactedDownload)
+	redacted.PackageRepositories, redacted.SystemConfig.AdditionalFiles = repos, files
 	return &redacted
 }
 
@@ -445,26 +449,73 @@ func mergeNetworkConfig(defaultNetwork, userNetwork NetworkConfig) NetworkConfig
 }
 
 func mergeAdditionalFiles(defaultFiles, userFiles []AdditionalFileInfo) []AdditionalFileInfo {
-	// Create a map to track unique additional files by their final path
-	fileMap := make(map[string]AdditionalFileInfo)
-
-	// Add default files first
-	for _, file := range defaultFiles {
-		fileMap[file.Final] = file
+	// A user entry replaces the default entries with the same final path. A local file
+	// takes the place of the first default entry of its path (a map would shuffle the
+	// order, and a build must apply the files in the same order every time); a local
+	// file of a new path follows the defaults. The downloads of the user layer stay one
+	// run in the order the layer lists them, because an archive can be unpacked over
+	// another and the later one must win: the run takes the place of the first default
+	// entry that a user download replaces, or follows the defaults.
+	defaults, user := layerAdditionalFiles(defaultFiles), layerAdditionalFiles(userFiles)
+	var downloads []AdditionalFileInfo
+	localAt := map[string]AdditionalFileInfo{}
+	downloadAt := map[string]bool{}
+	for _, f := range user {
+		if f.Download != nil {
+			downloads = append(downloads, f)
+			downloadAt[f.Final] = true
+		} else {
+			localAt[f.Final] = f
+		}
 	}
-
-	// Add/override with user files
-	for _, file := range userFiles {
-		fileMap[file.Final] = file
+	overridden := func(final string) bool {
+		_, local := localAt[final]
+		return local || downloadAt[final]
 	}
-
-	// Convert map back to slice
-	mergedFiles := make([]AdditionalFileInfo, 0, len(fileMap))
-	for _, file := range fileMap {
-		mergedFiles = append(mergedFiles, file)
+	merged := make([]AdditionalFileInfo, 0, len(defaults)+len(user))
+	runAt := -1
+	placed := map[string]bool{}
+	for _, f := range defaults {
+		if !overridden(f.Final) {
+			merged = append(merged, f)
+			continue
+		}
+		if downloadAt[f.Final] && runAt < 0 {
+			runAt = len(merged)
+		}
+		if local, ok := localAt[f.Final]; ok && !placed[f.Final] {
+			placed[f.Final] = true
+			merged = append(merged, local)
+		}
 	}
+	for _, f := range user {
+		if f.Download == nil && !placed[f.Final] {
+			merged = append(merged, f)
+		}
+	}
+	if runAt < 0 {
+		runAt = len(merged)
+	}
+	return append(merged[:runAt], append(downloads, merged[runAt:]...)...)
+}
 
-	return mergedFiles
+// layerAdditionalFiles drops, inside one layer, a local entry that a later local entry
+// of the same final path replaces; the later one takes its place. Downloads are all
+// kept, in order.
+func layerAdditionalFiles(files []AdditionalFileInfo) []AdditionalFileInfo {
+	out := make([]AdditionalFileInfo, 0, len(files))
+	at := map[string]int{}
+	for _, f := range files {
+		if f.Download == nil {
+			if i, ok := at[f.Final]; ok {
+				out[i] = f
+				continue
+			}
+			at[f.Final] = len(out)
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 func mergeConfigurations(defaultConfigs, userConfigs []ConfigurationInfo) []ConfigurationInfo {
@@ -738,6 +789,14 @@ func mergePackageRepositories(defaultRepos, userRepos []PackageRepository) []Pac
 			if defRepo.Codename == userRepo.Codename &&
 				defRepo.URL == userRepo.URL &&
 				defRepo.Path == userRepo.Path {
+				// A local repository (no url, no path) is built from "packages" and
+				// "downloads": overriding one of them must not drop the other.
+				if len(userRepo.Packages) == 0 {
+					userRepo.Packages = defRepo.Packages
+				}
+				if len(userRepo.Downloads) == 0 {
+					userRepo.Downloads = defRepo.Downloads
+				}
 				merged[i] = userRepo
 				found = true
 				break
@@ -862,7 +921,7 @@ func ResolveAndMergeExtendsChain(templatePath string, leaf *ImageTemplate) (*Ima
 	// final mode is known. LoadAndMergeTemplate re-validates its own merge result
 	// the same way; this is the equivalent check for callers (`validate`,
 	// `resolve`) that fold the chain without applying OS defaults.
-	if err := merged.validateBaseline(); err != nil {
+	if err := merged.validateMergedBaseline(); err != nil {
 		return nil, nil, fmt.Errorf("merged template is invalid: %w", err)
 	}
 
@@ -1125,7 +1184,7 @@ func LoadAndMergeTemplate(templatePath string) (*ImageTemplate, error) {
 		// a create-mode PARENT can fold into an overlay leaf without either layer
 		// failing. Re-running the overlay validation on the merged result rejects that
 		// rather than silently ignoring the section at build time.
-		if err := userMerged.validateBaseline(); err != nil {
+		if err := userMerged.validateMergedBaseline(); err != nil {
 			return nil, fmt.Errorf("merged overlay template is invalid: %w", err)
 		}
 		if err := userMerged.validateUsers(); err != nil {
@@ -1148,7 +1207,7 @@ func LoadAndMergeTemplate(templatePath string) (*ImageTemplate, error) {
 			leafTemplate.Target.OS, leafTemplate.Target.Dist, leafTemplate.Target.Arch, leafTemplate.Target.ImageType)
 		log.Info("Proceeding without default configuration")
 		userMerged.Extends = ""
-		if err := userMerged.validateBaseline(); err != nil {
+		if err := userMerged.validateMergedBaseline(); err != nil {
 			return nil, fmt.Errorf("merged template is invalid: %w", err)
 		}
 		if err := userMerged.CheckPostBootloaderSupport(); err != nil {
@@ -1172,7 +1231,7 @@ func LoadAndMergeTemplate(templatePath string) (*ImageTemplate, error) {
 	// disk.maxSize check (it may be inheriting baseline.mode: overlay from a
 	// parent). foldChain always clears Extends, so this is the authoritative,
 	// final-mode check for a genuine create-mode build.
-	if err := mergedTemplate.validateBaseline(); err != nil {
+	if err := mergedTemplate.validateMergedBaseline(); err != nil {
 		return nil, fmt.Errorf("merged template is invalid: %w", err)
 	}
 	// Overlay builds returned above: they run every command in order and install no

@@ -48,6 +48,7 @@ For a conceptual overview of how templates fit into the build pipeline, see
       - [`systemConfig.oepInstaller`](#systemconfigoepinstaller)
     - [Fields ICT Writes](#fields-ict-writes)
   - [Template Merge Behavior](#template-merge-behavior)
+    - [Merging downloads](#merging-downloads)
   - [Template Extends (Inheritance)](#template-extends-inheritance)
     - [Syntax](#syntax)
     - [Merge Behavior in a Chain](#merge-behavior-in-a-chain)
@@ -826,9 +827,10 @@ Optional list of additional package repositories beyond the OS base repos.
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `codename` | string | **Yes** | Repository identifier (e.g., `company-internal`) |
-| `url` | string | One of `url`, `path`, `packages` | Repository base URL (must be a valid URI) |
-| `path` | string | One of `url`, `path`, `packages` | Absolute local directory of a file-based repository |
-| `packages` | string[] | One of `url`, `path`, `packages` | Files that populate the local repository `path`: `https://` URLs (downloaded), local directories (every `.deb`/`.rpm` inside is copied), or local files (`.deb`, `.rpm`, `.tar`, `.tar.gz`, `.zip`; archives are extracted) |
+| `url` | string | One of `url`, `path`, `packages`, `downloads` | Repository base URL (must be a valid URI) |
+| `path` | string | One of `url`, `path`, `packages`, `downloads` | Absolute local directory of a file-based repository |
+| `packages` | string[] | One of `url`, `path`, `packages`, `downloads` | Files that populate the local repository `path`: `https://` URLs (downloaded), local directories (every `.deb`/`.rpm` inside is copied), or local files (`.deb`, `.rpm`, `.tar`, `.tar.gz`, `.zip`; archives are extracted) |
+| `downloads` | download[] | One of `url`, `path`, `packages`, `downloads` | Pinned `.deb` files (or `.tar`, `.tar.gz`, `.tgz`, `.zip` archives of `.deb` files) that are in no apt repository. Each entry needs an `https://` `url` and the `sha256` the file must have, and may set `tokenEnv` (name of an environment variable holding a bearer token, sent only to the host of the URL), `headers` (extra request headers; `Authorization`, `Host`, `Cookie` and `Content-Length` are refused) and `caCert` (absolute path of one more CA certificate to trust). Deb-family targets only; a template for an rpm target is rejected |
 | `insecureSkipVerify` | bool | No | Skip TLS certificate verification when downloading `packages` URLs (default `false`; insecure) |
 | `pkey` | string | `pkey` or `pkeys` | GPG key: an `http://` or `https://` URL, an absolute file path (Debian-family builds only), or `[trusted=yes]` to skip verification |
 | `pkeys` | string[] | `pkey` or `pkeys` | Several GPG key URLs (`http://` or `https://`), as an alternative to `pkey`. RPM builds only; Debian-family builds read only `pkey` |
@@ -846,7 +848,18 @@ packageRepositories:
   - codename: "dev-tools"
     url: "https://dev.example.com/repo"
     pkey: "[trusted=yes]"
+  - codename: "dev-drops"
+    path: "/tmp/dev-drops"
+    pkey: "[trusted=yes]"
+    downloads:
+      - url: "https://artifacts.example.com/drops/mytool_1.2.3_amd64.deb"
+        sha256: "0f343b0931126a20f133d67c2b018a3b0f9ee8b7b63ec5a0b3a5ebb6d7a2c1d4"
+        tokenEnv: "ARTIFACTS_TOKEN"
 ```
+
+> **Status of `downloads`:** this release only accepts and validates the
+> setting (https, sha256, token, header and CA rules, deb targets only). A build
+> does not download the files yet, so an entry has no effect on the image.
 
 For Debian-based (APT) repositories, the tool auto-detects whether the repo
 publishes a classic split `Release` + detached `Release.gpg` pair or a
@@ -1198,7 +1211,8 @@ Copy host files into the image at build time.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `local` | string | Source path on the host (absolute, or relative to template directory) |
+| `local` | string | Source path on the host (absolute, or relative to template directory). Set either `local` or `download`, not both |
+| `download` | object | Overlay builds only: fetch the file at build time instead of reading `local`. `url` (`https://` only) and `sha256` are required; `tokenEnv` (environment variable holding a bearer token, sent only to the host of the URL), `headers` (`Authorization`, `Host`, `Cookie` and `Content-Length` are refused) and `caCert` (absolute path of one more CA certificate) are optional. `unpack` extracts a `.tar`, `.tar.gz` or `.tgz` download into the directory `final` (`path`: a member of the archive, `stripComponents`: 0 to 16 leading elements to drop). `final` must be an absolute path |
 | `final` | string | Destination path inside the image |
 | `stage` | string | Overlay-only. When to copy the file relative to initramfs/boot regeneration: `""` (default) copies at the end of the build, after regeneration; `pre-initramfs` copies **before** boot/initramfs regeneration so the generator can consume it. Ignored by create-mode builds |
 
@@ -1215,6 +1229,12 @@ systemConfig:
       final: /usr/lib/dracut/dracut.conf.d/90-custom.conf
       stage: pre-initramfs
 ```
+
+> **Status of `download`:** this release only accepts and validates the setting.
+> A build does not download the file yet, so an entry has no effect on the image.
+> Two entries of one stage may not write the same place when one of them is a
+> download and the other a local file, because downloads are applied after the
+> local files of the stage.
 
 > **Generated files (create mode):** a build fails if an entry installs to a file
 > that an enabled provisioning setting writes after the files are copied, since
@@ -1699,14 +1719,46 @@ follow different strategies:
 | `systemConfig.bootloader` | User overrides individual fields if non-empty |
 | `systemConfig.network` | User overrides `backend` if non-empty; `interfaces` replaced when provided |
 | `systemConfig.users` | Merged by `name` - same-name users merged field-by-field; new users appended |
-| `systemConfig.additionalFiles` | Merged by `final` path - same destination overrides; new files appended |
+| `systemConfig.additionalFiles` | Merged by `final` path - same destination overrides in place; new files appended (see [Merging downloads](#merging-downloads)) |
 | `systemConfig.configurations` | **Additive** - user commands appended after defaults |
 | `systemConfig.immutability` | Merged only if user explicitly provides the section |
 | `systemConfig.fde` | Merged only if user explicitly provides the section |
 | `systemConfig.dkms` | Merged only if user explicitly provides the section (see [`systemConfig.dkms`](#systemconfigdkms)) |
 | `systemConfig.proxy`, `.cloudInit`, `.aptPolicy`, `.oepInstaller` | User section replaces the default's as a whole when provided |
 | `systemConfig.provisioning` | `scripts` merged by `name` (a same-name script replaces the inherited one as a whole); `beforeLogin` overrides when set |
-| `packageRepositories` | Merged by `codename` - same codename overrides; new repos appended |
+| `packageRepositories` | Merged by `codename` - same codename overrides; new repos appended (see [Merging downloads](#merging-downloads)) |
+
+### Merging downloads
+
+The order of `systemConfig.additionalFiles` is stable, and it matters for
+downloads, because an archive unpacked later can overwrite files of one unpacked
+earlier. The order follows the layers: the parent's entries first, in the order the
+parent lists them, then the child's.
+
+- A child **local file** with the same `final` as an inherited entry replaces it and
+  takes its place; one with a new `final` is appended.
+- A child's **downloads** stay together, in the order the child lists them, even when
+  their destinations interleave or one is inside another (`/opt/vendor`,
+  `/opt/vendor/subdir`, `/opt/vendor`). They replace every inherited entry whose
+  `final` they name, and the run takes the place of the first replaced entry (after
+  the parent's entries when none is replaced).
+- An inherited entry that the child does not replace keeps its position. When it comes
+  after the run, it is applied after the child's archives, so an inherited archive
+  that unpacks into a directory *below* the child's destination can overwrite files
+  the child's archive unpacked there. To keep the child's files, give the child's
+  entries the same `final` as the parent's, or use different destinations.
+
+For `packageRepositories`, the repository is the one with the same `codename`, `url`
+and `path`. A child entry that sets `downloads` replaces the parent's `downloads`
+list as a whole, as `packages` does; one that sets none keeps the parent's. To add a
+download to an inherited list, repeat the inherited entries in the child, or put the
+new download in a repository entry of its own.
+
+The restrictions on downloads are checked on each layer and again on the folded
+template: `download` in `additionalFiles` needs `baseline.mode: overlay`, which a layer
+can inherit, and repository `downloads` need a deb `target.os`. All layers of a chain
+must have the same `target`, so a layer cannot move inherited repositories to an rpm
+distribution. `validate`, `resolve` and `build` all check the folded template.
 
 ## Template Extends (Inheritance)
 
@@ -1758,13 +1810,12 @@ above](#template-merge-behavior) apply at every level of an `extends`
 chain. Because `MergeConfigurations(child, parent)` is a pure function of
 two inputs, applying it iteratively as a fold produces the same set of
 merged fields at any depth: if the merge is deterministic for two
-layers, it is deterministic for N. Note that the ordering of slice
-entries merged by key (`systemConfig.users` by name, and
-`systemConfig.additionalFiles` by destination path) is not guaranteed to
-be stable across runs — the merge implementation uses a map to
-deduplicate keys, so the emitted slice order for those two fields may
-vary. Every other field's ordering is stable. The table below lists the
-full behavior across a chain:
+layers, it is deterministic for N. Note that the ordering of `systemConfig.users`
+(merged by name) is not guaranteed to be stable across runs — the merge
+implementation uses a map to deduplicate keys, so the emitted order may vary.
+The order of `systemConfig.additionalFiles` is stable (see [Merging
+downloads](#merging-downloads)), as is every other field's. The table below
+lists the full behavior across a chain:
 
 | Section | Rule (chain semantics) |
 |---------|------------------------|
@@ -1775,7 +1826,7 @@ full behavior across a chain:
 | `systemConfig.name` / `.description` / `.hostname` / `.initramfs.template` | Non-empty child overrides |
 | `systemConfig.packages` | **Additive union, deduplicated**; each level's packages are appended in chain order and de-duplicated, so a child cannot remove a parent's package. Where a child lists a package the parent also lists, one entry survives: a child pinning a version (`pkg_1.2`) replaces the parent's entry, pinned or not, in place, and a child's bare `pkg` leaves the parent's entry to decide. Glob entries (`libva*`) are deduplicated by exact string only |
 | `systemConfig.users` | Merged by `name`: same-name entries are field-level merged; new users included (slice order not guaranteed to be stable across runs) |
-| `systemConfig.additionalFiles` | Merged by `final` destination path: same target overrides; new files included (slice order not guaranteed to be stable across runs) |
+| `systemConfig.additionalFiles` | Merged by `final` destination path: same target overrides in place; new files included, in a stable order ([Merging downloads](#merging-downloads)) |
 | `systemConfig.configurations` | **Additive concat**: appended in chain order (root first, leaf last), no deduplication |
 | `systemConfig.kernel` | Per-field override: `version`, `cmdline`, `packages`, `enableExtraModules` |
 | `systemConfig.bootloader` | Per-field override: `bootType`, `provider`, `bootEntryPolicy`, `timeoutSec` (a child's `timeoutSec: 0` overrides) |
@@ -1785,7 +1836,7 @@ full behavior across a chain:
 | `systemConfig.proxy`, `.cloudInit`, `.aptPolicy`, `.oepInstaller` | Replaced as a whole by the child's section when it provides one |
 | `systemConfig.provisioning` | `scripts` accumulate; a child script with an inherited `name` replaces it as a whole. `beforeLogin` overrides when set |
 | `metadata` | **Not inherited**: each level has only the block it declares |
-| `packageRepositories` | Merged by `codename`: same codename overrides; new codenames appended |
+| `packageRepositories` | Merged by `codename`: same codename overrides; new codenames appended. A child's `downloads` list replaces the parent's as a whole ([Merging downloads](#merging-downloads)) |
 | `extends` | **Stripped from the final merged output** — it is a build-time directive, not part of the built template |
 
 The rules quoted above are the exact per-field strategies enforced by
