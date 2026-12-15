@@ -26,6 +26,7 @@ systemConfig:
     - cronie
     - curl
     - dbus
+    - diffutils
     - dracut
     - e2fsprogs
     - irlx-release

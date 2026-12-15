@@ -204,6 +204,9 @@ func TestIRLXAarch64Template(t *testing.T) {
 		!slices.Contains(tmpl.SystemConfig.Packages, "cloud-init") {
 		t.Fatal("aarch64 image is missing its kernel or cloud-init")
 	}
+	if !slices.Contains(tmpl.SystemConfig.Packages, "diffutils") {
+		t.Fatal("aarch64 image is missing diffutils for cmp")
+	}
 	if tmpl.SystemConfig.Bootloader.TimeoutSec == nil || *tmpl.SystemConfig.Bootloader.TimeoutSec != 0 {
 		t.Fatal("aarch64 image must boot without a GRUB timeout")
 	}
