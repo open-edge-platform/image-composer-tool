@@ -30,6 +30,7 @@ For a conceptual overview of how templates fit into the build pipeline, see
       - [`disk.artifacts[]`](#diskartifacts)
       - [`disk.partitions[]`](#diskpartitions)
     - [`packageRepositories`](#packagerepositories)
+      - [`packageRepositories[].downloads`](#packagerepositoriesdownloads)
     - [`systemConfig`](#systemconfig)
       - [`systemConfig.kernel`](#systemconfigkernel)
       - [`systemConfig.bootloader`](#systemconfigbootloader)
@@ -830,7 +831,7 @@ Optional list of additional package repositories beyond the OS base repos.
 | `url` | string | One of `url`, `path`, `packages`, `downloads` | Repository base URL (must be a valid URI) |
 | `path` | string | One of `url`, `path`, `packages`, `downloads` | Absolute local directory of a file-based repository |
 | `packages` | string[] | One of `url`, `path`, `packages`, `downloads` | Files that populate the local repository `path`: `https://` URLs (downloaded), local directories (every `.deb`/`.rpm` inside is copied), or local files (`.deb`, `.rpm`, `.tar`, `.tar.gz`, `.zip`; archives are extracted) |
-| `downloads` | download[] | One of `url`, `path`, `packages`, `downloads` | Pinned `.deb` files (or `.tar`, `.tar.gz`, `.tgz`, `.zip` archives of `.deb` files) that are in no apt repository. Each entry needs an `https://` `url` and the `sha256` the file must have, and may set `tokenEnv` (name of an environment variable holding a bearer token, sent only to the host of the URL), `headers` (extra request headers; `Authorization`, `Host`, `Cookie` and `Content-Length` are refused) and `caCert` (absolute path of one more CA certificate to trust). Deb-family targets only; a template for an rpm target is rejected |
+| `downloads` | download[] | One of `url`, `path`, `packages`, `downloads` | Pinned `.deb` files (or `.tar`, `.tar.gz`, `.tgz`, `.zip` archives of `.deb` files) that are in no apt repository. Each entry needs an `https://` `url` and the `sha256` the file must have, and may set `tokenEnv` (name of an environment variable holding a bearer token, sent only to the host of the URL), `headers` (extra request headers; `Authorization`, `Host`, `Cookie` and `Content-Length` are refused) and `caCert` (absolute path of one more CA certificate to trust). Deb-family targets only; a template for an rpm target is rejected. See [`downloads`](#packagerepositoriesdownloads) |
 | `insecureSkipVerify` | bool | No | Skip TLS certificate verification when downloading `packages` URLs (default `false`; insecure) |
 | `pkey` | string | `pkey` or `pkeys` | GPG key: an `http://` or `https://` URL, an absolute file path (Debian-family builds only), or `[trusted=yes]` to skip verification |
 | `pkeys` | string[] | `pkey` or `pkeys` | Several GPG key URLs (`http://` or `https://`), as an alternative to `pkey`. RPM builds only; Debian-family builds read only `pkey` |
@@ -857,9 +858,41 @@ packageRepositories:
         tokenEnv: "ARTIFACTS_TOKEN"
 ```
 
-> **Status of `downloads`:** this release only accepts and validates the
-> setting (https, sha256, token, header and CA rules, deb targets only). A build
-> does not download the files yet, so an entry has no effect on the image.
+##### `packageRepositories[].downloads`
+
+For developmental builds that are not published in an apt repository. Each entry is
+downloaded over https, checked against its SHA-256, and added to a local repository
+that dependency resolution then uses like any other repository. A `.deb` is added
+as it is; an archive (`.tar`, `.tar.gz`, `.tgz`, `.zip`) has its `.deb` files
+extracted (use `allowPackages` to keep only some of them). Apt repositories remain
+the normal way to supply packages.
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `url` | string | **Yes** | `https://` location. The file name is the last segment of the path; the query string is sent but never logged |
+| `sha256` | string | **Yes** | SHA-256 the file must have. The build fails, and the file is deleted, when it differs |
+| `tokenEnv` | string | No | Name of an environment variable that holds a bearer token, sent as `Authorization: Bearer <value>`. The build fails when the variable is not set (with `sudo`, run it as `sudo -E`). The token is never written to a template, a log or an error message |
+| `headers` | map | No | Extra request headers, for example `Accept: application/vnd.github.raw`. `Authorization`, `Host`, `Cookie` and `Content-Length` cannot be set here |
+| `caCert` | string | No | Absolute path of a PEM file with one more certificate authority to trust for this download, for servers that use a private CA. There is no option to skip certificate checks for `downloads` |
+
+```yaml
+packageRepositories:
+  - codename: dev
+    pkey: "[trusted=yes]"
+    priority: 1001
+    downloads:
+      - url: https://api.github.com/repos/example/galaxy/contents/umd/libva2_2.24.1_amd64.deb?ref=8b6dad7
+        sha256: b0854dbe22a14fd1f6ade6022e901303c382d4bfc58b3915a9d4a93b9fa5d63a
+        tokenEnv: GALAXY_TOKEN
+        headers:
+          Accept: application/vnd.github.raw
+```
+
+Name the packages in `systemConfig.packages` as usual; a package from a local
+repository is resolved and listed in the SBOM like any other. A repository entry is
+either remote (`url`, with none of the others) or local: `path` or `packages` (one of
+them), optionally with `downloads` added to it, or `downloads` alone. Use a second
+entry to combine a remote repository with local files.
 
 For Debian-based (APT) repositories, the tool auto-detects whether the repo
 publishes a classic split `Release` + detached `Release.gpg` pair or a

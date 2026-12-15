@@ -129,9 +129,15 @@ type retainedBackend struct {
 	candidates map[string]ospackage.PackageInfo
 	calls      int
 	seeds      [][]string
+	closed     int
 }
 
 func (backend *retainedBackend) family() PackageManager { return PackageManagerAPT }
+
+// close is called once when the resolution ends, after every pass: a backend that
+// keeps resources across the passes (the deb backend's local repositories) releases
+// them here.
+func (backend *retainedBackend) close() { backend.closed++ }
 
 func (backend *retainedBackend) resolveAndDownload(request resolveRequest) ([]ospackage.PackageInfo, []string, error) {
 	backend.calls++
@@ -209,6 +215,9 @@ func TestResolveOverlayPackages_RetainedDependencyRepair(t *testing.T) {
 				plan, resolveErr = ResolveOverlayPackages(template, aptInfo(), baseline)
 			})
 
+			if backend.closed != 1 {
+				t.Errorf("the backend was closed %d times, want once after the last pass", backend.closed)
+			}
 			if (resolveErr != nil) != test.wantError || backend.calls != test.wantCalls {
 				t.Fatalf("error = %v, calls = %d; want error %v, calls %d",
 					resolveErr, backend.calls, test.wantError, test.wantCalls)

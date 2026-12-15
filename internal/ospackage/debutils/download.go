@@ -3,13 +3,16 @@ package debutils
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -20,6 +23,7 @@ import (
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage/dotfilter"
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage/pkgfetcher"
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage/pkgsorter"
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/file"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/logger"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/network"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/runctx"
@@ -768,6 +772,20 @@ func BuildRepoConfigs(userRepoList []Repository, arch string) ([]RepoConfig, err
 	return userRepo, nil
 }
 
+// copyRepoForDownloads copies the .deb files of the repository directory into a new
+// temporary directory and returns its path.
+func copyRepoForDownloads(repoPath string) (string, error) {
+	tmpPath, err := os.MkdirTemp(config.TempDir(), "ict-localrepo-*")
+	if err != nil {
+		return "", fmt.Errorf("failed to create temporary directory for local repository: %w", err)
+	}
+	if err := importDebsFromDir(repoPath, tmpPath); err != nil {
+		os.RemoveAll(tmpPath)
+		return "", err
+	}
+	return tmpPath, nil
+}
+
 func LocalUserPackages() ([]ospackage.PackageInfo, func(), error) {
 	log := logger.Logger()
 	log.Infof("fetching packages from local user package list")
@@ -785,7 +803,7 @@ func LocalUserPackages() ([]ospackage.PackageInfo, func(), error) {
 	for i, repo := range UserRepo {
 		repoPath := repo.Path
 		if repoPath == "<PATH>" || repoPath == "" {
-			if len(repo.Packages) == 0 {
+			if len(repo.Packages) == 0 && len(repo.Downloads) == 0 {
 				continue
 			}
 			// auto-create a temp dir when path is not specified but packages are
@@ -802,6 +820,21 @@ func LocalUserPackages() ([]ospackage.PackageInfo, func(), error) {
 			combinedCleanup()
 			log.Errorf("failed to prepare local DEB repository source path %s: %v", repoPath, err)
 			return nil, nil, fmt.Errorf("failed to prepare local DEB repository source path %s: %w", repoPath, err)
+		}
+		if len(repo.Downloads) > 0 && repoPath != "" && repo.Path != "" && repo.Path != "<PATH>" {
+			// The downloads are for this build: they go into a copy, so the user's
+			// directory keeps only what the user put there.
+			tmpPath, err := copyRepoForDownloads(repoPath)
+			if err != nil {
+				combinedCleanup()
+				return nil, nil, fmt.Errorf("failed to prepare repository %q for its downloads: %w", repo.Codename, err)
+			}
+			cleanups = append(cleanups, func() { os.RemoveAll(tmpPath) })
+			repoPath = tmpPath
+		}
+		if err := PrepareLocalDownloads(repoPath, repo.Downloads); err != nil {
+			combinedCleanup()
+			return nil, nil, fmt.Errorf("failed to prepare the downloads of repository %q: %w", repo.Codename, err)
 		}
 
 		repoName := fmt.Sprintf("localrepo%d", i+1)
@@ -1326,6 +1359,159 @@ func DownloadPackagesComplete(pkgList []string, destDir, dotFile string, pkgSour
 	return downloadPackagesComplete(pkgList, destDir, dotFile, pkgSources, systemRootsOnly, false)
 }
 
+// localOriginMarker is the file that records that a cached package came from a
+// local repository. It sits beside the package and is not a .deb, so the cache
+// listing and cleanup leave it alone. Its name has a fixed length (a hash of the
+// package's file name), because the package's own name can be as long as the
+// filesystem allows and a suffix on it would not fit.
+func localOriginMarker(cached string) string {
+	sum := sha256.Sum256([]byte(filepath.Base(cached)))
+	return filepath.Join(filepath.Dir(cached), "."+hex.EncodeToString(sum[:16])+".local-origin")
+}
+
+// LocalOriginMarkerPath is the path of the marker that records that the cached package
+// file came from a local repository.
+func LocalOriginMarkerPath(cached string) string { return localOriginMarker(cached) }
+
+// CopyLocalOriginMarker carries what the cache knows about the origin of the package
+// file debName from the cache directory srcDir to dstDir, when the package itself has
+// been copied there: a package that came from a local repository stays marked, and
+// one that did not loses a marker an earlier build left. Without it a developmental
+// package would look like an upstream one of the same name in the destination cache.
+func CopyLocalOriginMarker(srcDir, dstDir, debName string) error {
+	src := localOriginMarker(filepath.Join(srcDir, debName))
+	dst := localOriginMarker(filepath.Join(dstDir, debName))
+	if _, err := os.Lstat(src); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			if err := os.Remove(dst); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("remove the stale origin marker of %s: %w", debName, err)
+			}
+			return nil
+		}
+		return err
+	}
+	m, err := createRepoFile(dst, 0o644)
+	if err != nil {
+		return fmt.Errorf("record that %s comes from a local repository: %w", debName, err)
+	}
+	return m.Close()
+}
+
+// refreshLocalPackagesInCache keeps the package cache true to the packages the
+// resolution selected. The cache is keyed on the file name, which does not tell a
+// rebuilt developmental .deb from the one that is cached, nor a developmental file
+// from an upstream package of the same name and version. So:
+//   - a package of a local repository whose cached copy has another SHA-256 than the
+//     repository's is fetched again, and the cached file is marked as coming from a
+//     local repository;
+//   - a package of any other repository whose cached file is so marked is removed from
+//     the cache, so the download that follows fetches the upstream bytes.
+//
+// A local repository is served over HTTP from its temporary directory, so its
+// packages are told by the repository's URL prefix. A cached file that cannot be
+// removed is an error: the stale bytes would be installed.
+func refreshLocalPackagesInCache(ctx context.Context, pkgs []ospackage.PackageInfo, cacheDir string) error {
+	log := logger.Logger()
+	var stale []string
+	for _, pkg := range pkgs {
+		cached := filepath.Join(cacheDir, debFileName(pkg.URL))
+		marker := localOriginMarker(cached)
+		if !fromLocalRepo(pkg.URL) {
+			if _, err := os.Lstat(marker); err != nil {
+				continue // not a file that came from a local repository
+			}
+			log.Infof("The cached %s came from a local repository, and the selected one does not; fetching it again", filepath.Base(cached))
+			for _, p := range []string{cached, marker} {
+				if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return fmt.Errorf("remove the cached %s: %w", filepath.Base(p), err)
+				}
+			}
+			continue
+		}
+		if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+			return fmt.Errorf("create the package cache %s: %w", cacheDir, err)
+		}
+		// A link planted at the marker's name is replaced, never written through: the
+		// build runs as root and the cache is a user's directory.
+		m, err := createRepoFile(marker, 0o644)
+		if err != nil {
+			return fmt.Errorf("record that %s comes from a local repository: %w", filepath.Base(cached), err)
+		}
+		if err := m.Close(); err != nil {
+			return fmt.Errorf("record that %s comes from a local repository: %w", filepath.Base(cached), err)
+		}
+		want := ""
+		for _, c := range pkg.Checksums {
+			if strings.EqualFold(c.Algorithm, "SHA256") {
+				want = c.Value
+			}
+		}
+		have, err := file.SHA256(cached)
+		if err != nil {
+			if _, lerr := os.Lstat(cached); errors.Is(lerr, fs.ErrNotExist) {
+				continue // not cached
+			}
+			// Something is at the name that cannot be read (a dangling link, a file
+			// without read permission, a directory): it is not the repository's
+			// package. A directory with content is not removed, and that fails the
+			// build instead of being taken for a cache hit.
+			log.Infof("The cached %s cannot be read; fetching it again", filepath.Base(cached))
+		} else if want == "" || strings.EqualFold(have, want) {
+			continue // nothing to compare, or the cached file is right
+		} else {
+			log.Infof("The cached %s differs from the local repository's file; fetching it again", filepath.Base(cached))
+		}
+		if err := os.Remove(cached); err != nil {
+			return fmt.Errorf("remove the cached %s, which is not the local repository's file: %w", filepath.Base(cached), err)
+		}
+		stale = append(stale, pkg.URL)
+	}
+	if len(stale) == 0 {
+		return nil
+	}
+	if err := pkgfetcher.FetchPackages(ctx, stale, cacheDir, config.Workers()); err != nil {
+		// The file is gone from the cache, so the normal download that follows
+		// fetches it again and reports the failure.
+		log.Warnf("Failed to refresh the cached local packages: %v", err)
+	}
+	return nil
+}
+
+// withResolvedLocalRecords gives the packages of local repositories, on a cache hit,
+// the records this resolution produced. The records of a cache hit are rebuilt from
+// the metadata the repositories left on disk, and a local repository leaves none: they
+// would have no checksums or supplier, or those of an upstream package of the same file
+// name. infos is in the order of files.
+func withResolvedLocalRecords(files []string, infos []ospackage.PackageInfo, resolved []ospackage.PackageInfo) []ospackage.PackageInfo {
+	byFile := map[string]ospackage.PackageInfo{}
+	for _, pkg := range resolved {
+		if fromLocalRepo(pkg.URL) {
+			byFile[debFileName(pkg.URL)] = pkg
+		}
+	}
+	if len(byFile) == 0 || len(files) != len(infos) {
+		return infos
+	}
+	out := make([]ospackage.PackageInfo, len(infos))
+	copy(out, infos)
+	for i, f := range files {
+		if rec, ok := byFile[f]; ok {
+			out[i] = rec
+		}
+	}
+	return out
+}
+
+// fromLocalRepo reports whether a package URL is inside a local repository.
+func fromLocalRepo(pkgURL string) bool {
+	for _, cfg := range LocalUserRepoCfgs {
+		if cfg.PkgPrefix != "" && strings.HasPrefix(pkgURL, strings.TrimRight(cfg.PkgPrefix, "/")+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func handleDebCacheRetry(
 	requiredPackages []string,
 	absDestDir string,
@@ -1365,7 +1551,115 @@ func handleDebCacheRetry(
 	return pkgs, infos, true, err
 }
 
+// LocalRepos are the local repositories of the template's package repositories,
+// prepared for a series of downloads. Preparing them fetches every pinned download and
+// starts the servers the packages are read from, so a caller that resolves more than
+// once (a retry after a cache clear, the passes of an overlay resolution) prepares them
+// once, passes them to each run, and closes them after the last.
+type LocalRepos struct {
+	pkgs    []ospackage.PackageInfo
+	cleanup func()
+}
+
+// PrepareLocalRepos prepares the local repositories of UserRepo.
+func PrepareLocalRepos() (*LocalRepos, error) {
+	pkgs, cleanup, err := LocalUserPackages()
+	if err != nil {
+		return nil, err
+	}
+	return &LocalRepos{pkgs: pkgs, cleanup: cleanup}, nil
+}
+
+// Close removes the repositories. It is safe to call more than once and on nil.
+func (l *LocalRepos) Close() {
+	if l != nil && l.cleanup != nil {
+		l.cleanup()
+		l.cleanup = nil
+	}
+}
+
+// reuse holds the local repositories between the downloads of one create build. A
+// create build downloads packages twice, for the image and for the chroot environment,
+// and both read the template's package repositories: without it every pinned download
+// is fetched and hashed twice.
+var reuse struct {
+	sync.Mutex
+	on       bool
+	userRepo []config.PackageRepository
+	local    *LocalRepos
+}
+
+// BeginLocalRepoReuse makes the downloads that follow share their local repositories,
+// until EndLocalRepoReuse. A provider calls it around the package download and the
+// chroot initialisation of a build.
+func BeginLocalRepoReuse() {
+	reuse.Lock()
+	defer reuse.Unlock()
+	reuse.on = true
+}
+
+// EndLocalRepoReuse closes the shared repositories and returns to one set per download.
+func EndLocalRepoReuse() {
+	reuse.Lock()
+	defer reuse.Unlock()
+	reuse.on = false
+	reuse.local.Close()
+	reuse.local, reuse.userRepo = nil, nil
+}
+
+// localReposForDownload returns the repositories for one download and the function to
+// call when it is done. Within BeginLocalRepoReuse they are prepared once for as long
+// as UserRepo does not change; otherwise they are prepared for this download alone.
+func localReposForDownload() (*LocalRepos, func(), error) {
+	reuse.Lock()
+	defer reuse.Unlock()
+	if !reuse.on {
+		prepared, err := PrepareLocalRepos()
+		if err != nil {
+			return nil, nil, err
+		}
+		return prepared, prepared.Close, nil
+	}
+	if reuse.local != nil && reflect.DeepEqual(reuse.userRepo, UserRepo) {
+		return reuse.local, func() {}, nil
+	}
+	reuse.local.Close()
+	reuse.local, reuse.userRepo = nil, nil
+	prepared, err := PrepareLocalRepos()
+	if err != nil {
+		return nil, nil, err
+	}
+	reuse.local = prepared
+	reuse.userRepo = append([]config.PackageRepository(nil), UserRepo...)
+	return prepared, func() {}, nil
+}
+
+// basePackagesFn lists the packages of the OS repositories; a seam for tests.
+var basePackagesFn = func() ([]ospackage.PackageInfo, error) {
+	log := logger.Logger()
+	if len(RepoCfgs) > 0 {
+		// Use multiple repositories
+		log.Infof("Using multiple repositories (%d configured)", len(RepoCfgs))
+		return PackagesFromMultipleRepos()
+	}
+	// Fall back to single repository
+	log.Infof("Using single repository (legacy mode)")
+	return Packages()
+}
+
 func downloadPackagesComplete(pkgList []string, destDir, dotFile string, pkgSources map[string]config.PackageSource, systemRootsOnly bool, retriedAfterCacheClear bool) ([]string, []ospackage.PackageInfo, error) {
+	return downloadPackagesWithLocal(pkgList, destDir, dotFile, pkgSources, systemRootsOnly, retriedAfterCacheClear, nil)
+}
+
+// DownloadPackagesCompleteWith is DownloadPackagesComplete with the local
+// repositories already prepared by PrepareLocalRepos. They are not closed here.
+func DownloadPackagesCompleteWith(pkgList []string, destDir, dotFile string, pkgSources map[string]config.PackageSource, systemRootsOnly bool, local *LocalRepos) ([]string, []ospackage.PackageInfo, error) {
+	return downloadPackagesWithLocal(pkgList, destDir, dotFile, pkgSources, systemRootsOnly, false, local)
+}
+
+// downloadPackagesWithLocal is downloadPackagesComplete with the local repositories
+// already prepared (local), or prepared here and cleaned up when it returns (nil).
+func downloadPackagesWithLocal(pkgList []string, destDir, dotFile string, pkgSources map[string]config.PackageSource, systemRootsOnly bool, retriedAfterCacheClear bool, local *LocalRepos) ([]string, []ospackage.PackageInfo, error) {
 	var downloadPkgList []string
 
 	log := logger.Logger()
@@ -1384,15 +1678,7 @@ func downloadPackagesComplete(pkgList []string, destDir, dotFile string, pkgSour
 	// Fetch the entire base package list from multiple repositories if configured
 	var all []ospackage.PackageInfo
 
-	if len(RepoCfgs) > 0 {
-		// Use multiple repositories
-		log.Infof("Using multiple repositories (%d configured)", len(RepoCfgs))
-		all, err = PackagesFromMultipleRepos()
-	} else {
-		// Fall back to single repository
-		log.Infof("Using single repository (legacy mode)")
-		all, err = Packages()
-	}
+	all, err = basePackagesFn()
 
 	if err != nil {
 		return downloadPkgList, nil, fmt.Errorf("getting packages: %w", err)
@@ -1407,15 +1693,16 @@ func downloadPackagesComplete(pkgList []string, destDir, dotFile string, pkgSour
 	all = append(all, userpkg...)
 
 	// Adding local repo packages
-	localRepoPkgs, localRepoCleanup, err := LocalUserPackages()
-	if err != nil {
-		log.Errorf("getting local repo packages failed: %v", err)
-		return downloadPkgList, nil, fmt.Errorf("local repo package fetch failed: %w", err)
+	if local == nil {
+		prepared, release, err := localReposForDownload()
+		if err != nil {
+			log.Errorf("getting local repo packages failed: %v", err)
+			return downloadPkgList, nil, fmt.Errorf("local repo package fetch failed: %w", err)
+		}
+		defer release()
+		local = prepared
 	}
-	if localRepoCleanup != nil {
-		defer localRepoCleanup()
-	}
-	all = append(all, localRepoPkgs...)
+	all = append(all, local.pkgs...)
 
 	// Match the packages in the template against all the packages
 	req, err := MatchRequested(pkgList, all)
@@ -1445,16 +1732,25 @@ func downloadPackagesComplete(pkgList []string, destDir, dotFile string, pkgSour
 		for _, pkg := range sorted_pkgs {
 			requiredPackages = append(requiredPackages, debFileName(pkg.URL))
 		}
+		// The file name does not tell a rebuilt package from the one in the cache.
+		if err := refreshLocalPackagesInCache(runctx.Context(), sorted_pkgs, absDestDir); err != nil {
+			return downloadPkgList, nil, fmt.Errorf("checking the package cache: %w", err)
+		}
 
+		retried := false
 		handledPkgList, handledInfos, handled, handledErr := handleDebCacheRetry(
 			requiredPackages,
 			absDestDir,
 			retriedAfterCacheClear,
 			func() ([]string, []ospackage.PackageInfo, error) {
-				return downloadPackagesComplete(pkgList, destDir, dotFile, pkgSources, systemRootsOnly, true)
+				retried = true
+				return downloadPackagesWithLocal(pkgList, destDir, dotFile, pkgSources, systemRootsOnly, true, local)
 			},
 		)
 		if handled {
+			if handledErr == nil && !retried {
+				handledInfos = withResolvedLocalRecords(handledPkgList, handledInfos, sorted_pkgs)
+			}
 			return handledPkgList, handledInfos, handledErr
 		}
 	}

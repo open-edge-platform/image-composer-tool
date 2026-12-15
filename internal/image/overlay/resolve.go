@@ -176,6 +176,10 @@ func ResolveOverlayPackages(template *config.ImageTemplate, info *BaselineInfo, 
 	if err != nil {
 		return nil, err
 	}
+	// A backend that holds resources for the passes releases them after the last.
+	if c, ok := backend.(interface{ close() }); ok {
+		defer c.close()
+	}
 
 	// The baseline arch is detected from its ELF machine type ("x86_64"/"aarch64"),
 	// but deb repositories, the provider repo-config filenames, and .deb artifact
@@ -1206,7 +1210,15 @@ func summarizeRepositories(repos []Repository) string {
 
 // debResolverBackend resolves and downloads deb-family overlay packages by
 // reusing the debutils pipeline that create-mode builds use.
-type debResolverBackend struct{}
+type debResolverBackend struct {
+	// local holds the local package repositories (pinned downloads, local paths),
+	// prepared by the first pass and reused by the others: preparing them downloads,
+	// hashes and unpacks every pinned archive. It is closed when the resolution ends.
+	local *debutils.LocalRepos
+}
+
+// close removes the local repositories prepared for the passes.
+func (b *debResolverBackend) close() { b.local.Close() }
 
 func (b *debResolverBackend) family() PackageManager { return PackageManagerAPT }
 
@@ -1253,7 +1265,14 @@ func (b *debResolverBackend) resolveAndDownload(req resolveRequest) ([]ospackage
 	debutils.Architecture = repoCfgs[0].Arch
 	debutils.UserRepo = req.userRepos
 
-	artifacts, closure, err := debutils.DownloadPackagesComplete(req.seed, req.destDir, req.dotFile, nil, false)
+	if b.local == nil {
+		local, err := debutils.PrepareLocalRepos()
+		if err != nil {
+			return nil, nil, fmt.Errorf("local repo package fetch failed: %w", err)
+		}
+		b.local = local
+	}
+	artifacts, closure, err := debutils.DownloadPackagesCompleteWith(req.seed, req.destDir, req.dotFile, nil, false, b.local)
 	if err != nil {
 		return nil, nil, err
 	}
