@@ -3,7 +3,10 @@
 
 package ictapi
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 func TestCompareVersions(t *testing.T) {
 	t.Parallel()
@@ -72,5 +75,23 @@ func TestDefaultsAreUsable(t *testing.T) {
 	}
 	if ver, _, _ := BuildInfo(); ver == "" {
 		t.Error("BuildInfo() version is empty")
+	}
+}
+
+// Not parallel: it changes the engine's global configuration directory.
+func TestSetConfigDir(t *testing.T) {
+	saved, err := ConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { SetConfigDir(saved) })
+	dir := t.TempDir()
+	SetConfigDir(dir)
+	got, err := ConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want, _ := filepath.Abs(dir); got != want {
+		t.Errorf("ConfigDir() = %q after SetConfigDir(%q), want %q", got, dir, want)
 	}
 }

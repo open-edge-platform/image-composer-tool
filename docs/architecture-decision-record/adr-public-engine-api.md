@@ -45,6 +45,11 @@ package breaks the UI's build.
 
 - External callers depend on one reviewed surface instead of the engine's
   internals, and can use a module path of their own.
+- Template merging reads the OS defaults from the engine's `config/` directory,
+  which defaults to `./config` in the working directory. A program run
+  outside this repository calls `SetConfigDir` with the `config/` of the
+  engine checkout it builds against; otherwise templates merge without OS
+  defaults, with only a warning in the log.
 - Changes to `pkg/ictapi` are API changes and should be reviewed as such.
   Aliased structs mean the template types' shape is part of that surface.
 - `pkg/ictapi` must not import the packages that make images (`internal/chroot`,

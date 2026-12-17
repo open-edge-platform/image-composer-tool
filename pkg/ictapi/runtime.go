@@ -40,8 +40,11 @@ func CompareDebianVersions(a, b string) (int, error) {
 	return debutils.CompareDebianVersions(a, b)
 }
 
-// CompareRPMVersions compares two RPM package versions like rpmvercmp:
-// negative, zero, or positive.
+// CompareRPMVersions compares two RPM epoch:version-release strings with the
+// ordering the engine's RPM resolver uses: negative, zero, or positive. It is
+// not a full rpmvercmp. For example, it treats a tilde pre-release as equal to
+// its release ("1.0~rc1" and "1.0" compare as zero), where rpm orders the
+// pre-release first.
 func CompareRPMVersions(a, b string) (int, error) {
 	return rpmutils.CompareRPMVersions(a, b)
 }

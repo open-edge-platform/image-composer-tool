@@ -42,14 +42,37 @@ func LoadTemplate(path string, validateFull bool) (*ImageTemplate, error) {
 	return config.LoadTemplate(path, validateFull)
 }
 
+// SetConfigDir sets the engine's configuration directory: the config/ tree
+// whose osv/ subdirectory holds the OS defaults LoadAndMergeTemplate merges
+// under a template. It defaults to ./config, relative to the working
+// directory, which a program run outside this repository rarely has; point it
+// at the config/ directory of the engine checkout it was built from (for
+// example a git submodule). Call it once at startup, before loading templates.
+func SetConfigDir(dir string) {
+	gc := *config.Global()
+	gc.ConfigDir = dir
+	config.SetGlobal(&gc)
+}
+
+// ConfigDir returns the engine's configuration directory as an absolute path.
+func ConfigDir() (string, error) {
+	return config.ConfigDir()
+}
+
 // LoadAndMergeTemplate reads a template, resolves its extends chain, and
-// merges it over the OS defaults.
+// merges it over the OS defaults for its target, read from the configuration
+// directory (see SetConfigDir). When those defaults can't be loaded it logs a
+// warning and returns the template merged without them, so a wrong
+// configuration directory shows up as missing base packages or disk settings
+// rather than as an error. Overlay templates (baseline.mode: overlay) never
+// take OS defaults.
 func LoadAndMergeTemplate(templatePath string) (*ImageTemplate, error) {
 	return config.LoadAndMergeTemplate(templatePath)
 }
 
 // ResolveAndMergeExtendsChain merges leaf over the templates it extends and
-// returns the merged template and the chain's file paths.
+// returns the merged template and the chain's file paths. It applies no OS
+// defaults.
 func ResolveAndMergeExtendsChain(templatePath string, leaf *ImageTemplate) (*ImageTemplate, []string, error) {
 	return config.ResolveAndMergeExtendsChain(templatePath, leaf)
 }
@@ -76,12 +99,16 @@ func IsCryptHash(password string) bool {
 	return config.IsCryptHash(password)
 }
 
-// ValidateUserCredentials checks the users' passwords and SSH keys.
+// ValidateUserCredentials checks only that every user that needs a credential
+// has one: a password or at least one SSH authorized key. It does not check
+// what they contain; use ValidateSSHAuthorizedKey for each key line. Only
+// inline SSHAuthorizedKeys count, so key files (sshAuthorizedKeysFiles) must
+// already be read into them, as LoadAndMergeTemplate does.
 func ValidateUserCredentials(users []UserConfig) error {
 	return config.ValidateUserCredentials(users)
 }
 
-// ValidateSSHAuthorizedKey checks one authorized_keys line.
+// ValidateSSHAuthorizedKey checks the contents of one authorized_keys line.
 func ValidateSSHAuthorizedKey(line string) error {
 	return config.ValidateSSHAuthorizedKey(line)
 }
