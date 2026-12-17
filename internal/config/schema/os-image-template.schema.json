@@ -730,9 +730,21 @@
           "items": {
             "type": "object",
             "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[^\\r\\n]*$",
+                "description": "Short title for the command, shown in logs and editors (one line)"
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 500,
+                "description": "What the command does and why"
+              },
               "cmd": {
                 "type": "string",
-                "description": "Shell command, run in a chroot of the image"
+                "description": "Shell command, run in a chroot of the image. Use a 'cmd: |' block for several lines: YAML joins the lines of any other form into one"
               },
               "stage": {
                 "type": "string",

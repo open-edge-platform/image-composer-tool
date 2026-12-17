@@ -199,6 +199,34 @@ func TestConfigurationStages(t *testing.T) {
 // recordingExecutor captures the exact command string handed to ExecCmd,
 // bypassing shell.MockExecutor's pattern matching so a test can assert the
 // literal built command rather than just that some pattern matched it.
+// TestConfigurationErrorNamesCommand checks a failed command's error carries
+// its name, when it has one, and the command itself.
+func TestConfigurationErrorNamesCommand(t *testing.T) {
+	originalExecutor := shell.Default
+	t.Cleanup(func() { shell.Default = originalExecutor })
+	shell.Default = &recordingExecutor{onCmd: func(string) error { return fmt.Errorf("exit status 1") }}
+
+	cases := []struct {
+		info config.ConfigurationInfo
+		want []string
+	}{
+		{config.ConfigurationInfo{Name: "ROS 2 setup", Cmd: "false"}, []string{`configuration "ROS 2 setup"`, "false"}},
+		{config.ConfigurationInfo{Cmd: "false"}, []string{"custom configuration cmd false"}},
+	}
+	for _, tc := range cases {
+		template := &config.ImageTemplate{SystemConfig: config.SystemConfig{Configurations: []config.ConfigurationInfo{tc.info}}}
+		err := addImageConfigs(t.TempDir(), template)
+		if err == nil {
+			t.Fatalf("addImageConfigs(%+v) succeeded, want the command's failure", tc.info)
+		}
+		for _, w := range tc.want {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("error %q lacks %q", err, w)
+			}
+		}
+	}
+}
+
 type recordingExecutor struct {
 	cmds []string
 	// onCmd, when set, is called with each command before it is recorded and may fail it.

@@ -529,8 +529,12 @@ const (
 
 // ConfigurationInfo holds information about instructions to execute during system configuration
 type ConfigurationInfo struct {
-	Cmd   string `yaml:"cmd"`
-	Stage string `yaml:"stage,omitempty"`
+	// Name and Description are optional, for people reading the template, the
+	// build log and editors; they don't change how the command runs.
+	Name        string `yaml:"name,omitempty"`
+	Description string `yaml:"description,omitempty"`
+	Cmd         string `yaml:"cmd"`
+	Stage       string `yaml:"stage,omitempty"`
 }
 
 // KernelConfig holds the kernel configuration
@@ -615,6 +619,9 @@ func parseYAMLTemplate(data []byte, validateFull bool) (*ImageTemplate, error) {
 
 	if err := security.ValidateStructStrings(&raw, security.DefaultLimits()); err != nil {
 		return nil, fmt.Errorf("invalid config: %w", err)
+	}
+	for _, w := range joinedConfigurationLines(data) {
+		log.Warn(w)
 	}
 	// Convert to JSON for schema validation
 	jsonData, err := json.Marshal(raw)

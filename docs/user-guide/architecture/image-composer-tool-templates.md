@@ -1247,11 +1247,13 @@ Shell commands executed inside the chroot of the image being built.
 
 | Field | Type | Description |
 |-------|------|-------------|
+| `name` | string | Optional short title, up to 64 characters on one line. The build log shows it when the command runs, and a failure names it. |
+| `description` | string | Optional note on what the command does and why, up to 500 characters. |
 | `cmd` | string | Shell command to execute. Required. |
 | `stage` | string | When to run the command: `""` (default) or `post-bootloader`. |
 
 `stage` accepts only those two values, and an entry with any other key, or without `cmd`, is
-rejected when the template is loaded.
+rejected when the template is loaded. `name` and `description` don't change how the command runs.
 
 - **default (no `stage`)**: the command runs with the system configuration, after the packages are
   installed and before the bootloader and initramfs are built.
@@ -1273,6 +1275,24 @@ systemConfig:
     - cmd: echo "BuildDate=$(date)" >> /etc/image-info
     - cmd: /opt/vendor/install.sh
       stage: post-bootloader   # needs the bootloader and initramfs to exist
+```
+
+**Multi-line commands.** A `cmd` runs as one bash script, so several commands can share one entry.
+Write it as a literal block, `cmd: |`. In any other form, a plain value continued on the next
+line, a quoted one, or a folded `cmd: >` block, YAML joins the lines into one before the build
+sees them, and the later lines become arguments of the first command instead of commands of their
+own. The template still loads, with a warning that names the line. Bash reports only the result of
+the last line, so start the script with `set -e` to stop at the first line that fails:
+
+```yaml
+systemConfig:
+  configurations:
+    - name: ROS 2 environment setup
+      description: Source ROS 2 Jazzy and set the ROS domain ID in every login shell
+      cmd: |
+        set -e
+        echo 'source /opt/ros/jazzy/setup.bash' >> /etc/bash.bashrc
+        echo 'export ROS_DOMAIN_ID=42' >> /etc/bash.bashrc
 ```
 
 `configurations` run after the `provisioning`, `cloudInit`, and `aptPolicy`
