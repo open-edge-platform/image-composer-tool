@@ -1672,12 +1672,17 @@ func runImageConfigs(installRoot string, template *config.ImageTemplate, stage s
 		// only the exit status ("exit status 4"), which alone cannot distinguish a
 		// DNS failure from a proxy failure from a 404. Discarding it here left
 		// operators with nothing to go on. Mirrors overlay's RunOverlayConfigurations.
+		if configInfo.Name != "" {
+			log.Infof("Running configuration %q", configInfo.Name)
+		}
 		out, err := shell.ExecCmd(chrootCmd, true, shell.HostPath, nil)
 		if err != nil {
-			log.Errorf("Failed to execute custom configuration cmd %s: %v%s",
-				configInfo.Cmd, err, shell.FormatCommandOutput(out))
-			return fmt.Errorf("failed to execute custom configuration cmd %s: %w%s",
-				configInfo.Cmd, err, shell.FormatCommandOutput(out))
+			label := "custom configuration cmd " + configInfo.Cmd
+			if configInfo.Name != "" {
+				label = fmt.Sprintf("configuration %q (%s)", configInfo.Name, configInfo.Cmd)
+			}
+			log.Errorf("Failed to execute %s: %v%s", label, err, shell.FormatCommandOutput(out))
+			return fmt.Errorf("failed to execute %s: %w%s", label, err, shell.FormatCommandOutput(out))
 		}
 		// DEBUG, not INFO: a command can print secrets, and a successful one's
 		// output is only wanted when asked for.

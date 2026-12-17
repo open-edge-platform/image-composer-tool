@@ -221,9 +221,12 @@ systemConfig:
       - linux-image-generic-hwe-24.04
 
   configurations:
-    # ── ROS 2 environment setup ────────────────────────────────────
-    - cmd: "echo 'source /opt/ros/jazzy/setup.bash' >> /etc/bash.bashrc"
-    - cmd: "echo 'export ROS_DOMAIN_ID=42' >> /etc/bash.bashrc"
+    - name: ROS 2 environment setup
+      description: Source ROS 2 Jazzy and set the ROS domain ID in every login shell
+      cmd: |
+        set -e
+        echo 'source /opt/ros/jazzy/setup.bash' >> /etc/bash.bashrc
+        echo 'export ROS_DOMAIN_ID=42' >> /etc/bash.bashrc
 
     # ── Post-deployment APT version pinning (protects against bad upgrades) ──
     # Note: Origin-based priority pins (ECI=1000, AMR=1001) are auto-generated

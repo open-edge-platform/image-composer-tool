@@ -120,8 +120,15 @@ func runOverlayConfigurationStage(template *config.ImageTemplate, rootMount, sta
 		// let bash expand $(...), backticks and $var inside cmdStr, and don't survive
 		// a multi-line script's real newlines being embedded that way either.
 		chrootCmd := fmt.Sprintf("chroot %s /bin/bash -c %s", shell.QuoteArg(rootMount), shell.QuoteArg(cmdStr))
+		if configInfo.Name != "" {
+			log.Infof("Overlay configure: running configuration %q", configInfo.Name)
+		}
 		out, cerr := configExecFn(chrootCmd, true, shell.HostPath, nil)
 		if cerr != nil {
+			if configInfo.Name != "" {
+				return fmt.Errorf("overlay configure: configuration %q failed: %q: %w%s",
+					configInfo.Name, cmdStr, cerr, formatCommandOutput(out))
+			}
 			return fmt.Errorf("overlay configure: configuration command failed: %q: %w%s", cmdStr, cerr, formatCommandOutput(out))
 		}
 		log.Debugf("Overlay configure: command succeeded: %s", cmdStr)
