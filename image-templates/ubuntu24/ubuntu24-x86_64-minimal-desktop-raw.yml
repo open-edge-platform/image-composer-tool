@@ -81,6 +81,11 @@ systemConfig:
   name: minimal
   description: Minimal desktop ubuntu image
 
+  # Network owner: ubuntu-desktop-minimal brings in NetworkManager, so ICT must
+  # not also enable systemd-networkd.
+  network:
+    backend: networkmanager
+
   bootloader:
     bootType: efi
     provider: grub
