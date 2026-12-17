@@ -238,6 +238,15 @@
 
 *Build, templates and validation*
 
+- `systemConfig.network.backend` now names the component that owns
+  networking on the installed image, and ICT enables `systemd-networkd` only
+  when that owner is `systemd-networkd`. Two values join `systemd-networkd`
+  and `netplan`: `networkmanager` (NetworkManager owns networking) and
+  `none` (ICT leaves networking alone). `interfaces` can still only be
+  rendered for `systemd-networkd` and `netplan`; `networkmanager` and `none`
+  reject them. ICT logs a warning when `systemd-networkd` is selected and
+  NetworkManager is installed in the image, and when `networkmanager` is
+  selected without NetworkManager installed.
 - Building ICT now requires Go 1.26 or newer.
 - Ubuntu 26.04 is now a supported build host, alongside Ubuntu 24.04. CI
   runs the host-sensitive unit tests and builds minimal raw images on an
