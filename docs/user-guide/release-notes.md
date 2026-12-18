@@ -49,6 +49,7 @@
   instances, avoiding false build failures when an unrelated package upgrade changes
   the version named in `apt-get check` output.
 - **Fixed**: Ubuntu `linux-main-modules-*` packages are classified as kernel
+- **Fixed**: el10 (`redhat-compatible-distro`) raw and WSL2 builds no longer fail RPM signature verification of the CentOS Stream 10 AppStream packages. The default configs pointed `pkey` at `RPM-GPG-KEY-centosofficial-SHA256`, which returns HTTP 404 on `www.centos.org`; they now use `RPM-GPG-KEY-CentOS-Official-SHA256`.
   companions, not extra bootable kernel images. Old companions are removable
   only under a valid explicit kernel replacement, preserving the replacement
   dependency-closure keep-set.
