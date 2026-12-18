@@ -403,6 +403,20 @@ func verifiedClient(caPEM []byte) (*http.Client, error) {
 	return client, nil
 }
 
+// ParseURL parses raw like url.Parse, but its error does not repeat the URL: the
+// error of url.Parse carries it, and a signed URL carries a token in its query.
+func ParseURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+		return nil, err
+	}
+	return u, nil
+}
+
 // RedactURL drops the query and any credentials from a URL for messages: a
 // query string can carry a token.
 func RedactURL(raw string) string {

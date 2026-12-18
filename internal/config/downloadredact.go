@@ -29,6 +29,20 @@ func shippedDownload(d PackageDownload) PackageDownload {
 	return d
 }
 
+// redactedBaseline returns b with the URL of its source reduced to its location: a
+// signed query or credentials in it must not be shown or shipped. b itself is not
+// changed.
+func redactedBaseline(b *Baseline) *Baseline {
+	if b == nil || b.Source == nil || b.Source.URL == "" {
+		return b
+	}
+	source := *b.Source
+	source.URL = network.RedactURL(source.URL)
+	out := *b
+	out.Source = &source
+	return &out
+}
+
 // mapDownloads returns a copy of the template's package repositories and
 // additionalFiles whose downloads went through fn. The template's own slices are
 // not touched.
@@ -66,4 +80,5 @@ func (t *ImageTemplate) mapDownloads(fn func(PackageDownload) PackageDownload) (
 // written into an image does not carry credentials.
 func (t *ImageTemplate) DropDownloadSecrets() {
 	t.PackageRepositories, t.SystemConfig.AdditionalFiles = t.mapDownloads(shippedDownload)
+	t.Baseline = redactedBaseline(t.Baseline)
 }
