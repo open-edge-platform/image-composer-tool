@@ -1306,3 +1306,34 @@ func TestALinkWhoseTargetCannotBeInspectedIsNotReplaced(t *testing.T) {
 		}
 	}
 }
+
+// A repository with no name must not be named by its URL, which can carry credentials.
+func TestCheckAdditionalDownloadsDoesNotPrintTheURLOfAnUnnamedRepository(t *testing.T) {
+	os.Unsetenv("ICT_TEST_UNSET_REPO_TOKEN")
+	tmpl := &config.ImageTemplate{SystemConfig: config.SystemConfig{Packages: []string{"hello"}}, PackageRepositories: []config.PackageRepository{{
+		URL: "https://user:s3cret@repo.example.com/apt?sig=abc",
+		Downloads: []config.PackageDownload{{
+			URL: "https://x.example.com/p.deb", SHA256: strings.Repeat("a", 64), TokenEnv: "ICT_TEST_UNSET_REPO_TOKEN"}},
+	}}}
+	err := checkAdditionalDownloads(tmpl)
+	if err == nil || !strings.Contains(err.Error(), "ICT_TEST_UNSET_REPO_TOKEN") {
+		t.Fatalf("err = %v, want the unset variable named", err)
+	}
+	if strings.Contains(err.Error(), "s3cret") || strings.Contains(err.Error(), "repo.example.com") || strings.Contains(err.Error(), "sig=") {
+		t.Errorf("the error prints the repository URL: %v", err)
+	}
+}
+
+// A repository's downloads are fetched only for requested packages: a files-only overlay
+// does not need their token.
+func TestCheckAdditionalDownloadsSkipsRepositoriesWhenNoPackageIsRequested(t *testing.T) {
+	os.Unsetenv("ICT_TEST_UNSET_REPO_TOKEN")
+	tmpl := &config.ImageTemplate{PackageRepositories: []config.PackageRepository{{
+		Codename: "local",
+		Downloads: []config.PackageDownload{{
+			URL: "https://x.example.com/p.deb", SHA256: strings.Repeat("a", 64), TokenEnv: "ICT_TEST_UNSET_REPO_TOKEN"}},
+	}}}
+	if err := checkAdditionalDownloads(tmpl); err != nil {
+		t.Fatalf("a files-only overlay was refused: %v", err)
+	}
+}

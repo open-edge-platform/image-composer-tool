@@ -23,6 +23,7 @@ import (
 	"github.com/open-edge-platform/image-composer-tool/internal/image/imagedisc"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/logger"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/network"
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/runctx"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/shell"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/system"
 )
@@ -757,7 +758,7 @@ func copyLocalFile(src, dst string) (err error) {
 	buf := make([]byte, sparseCopyChunk)
 	var written int64
 	for {
-		n, readErr := io.ReadFull(in, buf)
+		n, readErr := io.ReadFull(&ctxReader{ctx: runctx.Context(), r: in}, buf)
 		if n > 0 {
 			chunk := buf[:n]
 			if isAllZero(chunk) {

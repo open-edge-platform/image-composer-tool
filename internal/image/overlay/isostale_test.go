@@ -111,13 +111,9 @@ func TestUnmountStale(t *testing.T) {
 	}
 }
 
-func TestUnmountStaleFindsMountsOfARelativeOrLinkedDirectory(t *testing.T) {
+func TestUnmountStaleFindsMountsOfARelativeDirectory(t *testing.T) {
 	real, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(t.TempDir(), "link")
-	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
 	}
 	wd, _ := os.Getwd()
@@ -126,14 +122,33 @@ func TestUnmountStaleFindsMountsOfARelativeOrLinkedDirectory(t *testing.T) {
 		t.Skip("no relative path to the temp directory")
 	}
 	table := "40 22 7:0 / " + real + "/iso ro - iso9660 /dev/loop0 ro\n"
-	for name, dir := range map[string]string{"link": link, "relative": rel} {
-		unmounted := stubStaleMounts(t, []string{table, ""}, 0, nil)
-		if err := unmountStale(dir); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if len(*unmounted) != 1 || (*unmounted)[0] != real+"/iso" {
-			t.Errorf("%s: unmounted %v, the mount below the real path was missed", name, *unmounted)
-		}
+	unmounted := stubStaleMounts(t, []string{table, ""}, 0, nil)
+	if err := unmountStale(rel); err != nil {
+		t.Fatal(err)
+	}
+	if len(*unmounted) != 1 || (*unmounted)[0] != real+"/iso" {
+		t.Errorf("unmounted %v, the mount below the real path was missed", *unmounted)
+	}
+}
+
+// A link in place of a directory of the workspace could lead the root-run unmount
+// to mounts that are not the build's.
+func TestUnmountStaleRefusesALinkedDirectory(t *testing.T) {
+	real, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	table := "40 22 7:0 / " + real + "/iso ro - iso9660 /dev/loop0 ro\n"
+	unmounted := stubStaleMounts(t, []string{table, ""}, 0, nil)
+	if err := unmountStale(link); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("err = %v, want the linked directory refused", err)
+	}
+	if len(*unmounted) != 0 {
+		t.Errorf("unmounted %v, want nothing", *unmounted)
 	}
 }
 
@@ -144,5 +159,109 @@ func TestMountsUnderKeepsANoBreakSpaceInTheName(t *testing.T) {
 	got := mountsUnder(info, "/work/b/iso-session")
 	if len(got) != 1 || got[0] != nbsp {
 		t.Fatalf("mounts = %q, want the whole name %q", got, nbsp)
+	}
+}
+
+// stubMountTable serves the given mount tables in turn (the last one repeats) and
+// records the unmounts, all of which succeed.
+func stubMountTable(t *testing.T, tables ...string) *[]string {
+	t.Helper()
+	return stubStaleMounts(t, tables, 0, nil)
+}
+
+func TestResetWorkspaceUnmountsStaleMountsBeforeDeleting(t *testing.T) {
+	work := t.TempDir()
+	b := &ISOBuilder{workDir: work, stage: filepath.Join(work, "iso-stage"), session: newISOSession(filepath.Join(work, "iso-session"))}
+	if err := os.MkdirAll(b.session.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	real, _ := filepath.EvalSymlinks(work)
+	stale := "40 22 7:0 / " + real + "/iso-session/iso ro - iso9660 /dev/loop0 ro\n"
+	unmounted := stubMountTable(t, stale, "") // still mounted at the first look, gone at the second
+	if err := b.resetWorkspace(); err != nil {
+		t.Fatal(err)
+	}
+	if len(*unmounted) != 1 || (*unmounted)[0] != real+"/iso-session/iso" {
+		t.Errorf("unmounted = %v", *unmounted)
+	}
+	if _, err := os.Stat(b.stage); err != nil {
+		t.Errorf("the staging directory was not recreated: %v", err)
+	}
+}
+
+func TestResetWorkspaceDeletesNothingWhileAMountRemains(t *testing.T) {
+	work := t.TempDir()
+	b := &ISOBuilder{workDir: work, stage: filepath.Join(work, "iso-stage"), session: newISOSession(filepath.Join(work, "iso-session"))}
+	canary := filepath.Join(b.session.dir, "iso", "real-file")
+	if err := os.MkdirAll(filepath.Dir(canary), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(canary, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	real, _ := filepath.EvalSymlinks(work)
+	stale := "40 22 7:0 / " + real + "/iso-session/iso ro - iso9660 /dev/loop0 ro\n"
+	stubMountTable(t, stale) // the unmount "succeeds" but the mount is still in the table
+	isoUmountFn = func(string) error { return errors.New("target is busy") }
+	err := b.resetWorkspace()
+	if err == nil || !strings.Contains(err.Error(), "Nothing was deleted") {
+		t.Fatalf("err = %v, want a refusal that names the mounts", err)
+	}
+	if _, serr := os.Stat(canary); serr != nil {
+		t.Errorf("a file below a live mount was deleted: %v", serr)
+	}
+}
+
+func TestResetWorkspaceWithNoMountsClearsTheOldTree(t *testing.T) {
+	work := t.TempDir()
+	b := &ISOBuilder{workDir: work, stage: filepath.Join(work, "iso-stage"), session: newISOSession(filepath.Join(work, "iso-session"))}
+	old := filepath.Join(b.stage, "old")
+	if err := os.MkdirAll(b.stage, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stubMountTable(t, sampleMountInfo)
+	if err := b.resetWorkspace(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("the old staging tree survived: %v", err)
+	}
+}
+
+// The directory the new ISO is written to is checked for mounts with the others, before
+// anything is deleted.
+func TestResetWorkspaceUnmountsStaleMountsInTheOutputDirectory(t *testing.T) {
+	work := t.TempDir()
+	b := &ISOBuilder{workDir: work, stage: filepath.Join(work, "iso-stage"), session: newISOSession(filepath.Join(work, "iso-session"))}
+	if err := os.MkdirAll(b.outDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	real, _ := filepath.EvalSymlinks(work)
+	stale := "40 22 7:0 / " + real + "/iso-out/tree ro - iso9660 /dev/loop0 ro\n"
+	unmounted := stubMountTable(t, stale, "")
+	if err := b.resetWorkspace(); err != nil {
+		t.Fatal(err)
+	}
+	if len(*unmounted) != 1 || (*unmounted)[0] != real+"/iso-out/tree" {
+		t.Errorf("unmounted = %v, want the mount of iso-out", *unmounted)
+	}
+}
+
+// The unmount asks the mount table in the form the stale-mount scan reads, so a mount
+// point with a space in its name is found and is not taken for absent.
+func TestStrictUmountSeesAMountPointWithASpace(t *testing.T) {
+	orig := readMountInfoFn
+	t.Cleanup(func() { readMountInfoFn = orig })
+	readMountInfoFn = func() (string, error) { return "50 22 0:60 / /work/my\\040dir/iso ro - iso9660 /dev/loop1 ro\n", nil }
+	// Not mounted: nothing to do, and no umount is run.
+	if err := strictUmount("/work/other dir/iso"); err != nil {
+		t.Fatalf("a path that is not mounted: %v", err)
+	}
+	got := mountsUnder("50 22 0:60 / /work/my\\040dir/iso ro - iso9660 /dev/loop1 ro\n", "/work/my dir/iso")
+	if len(got) != 1 || got[0] != "/work/my dir/iso" {
+		t.Fatalf("the scan reads %q", got)
 	}
 }

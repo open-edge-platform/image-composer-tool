@@ -103,10 +103,12 @@ var maxGzipMembers = 1024
 // below maxUnpackFileSize could otherwise fill the workspace between them.
 var maxUnpackTotal = int64(8) << 30
 
-// checkAdditionalDownloads runs the cheap checks of every additionalFiles download
-// before the build starts: the token variable is set (the usual mistake is sudo
-// without -E) and the CA file can be read. Otherwise they fail in the additional
-// files stage, after the baseline is mounted and packages are resolved and removed.
+// checkAdditionalDownloads runs the cheap checks of every download of the template
+// before the build starts, without fetching anything: the token variable is set (the
+// usual mistake is sudo without -E) and the CA file can be read. The downloads are
+// the additionalFiles ones and the pinned packages of packageRepositories. Otherwise
+// they fail in a later stage, after the baseline is mounted and packages are
+// resolved and removed.
 func checkAdditionalDownloads(template *config.ImageTemplate) error {
 	for _, f := range template.GetAdditionalFileDownloads() {
 		d := f.Download
@@ -114,7 +116,28 @@ func checkAdditionalDownloads(template *config.ImageTemplate) error {
 			return fmt.Errorf("additionalFiles %s: %w", f.Final, err)
 		}
 	}
+	// A repository's downloads are fetched only to resolve requested packages: a
+	// files-only overlay never reads them, so their token and CA are not needed.
+	if len(overlayRequestedPackages(template)) == 0 {
+		return nil
+	}
+	for _, repo := range template.PackageRepositories {
+		for _, d := range repo.Downloads {
+			if _, err := network.NewVerifiedDownload(d.URL, d.SHA256, d.TokenEnv, d.Headers, d.CACert); err != nil {
+				return fmt.Errorf("packageRepositories %s: %w", repoLabel(repo), err)
+			}
+		}
+	}
 	return nil
+}
+
+// repoLabel names a package repository in an error message. A repository with no name
+// gets a fixed label: its URL can carry credentials or a signed query.
+func repoLabel(repo config.PackageRepository) string {
+	if repo.Codename != "" {
+		return repo.Codename
+	}
+	return "(unnamed repository)"
 }
 
 // copyAdditionalDownloads fetches the downloaded additionalFiles entries of one

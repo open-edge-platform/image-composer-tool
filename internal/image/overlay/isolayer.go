@@ -38,31 +38,258 @@ const (
 // have no separator, and cannot be "." or "..".
 var aptSuitePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
 
-// cdromSourcesWithKey returns the pool's apt source, as the ISO ships it, with its
-// Signed-By key replaced by key. Every other field is kept.
-func cdromSourcesWithKey(existing, key string) string {
+// isMediaURI reports whether a source URI is the root of the installer's media:
+// /cdrom, where the installer mounts it, or a cdrom: URI. Another local repository
+// (file:///srv/repo), and a repository below the root (file:///cdrom/vendor, which
+// has its own dists/), is not the media's pool.
+func isMediaURI(u string) bool {
+	// apt reads file:/cdrom and file:///cdrom alike.
+	switch u {
+	case "file:///cdrom", "file:///cdrom/", "file:/cdrom", "file:/cdrom/":
+		return true
+	}
+	// cdrom:[label]/path: the path after the label is a repository below the root.
+	if rest, ok := strings.CutPrefix(u, "cdrom:"); ok {
+		_, after, found := strings.Cut(rest, "]")
+		return found && (after == "" || after == "/")
+	}
+	return false
+}
+
+// hasDeb822Source reports whether a deb822 file has a stanza with a field, as
+// opposed to being empty or only comments.
+func hasDeb822Source(content string) bool {
+	for _, stanza := range splitDeb822(content) {
+		if deb822HasFields(stanza) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasBinaryType reports whether a stanza's Types include deb (a stanza with no Types
+// field is taken to).
+func hasBinaryType(stanza []string) bool {
+	types := deb822Field(stanza, "Types")
+	return len(types) == 0 || slices.Contains(types, "deb")
+}
+
+// isMediaSource reports whether a stanza is an enabled source on the install media.
+func isMediaSource(stanza []string) bool {
+	// apt reads these as false: no, false, 0 and off (and the true ones likewise).
+	if en := deb822Field(stanza, "Enabled"); len(en) > 0 {
+		switch strings.ToLower(en[0]) {
+		case "no", "false", "0", "off":
+			return false
+		}
+	}
+	for _, u := range deb822Field(stanza, "URIs") {
+		if isMediaURI(u) {
+			return true
+		}
+	}
+	return false
+}
+
+// enablesArch reports whether a stanza makes apt read the index of the architecture:
+// Architectures names them (all of the system's when absent), and Architectures-Add and
+// Architectures-Remove change that list.
+func enablesArch(stanza []string, arch string) bool {
+	archs := deb822Field(stanza, "Architectures")
+	on := len(archs) == 0 || slices.Contains(archs, arch)
+	if slices.Contains(deb822Field(stanza, "Architectures-Add"), arch) {
+		on = true
+	}
+	if slices.Contains(deb822Field(stanza, "Architectures-Remove"), arch) {
+		on = false
+	}
+	return on
+}
+
+// hasSourceEntries reports whether the sources file has any entry besides comments.
+func hasSourceEntries(content string) bool {
+	for _, stanza := range splitDeb822(content) {
+		if deb822HasFields(stanza) {
+			return true
+		}
+	}
+	return false
+}
+
+// listsSuite reports whether the stanza lists the suite or a name that leads to the
+// same directory: a source for an alias exposes the same indexes.
+func listsSuite(stanza []string, suite string, sameRelease func(string) bool) bool {
+	for _, s := range deb822Field(stanza, "Suites") {
+		// A suite ending in / is an exact repository path, not a directory of dists/, so
+		// it is never an alias of the suite.
+		if s == suite || (sameRelease != nil && !strings.HasSuffix(s, "/") && sameRelease(s)) {
+			return true
+		}
+	}
+	return false
+}
+
+// namedSuiteWithoutComponents reports whether an enabled binary media source for the
+// suite and architecture names a suite of dists/ and lists no Components: apt requires
+// them there, and only the exact path of a repository (ending in /) goes without.
+func namedSuiteWithoutComponents(sources, suite, arch string, sameRelease func(string) bool) bool {
+	if strings.HasSuffix(suite, "/") {
+		return false
+	}
+	for _, stanza := range splitDeb822(sources) {
+		if deb822HasFields(stanza) && isMediaSource(stanza) && hasBinaryType(stanza) && listsSuite(stanza, suite, sameRelease) &&
+			enablesArch(stanza, arch) && len(deb822Field(stanza, "Components")) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// mediaComponents returns the components the enabled binary media sources of
+// cdrom.sources list for the suite and architecture, and whether there is such a
+// source. A source with no Components field (a suite path) is taken to list them all.
+func mediaComponents(sources, suite, arch string, sameRelease func(string) bool) (components []string, found, all bool) {
+	for _, stanza := range splitDeb822(sources) {
+		if !deb822HasFields(stanza) || !isMediaSource(stanza) || !hasBinaryType(stanza) || !listsSuite(stanza, suite, sameRelease) || !enablesArch(stanza, arch) {
+			continue
+		}
+		found = true
+		c := deb822Field(stanza, "Components")
+		if len(c) == 0 {
+			all = true
+		}
+		components = append(components, c...)
+	}
+	return components, found, all
+}
+
+// cdromSourcesWithKey returns the apt sources of the ISO's pool, as the ISO ships
+// them, with the Signed-By key of the pool's source replaced by key. The pool's source
+// is the enabled stanza for the media (a file: or cdrom: URI) that lists the suite the
+// overlay re-signs. A Signed-By applies to a whole stanza, so a stanza that lists other
+// suites too is split in two: the re-signed suite takes the new key and the others keep
+// their own. A stanza that mixes the media with another URI cannot be scoped, and is an
+// error. Every other stanza and field is kept. When no stanza is the pool's the key
+// cannot be scoped, and that is an error: rewriting every source would break the ones
+// the overlay did not re-sign.
+func cdromSourcesWithKey(existing, key, suite string, sameRelease func(string) bool) (string, error) {
 	signedBy := "Signed-By:\n" + indentKey(key)
+	stanzasOf := splitDeb822(existing)
+	// A stanza is the pool's when it lists the suite or a name that leads to its Release
+	// file: both are read from the file that is re-signed.
+	isPool := func(stanza []string) bool {
+		return isMediaSource(stanza) && listsSuite(stanza, suite, sameRelease)
+	}
+	anyPool := false
+	for _, stanza := range stanzasOf {
+		if deb822HasFields(stanza) && isPool(stanza) {
+			anyPool = true
+		}
+	}
+	if !anyPool && hasDeb822Source(existing) {
+		return "", fmt.Errorf("no source of cdrom.sources is the installer media (file:///cdrom) for the suite %q, so the pool's key cannot be set for it alone", suite)
+	}
 	var stanzas []string
-	for _, stanza := range splitDeb822(existing) {
+	for _, stanza := range stanzasOf {
 		if !deb822HasFields(stanza) {
 			stanzas = append(stanzas, strings.Join(stanza, "\n")) // a comment between stanzas
 			continue
 		}
-		var kept []string
-		skipping := false
-		for _, line := range stanza {
-			// A comment line is not a field, and does not end the one before it: apt
-			// ignores it, also in the middle of a multi-line Signed-By.
-			if line != "" && line[0] != ' ' && line[0] != '\t' && line[0] != '#' {
-				skipping = len(line) >= len("Signed-By:") && strings.EqualFold(line[:len("Signed-By:")], "Signed-By:")
-			}
-			if !skipping {
-				kept = append(kept, line)
+		if !isPool(stanza) {
+			stanzas = append(stanzas, strings.Join(stanza, "\n"))
+			continue
+		}
+		var others []string
+		for _, u := range deb822Field(stanza, "URIs") {
+			if !isMediaURI(u) {
+				// The URI is not quoted: it can carry credentials.
+				return "", fmt.Errorf("a source of cdrom.sources lists the media and another repository in one stanza, so the pool's key cannot be set for the media alone")
 			}
 		}
-		stanzas = append(stanzas, strings.Join(kept, "\n")+"\n"+strings.TrimRight(signedBy, "\n"))
+		// A suite name that leads to the same Release file (stable, an alias of the
+		// suite) is served by the re-signed file, and takes the new key with it.
+		ownSuites := []string{}
+		for _, s := range deb822Field(stanza, "Suites") {
+			if s == suite || (sameRelease != nil && sameRelease(s)) {
+				ownSuites = append(ownSuites, s)
+			} else {
+				others = append(others, s)
+			}
+		}
+		own := stanza
+		if len(others) > 0 {
+			own = setDeb822Field(stanza, "Suites", ownSuites)
+		}
+		stanzas = append(stanzas, strings.Join(withoutField(own, "Signed-By"), "\n")+"\n"+strings.TrimRight(signedBy, "\n"))
+		if len(others) > 0 {
+			stanzas = append(stanzas, strings.Join(setDeb822Field(stanza, "Suites", others), "\n"))
+		}
 	}
-	return strings.Join(stanzas, "\n\n") + "\n"
+	return strings.Join(stanzas, "\n\n") + "\n", nil
+}
+
+// withoutField returns the lines of a stanza without the field name and its
+// continuation lines. A comment line is not a field, and does not end the one before
+// it: apt ignores it, also in the middle of a multi-line value.
+func withoutField(stanza []string, name string) []string {
+	var kept []string
+	skipping := false
+	for _, line := range stanza {
+		if line != "" && line[0] != ' ' && line[0] != '\t' && line[0] != '#' {
+			skipping = len(line) > len(name) && strings.EqualFold(line[:len(name)+1], name+":")
+		}
+		if !skipping {
+			kept = append(kept, line)
+		}
+	}
+	return kept
+}
+
+// setDeb822Field returns the stanza with the field name given the values, in the
+// place of the field, or at the end when the stanza has none.
+func setDeb822Field(stanza []string, name string, values []string) []string {
+	var out []string
+	skipping, done := false, false
+	for _, line := range stanza {
+		if line != "" && line[0] != ' ' && line[0] != '\t' && line[0] != '#' {
+			skipping = len(line) > len(name) && strings.EqualFold(line[:len(name)+1], name+":")
+			if skipping && !done {
+				out = append(out, name+": "+strings.Join(values, " "))
+				done = true
+			}
+		}
+		if !skipping {
+			out = append(out, line)
+		}
+	}
+	if !done {
+		out = append(out, name+": "+strings.Join(values, " "))
+	}
+	return out
+}
+
+// deb822Field returns the whitespace-separated values of a field of a stanza,
+// including the continuation lines of a folded value. Comment lines are ignored.
+func deb822Field(stanza []string, name string) []string {
+	var out []string
+	in := false
+	for _, line := range stanza {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		if line != "" && line[0] != ' ' && line[0] != '\t' {
+			k, rest, ok := strings.Cut(line, ":")
+			in = ok && strings.EqualFold(strings.TrimSpace(k), name)
+			if in {
+				out = append(out, strings.Fields(rest)...)
+			}
+			continue
+		}
+		if in {
+			out = append(out, strings.Fields(line)...)
+		}
+	}
+	return out
 }
 
 // splitDeb822 splits a deb822 file into its stanzas, which are separated by blank
@@ -115,37 +342,62 @@ func indentKey(key string) string {
 
 // suiteFromCdromSources reads the Suites field of a cdrom.sources file.
 func suiteFromCdromSources(content string) string {
-	for _, stanza := range splitDeb822(content) {
-		for i, line := range stanza {
-			name, rest, ok := strings.Cut(line, ":")
-			if !ok || !strings.EqualFold(strings.TrimSpace(name), "Suites") || strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
-				continue
-			}
-			if f := strings.Fields(rest); len(f) > 0 {
-				return f[0]
-			}
-			// A folded value starts on a continuation line. Comment lines between are
-			// ignored, as apt does, and the next field ends the search.
-			for _, next := range stanza[i+1:] {
-				if strings.HasPrefix(strings.TrimSpace(next), "#") {
-					continue
-				}
-				if !strings.HasPrefix(next, " ") && !strings.HasPrefix(next, "\t") {
-					break
-				}
-				if f := strings.Fields(next); len(f) > 0 {
-					return f[0]
-				}
-			}
+	suite, _ := mediaSuite(content, "")
+	return suite
+}
+
+// mediaSuite returns the suite of the enabled binary media source for the
+// architecture; an empty arch accepts any. otherArch reports that the file has media
+// sources, but none for the architecture: the suite cannot then be taken from another
+// entry, which the installer would not read for this build.
+func mediaSuite(content, arch string) (suite string, otherArch bool) {
+	stanzas := splitDeb822(content)
+	// The suite of the media's own source: another source (a network one listed first)
+	// names suites of its own, and the pool serves the one the media has.
+	// Only a binary source: a deb-src stanza has no binary index to stage packages in.
+	for _, stanza := range stanzas {
+		suites := namedSuites(deb822Field(stanza, "Suites"))
+		if len(suites) == 0 || !isMediaSource(stanza) || !hasBinaryType(stanza) {
+			continue
+		}
+		if arch != "" && !enablesArch(stanza, arch) {
+			otherArch = true
+			continue
+		}
+		return suites[0], false
+	}
+	if otherArch {
+		return "", true
+	}
+	// Without a recognisable media source, the first suite there is.
+	for _, stanza := range stanzas {
+		if suites := namedSuites(deb822Field(stanza, "Suites")); len(suites) > 0 {
+			return suites[0], false
 		}
 	}
-	return ""
+	return "", false
+}
+
+// namedSuites drops the exact repository paths (ending in /): they are not a directory
+// of dists/, so there is no pool of the overlay's to extend in them.
+func namedSuites(suites []string) []string {
+	var named []string
+	for _, s := range suites {
+		if !strings.HasSuffix(s, "/") {
+			named = append(named, s)
+		}
+	}
+	return named
 }
 
 // poolSuite finds the apt suite of the ISO's pool: the one its cdrom.sources names,
 // else the only suite under dists/.
-func poolSuite(isoRoot, cdromSources string) (string, error) {
-	if s := suiteFromCdromSources(cdromSources); s != "" {
+func poolSuite(isoRoot, cdromSources, arch string) (string, error) {
+	s, otherArch := mediaSuite(cdromSources, arch)
+	if otherArch {
+		return "", fmt.Errorf("the ISO's cdrom.sources has no enabled media source for the architecture %s", arch)
+	}
+	if s != "" {
 		// The suite is joined into paths under the ISO and the staging tree.
 		if !aptSuitePattern.MatchString(s) {
 			return "", fmt.Errorf("the ISO's cdrom.sources names the suite %q, which is not a plain suite name", s)
@@ -496,6 +748,25 @@ func updateMD5Sums(existing []byte, stage string, rels []string) ([]byte, error)
 		}
 	}
 	return []byte(strings.Join(lines, "\n") + "\n"), nil
+}
+
+// dropMD5Entries removes the lines of md5sum.txt that name one of the files.
+func dropMD5Entries(sums []byte, files []string) []byte {
+	if len(files) == 0 {
+		return sums
+	}
+	drop := map[string]bool{}
+	for _, f := range files {
+		drop[strings.TrimPrefix(strings.TrimLeft(f, "/"), "./")] = true
+	}
+	var kept []string
+	for _, l := range strings.Split(strings.TrimRight(string(sums), "\n"), "\n") {
+		if sp := strings.IndexByte(l, ' '); sp > 0 && sp+2 <= len(l) && drop[strings.TrimPrefix(l[sp+2:], "./")] {
+			continue
+		}
+		kept = append(kept, l)
+	}
+	return []byte(strings.Join(kept, "\n") + "\n")
 }
 
 // fileMD5 streams the file, so the layer and the pool debs are not held in memory.

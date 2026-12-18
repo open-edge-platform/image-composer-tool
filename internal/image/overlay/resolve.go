@@ -165,6 +165,19 @@ var (
 // inventory to avoid re-resolving packages that are already installed, but it
 // never mutates the baseline's package-manager configuration or database.
 func ResolveOverlayPackages(template *config.ImageTemplate, info *BaselineInfo, baseline []BaselinePackage) (*ResolutionPlan, error) {
+	return ResolveOverlayPackagesInto(template, info, baseline, "")
+}
+
+// ResolveOverlayPackagesInto is ResolveOverlayPackages with the directory the
+// artifacts are downloaded into given. An empty downloadDir is the shared overlay
+// cache directory of the distribution; a build that must keep its archives apart from
+// other builds passes a directory of its own.
+//
+// downloadDir must be a directory used for nothing else: a resolve that needs to
+// download first deletes every file directly in it (not only package archives; the
+// subdirectories are kept), so that stale archives cannot be taken for the new ones.
+// Do not pass a directory that holds other files, such as an output directory.
+func ResolveOverlayPackagesInto(template *config.ImageTemplate, info *BaselineInfo, baseline []BaselinePackage, downloadDir string) (*ResolutionPlan, error) {
 	if template == nil {
 		return nil, fmt.Errorf("overlay resolution: image template cannot be nil")
 	}
@@ -197,9 +210,12 @@ func ResolveOverlayPackages(template *config.ImageTemplate, info *BaselineInfo, 
 	present := baselinePresenceSet(baseline)
 	allowUpgrade := overlayAllowsUpgrade(template)
 
-	destDir, err := overlayCacheDir(info, template.Target.Dist, arch)
-	if err != nil {
-		return nil, err
+	destDir := downloadDir
+	if destDir == "" {
+		var err error
+		if destDir, err = overlayCacheDir(info, template.Target.Dist, arch); err != nil {
+			return nil, err
+		}
 	}
 
 	// The baseline version index is only consulted to classify upgrades and to
@@ -1266,6 +1282,11 @@ func (b *debResolverBackend) resolveAndDownload(req resolveRequest) ([]ospackage
 	debutils.UserRepo = req.userRepos
 
 	if b.local == nil {
+		// Only here, where a local repository is indexed: a request whose packages are
+		// all installed already never gets this far.
+		if err := checkLocalRepositoryTools(req.userRepos); err != nil {
+			return nil, nil, err
+		}
 		local, err := debutils.PrepareLocalRepos()
 		if err != nil {
 			return nil, nil, fmt.Errorf("local repo package fetch failed: %w", err)

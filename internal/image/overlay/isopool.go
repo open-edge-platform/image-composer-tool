@@ -17,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -55,6 +56,21 @@ type isoPool struct {
 	stage   string // staging tree the changes are written to
 	suite   string // the apt suite the pool serves, e.g. resolute
 	arch    string // the deb architecture of the pool index, e.g. amd64 or arm64; amd64 when empty
+
+	// components are the components the media's enabled binary sources offer for the
+	// suite; nil means all. A package found in another one is not installable offline,
+	// so it is not counted as already there.
+	components []string
+
+	// beforeStage, when set, runs once before the first archive is staged: the checks
+	// that are needed only when the pool changes (that the host tools are there).
+	beforeStage func() error
+
+	// release is the suite's Release text (or InRelease), read once; haveRelease tells
+	// whether there was one to read.
+	release     string
+	haveRelease bool
+	releaseRead bool
 }
 
 // indexRel is the Packages index the overlay extends, relative to the suite.
@@ -103,18 +119,30 @@ func (p *isoPool) add(debs []poolDeb) (written, skipped []string, err error) {
 	if err := p.check(); err != nil {
 		return nil, nil, err
 	}
-	// apt prefers a signed InRelease over Release plus Release.gpg, so one left on
-	// the media would describe the old index and be rejected. Stock Ubuntu media carry
-	// none; one that does is not supported rather than built into a pool apt refuses.
-	if _, ierr := resolveInRoot(p.isoRoot, "/"+path.Join("dists", p.suite, "InRelease")); ierr == nil {
-		return nil, nil, fmt.Errorf("the ISO carries dists/%s/InRelease, which this overlay would leave stale; it is not supported", p.suite)
-	}
 	indexPath := path.Join("dists", p.suite, p.indexRel())
-	index, hadPlain, err := readPoolIndex(p.isoRoot, indexPath)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read the pool index %s: %w", indexPath, err)
+	// The index of main is read when the media offers it, or when a package has to be
+	// added to it: a media that offers only another component and needs no change has
+	// no use for it.
+	var index []byte
+	var hadPlain, indexRead bool
+	readIndex := func() error {
+		if indexRead {
+			return nil
+		}
+		data, plain, err := p.readIndexOf(p.indexRel(), indexPath)
+		if err != nil {
+			return fmt.Errorf("read the pool index %s: %w", indexPath, err)
+		}
+		index, hadPlain, indexRead = data, plain, true
+		return nil
 	}
-	have := packagesInIndex(index)
+	have := map[string]poolEntry{}
+	if p.offers(poolComponent) {
+		if err := readIndex(); err != nil {
+			return nil, nil, err
+		}
+		have = packagesInIndex(index)
+	}
 	// A package can already be in another component (restricted, say). It is found
 	// there, so it is skipped or checked against the media and not added to main again.
 	others, err := p.otherComponentPackages()
@@ -128,6 +156,7 @@ func (p *isoPool) add(debs []poolDeb) (written, skipped []string, err error) {
 	}
 
 	var stanzas bytes.Buffer
+	checked := false
 	for _, d := range debs {
 		key := packageKey(d.pkg.Name, d.pkg.Version, d.pkg.Arch)
 		if entry, ok := have[key]; ok {
@@ -140,6 +169,14 @@ func (p *isoPool) add(debs []poolDeb) (written, skipped []string, err error) {
 			skipped = append(skipped, d.pkg.Name+"="+d.pkg.Version)
 			continue
 		}
+		// The checks of the media as a whole run once, before the first archive is staged:
+		// the paths of the baseline's indexes do not change while the archives are staged.
+		if !checked {
+			if err := p.checkMedia(indexPath); err != nil {
+				return nil, nil, err
+			}
+			checked = true
+		}
 		stanza, rel, serr := p.stagePackage(d)
 		if serr != nil {
 			return nil, nil, serr
@@ -150,6 +187,9 @@ func (p *isoPool) add(debs []poolDeb) (written, skipped []string, err error) {
 	if stanzas.Len() == 0 {
 		return written, skipped, nil
 	}
+	if err := readIndex(); err != nil {
+		return nil, nil, err
+	}
 	meta, err := p.writeIndex(index, stanzas.Bytes(), hadPlain)
 	if err != nil {
 		return nil, nil, err
@@ -157,25 +197,68 @@ func (p *isoPool) add(debs []poolDeb) (written, skipped []string, err error) {
 	return append(written, meta...), skipped, nil
 }
 
+// checkMedia makes the checks that apply once the index has to change.
+func (p *isoPool) checkMedia(indexPath string) error {
+	// apt prefers a signed InRelease over Release plus Release.gpg, so one left on
+	// the media would describe the old index and be rejected. Stock Ubuntu media carry
+	// none; one that does is not supported rather than built into a pool apt refuses.
+	// It matters only once the index has to change: packages already on the media
+	// as the verified archive need no change.
+	// The new files are laid over the ISO's tree along the index's path. Over a link
+	// (a suite alias such as stable, say) they would hide it, and the indexes this
+	// does not rewrite would be gone from the new ISO. Checked first: the InRelease
+	// below is looked at through the directories of that path.
+	if err := p.checkNoLinksInIndexPath(indexPath); err != nil {
+		return err
+	}
+	// Not followed: a link at InRelease is an InRelease too, whatever it leads to.
+	if _, ierr := os.Lstat(filepath.Join(p.isoRoot, "dists", p.suite, "InRelease")); ierr == nil {
+		return fmt.Errorf("the ISO carries dists/%s/InRelease, which this overlay would leave stale; it is not supported", p.suite)
+	}
+	if err := p.checkNoAliasOfRewrittenIndex(); err != nil {
+		return err
+	}
+	if p.beforeStage != nil {
+		if err := p.beforeStage(); err != nil {
+			return err
+		}
+		p.beforeStage = nil
+	}
+	return nil
+}
+
 // otherComponentPackages lists the packages of the suite's components other than
 // the one the overlay extends, for the architecture of the pool. A component without
 // an index for it is skipped.
 func (p *isoPool) otherComponentPackages() (map[string]poolEntry, error) {
 	out := map[string]poolEntry{}
-	suiteDir, err := resolveInRootDir(p.isoRoot, "/"+path.Join("dists", p.suite))
-	if err != nil {
-		return nil, fmt.Errorf("read dists/%s: %w", p.suite, err)
+	// The suite directory itself can be a link into /cdrom: it is read where it leads.
+	suiteRel, ok := canonicalMediaPath(p.isoRoot, path.Join("dists", p.suite))
+	if !ok {
+		return nil, fmt.Errorf("dists/%s of the ISO leads out of the media", p.suite)
 	}
-	entries, err := os.ReadDir(suiteDir)
+	entries, err := os.ReadDir(filepath.Join(p.isoRoot, filepath.FromSlash(suiteRel)))
 	if err != nil {
 		return nil, fmt.Errorf("read dists/%s: %w", p.suite, err)
 	}
 	for _, e := range entries {
-		if !e.IsDir() || e.Name() == poolComponent || !aptSuitePattern.MatchString(e.Name()) {
+		if e.Name() == poolComponent || !aptSuitePattern.MatchString(e.Name()) || !p.offers(e.Name()) {
 			continue
 		}
-		rel := path.Join("dists", p.suite, e.Name(), "binary-"+p.archOrDefault(), "Packages")
-		data, _, err := readPoolIndex(p.isoRoot, rel)
+		// A component can be a link to another directory, which apt reads through, as the
+		// installer does: with the media at /cdrom. A file such as Release is not a component.
+		if !e.IsDir() {
+			canonical, ok := canonicalMediaPath(p.isoRoot, path.Join("dists", p.suite, e.Name()))
+			if !ok {
+				continue
+			}
+			if fi, err := os.Lstat(filepath.Join(p.isoRoot, filepath.FromSlash(canonical))); err != nil || !fi.IsDir() {
+				continue
+			}
+		}
+		inSuite := path.Join(e.Name(), "binary-"+p.archOrDefault(), "Packages")
+		rel := path.Join("dists", p.suite, inSuite)
+		data, _, err := p.readIndexOf(inSuite, rel)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -189,6 +272,191 @@ func (p *isoPool) otherComponentPackages() (map[string]poolEntry, error) {
 	return out, nil
 }
 
+// walkMedia follows rel, a path of the media (slash-separated, no leading slash), one
+// component at a time as the installer does, with the media at /cdrom. visited holds the
+// path of every component examined, with the links before it resolved. absolute reports a
+// path that cannot be followed on the media: a link on the way whose target is absolute: the installer reads that from its own root,
+// where the media's files are not, so it does not lead where the builder would look.
+func walkMedia(root, rel string) (visited []string, absolute bool) {
+	visited, _, absolute = walkMediaTo(root, rel)
+	return visited, absolute
+}
+
+// canonicalMediaPath returns where rel leads on the media, with every link resolved the
+// way the installer does, and false for a path that leaves the media. Reading the
+// canonical path, which holds no link, is how the builder reads what the installer reads.
+func canonicalMediaPath(root, rel string) (string, bool) {
+	_, final, abs := walkMediaTo(root, rel)
+	return final, !abs
+}
+
+// walkMediaTo is walkMedia that also returns the path the walk ends at.
+func walkMediaTo(root, rel string) (visited []string, final string, absolute bool) {
+	cur := ""
+	rest := strings.Split(rel, "/")
+	for steps := 0; len(rest) > 0 && steps < 255; steps++ {
+		part := rest[0]
+		rest = rest[1:]
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			// At the root of the media, .. leaves /cdrom: it does not lead to a file of the
+			// media, so the walk ends there with the names it has examined.
+			if cur == "" {
+				return visited, "", true
+			}
+			cur = path.Dir(cur)
+			if cur == "." {
+				cur = ""
+			}
+			continue
+		}
+		next := path.Join(cur, part)
+		visited = append(visited, next)
+		fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(next)))
+		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			// A component that is missing, or is no directory, cannot be walked through:
+			// the system stops there, whatever follows (missing/../x is not x, and
+			// file.deb/ is not file.deb: a trailing slash needs a directory too).
+			if (err != nil || !fi.IsDir()) && len(rest) > 0 {
+				return visited, "", true
+			}
+			cur = next
+			continue
+		}
+		target, err := os.Readlink(filepath.Join(root, filepath.FromSlash(next)))
+		if err != nil {
+			return visited, cur, false
+		}
+		target = filepath.ToSlash(target)
+		if filepath.IsAbs(target) {
+			// The media is at /cdrom in the installer, so a link into it leads to a file of
+			// the media, walked component by component like any other path (dot components
+			// are skipped, missing ones stop the walk); any other absolute link leads to
+			// the installer's own files.
+			inMedia, ok := strings.CutPrefix(target, "/cdrom/")
+			if target == "/cdrom" {
+				inMedia, ok = "", true
+			}
+			if !ok {
+				return visited, cur, true
+			}
+			cur = ""
+			rest = append(strings.Split(inMedia, "/"), rest...)
+			continue
+		}
+		rest = append(strings.Split(target, "/"), rest...)
+	}
+	return visited, cur, false
+}
+
+// checkNoAliasOfRewrittenIndex refuses a file of any suite of the media that goes through
+// a file the overlay replaces: the new index would be served through it too, while the
+// signed checksum of that suite keeps the old one, and apt rejects it; and a link to the
+// replaced Release or Release.gpg would show apt a signature that no longer matches. Links
+// of any depth count, and links inside a component directory; a path that only shares a
+// file with a replaced one, without passing through its name, is not affected.
+func (p *isoPool) checkNoAliasOfRewrittenIndex() error {
+	indexRel := p.indexRel()
+	own := path.Join("dists", p.suite)
+	replaced := map[string]bool{
+		path.Join(own, indexRel):       true,
+		path.Join(own, indexRel+".gz"): true,
+		path.Join(own, "Release"):      true,
+		path.Join(own, "Release.gpg"):  true,
+	}
+	suites := []string{p.suite}
+	if entries, err := os.ReadDir(filepath.Join(p.isoRoot, "dists")); err == nil {
+		mine, merr := classifySuiteDir(p.isoRoot, p.suite)
+		for _, e := range entries {
+			if e.Name() == p.suite || !aptSuitePattern.MatchString(e.Name()) {
+				continue
+			}
+			// A name that leads to the same directory is the suite itself.
+			if other, oerr := classifySuiteDir(p.isoRoot, e.Name()); merr == nil && oerr == nil && other == mine {
+				continue
+			}
+			suites = append(suites, e.Name())
+		}
+	}
+	for _, name := range suites {
+		if err := p.checkSuiteFiles(name, replaced); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkSuiteFiles walks the files of the suite directory name that apt reads (what its
+// Release lists, and the Release files themselves) and refuses one that goes through a
+// replaced file. The suite's own files that are replaced are not walked.
+func (p *isoPool) checkSuiteFiles(name string, replaced map[string]bool) error {
+	dir := path.Join("dists", name)
+	files := []string{"Release", "Release.gpg", "InRelease"}
+	// A suite can publish only the clear-signed InRelease; its checksum entries are the
+	// same lines as the Release file's.
+	for _, signed := range []string{"Release", "InRelease"} {
+		// Read where the installer reads it: a link into /cdrom leads into the media.
+		canonical, ok := canonicalMediaPath(p.isoRoot, path.Join(dir, signed))
+		if !ok {
+			continue
+		}
+		data, err := readConfinedFile(p.isoRoot, canonical, maxISORelease)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			// Its entries cannot be checked, so the suite cannot be told safe from stale.
+			return fmt.Errorf("read dists/%s/%s of the ISO to check what it links to: %w", name, signed, err)
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			if m := releaseEntryPattern.FindStringSubmatch(line); m != nil {
+				files = append(files, m[2])
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, f := range files {
+		full := path.Join(dir, f)
+		if seen[full] || (name == p.suite && replaced[full]) {
+			continue
+		}
+		seen[full] = true
+		visited, _ := walkMedia(p.isoRoot, full)
+		for _, v := range visited {
+			if replaced[v] {
+				return fmt.Errorf("%s of the ISO leads through %s, which the overlay rewrites; the signed checksums of the suite would be stale for it", full, v)
+			}
+		}
+	}
+	return nil
+}
+
+// offers reports whether the media's sources make apt read the component's index.
+func (p *isoPool) offers(component string) bool {
+	return p.components == nil || slices.Contains(p.components, component)
+}
+
+// checkNoLinksInIndexPath refuses a link among the directories of the index's path
+// on the media.
+func (p *isoPool) checkNoLinksInIndexPath(indexPath string) error {
+	return p.checkNoLinksIn(path.Dir(indexPath))
+}
+
+// checkNoLinksIn refuses a link among the directories of dir (a path of the ISO) on
+// the media: files laid over a link would hide it.
+func (p *isoPool) checkNoLinksIn(dir string) error {
+	cur := ""
+	for _, part := range strings.Split(dir, "/") {
+		cur = path.Join(cur, part)
+		if fi, err := os.Lstat(filepath.Join(p.isoRoot, filepath.FromSlash(cur))); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s of the ISO is a link; the pool cannot be extended through it", cur)
+		}
+	}
+	return nil
+}
+
 // sameOnMedia checks that the file the ISO's index lists for a package is on the
 // media and is the verified download.
 func (p *isoPool) sameOnMedia(d poolDeb, entry poolEntry) error {
@@ -196,7 +464,14 @@ func (p *isoPool) sameOnMedia(d poolDeb, entry poolEntry) error {
 	if entry.filename == "" {
 		return fmt.Errorf("the ISO's pool index lists %s without a Filename, so it cannot be checked against the download", name)
 	}
-	host, err := resolveInRoot(p.isoRoot, "/"+entry.filename)
+	// The file is read where the builder resolves it; the installer reads the same path
+	// from /cdrom, and a link on the way that leads elsewhere there would show it other
+	// bytes than the ones verified here.
+	canonical, ok := canonicalMediaPath(p.isoRoot, entry.filename)
+	if !ok {
+		return fmt.Errorf("the ISO's pool lists %s at %s, which is reached through a link the installer reads from its own root; it cannot be checked against the download", name, entry.filename)
+	}
+	host, err := resolveInRoot(p.isoRoot, "/"+canonical)
 	if err != nil {
 		return fmt.Errorf("the ISO's pool lists %s, but its file %s is not on the media: %w", name, entry.filename, err)
 	}
@@ -243,6 +518,11 @@ func (p *isoPool) stagePackage(d poolDeb) (stanza, rel string, err error) {
 				poolPath(d.pkg.Name, filepath.Base(d.path)), rel, d.pkg.Name, d.pkg.Version)
 		}
 	}
+	// The archive goes to the same directory of the new ISO as the one it is listed in;
+	// a link there on the media would be hidden, with the files the index lists.
+	if err := p.checkNoLinksIn(path.Dir(rel)); err != nil {
+		return "", "", err
+	}
 	dst := filepath.Join(p.stage, rel)
 	if !within(p.stage, dst) {
 		return "", "", fmt.Errorf("%s would be written outside the staging directory", rel)
@@ -260,36 +540,106 @@ func (p *isoPool) stagePackage(d poolDeb) (stanza, rel string, err error) {
 var poolPackageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*$`)
 
 // poolFileExists reports whether the ISO or the staging tree already has the file rel.
+// The name counts as taken when anything is there, a link included: the copy would
+// replace it in the new ISO, whatever it leads to.
 func (p *isoPool) poolFileExists(rel string) bool {
 	if _, err := os.Lstat(filepath.Join(p.stage, rel)); err == nil {
 		return true
 	}
-	_, err := resolveInRoot(p.isoRoot, "/"+rel)
-	return err == nil
+	// The directory is resolved as the installer does; the file name itself is not.
+	dir, ok := canonicalMediaPath(p.isoRoot, path.Dir(rel))
+	if !ok {
+		return false // the directory leads away; checkNoLinksIn refuses it with a reason
+	}
+	_, err := os.Lstat(filepath.Join(p.isoRoot, filepath.FromSlash(dir), path.Base(rel)))
+	return err == nil || !errors.Is(err, fs.ErrNotExist)
 }
 
 // maxPoolIndexSize caps an index read from the ISO, compressed or not.
 var maxPoolIndexSize = 1 << 30
 
+// suiteRelease returns the text of the suite's InRelease, which apt prefers, or of its
+// Release when there is none, read where the installer reads it. It reports false when neither
+// can be read.
+func (p *isoPool) suiteRelease() (string, bool) {
+	if p.releaseRead {
+		return p.release, p.haveRelease
+	}
+	p.releaseRead = true
+	for _, name := range []string{"InRelease", "Release"} {
+		canonical, ok := canonicalMediaPath(p.isoRoot, path.Join("dists", p.suite, name))
+		if !ok {
+			continue
+		}
+		if data, err := readConfinedFile(p.isoRoot, canonical, maxISORelease); err == nil {
+			p.release, p.haveRelease = string(data), true
+			break
+		}
+	}
+	return p.release, p.haveRelease
+}
+
+// readIndexOf reads the index inSuite (a path below the suite directory) found at rel on
+// the media. apt reads only the forms the suite's metadata lists, so only those are read:
+// a plain index that is on the media but unlisted is not what the installer sees. An index
+// that is listed only in a form the overlay does not read (xz, say) is an error, and one
+// that is not listed at all is not there. A suite with no readable Release or InRelease is
+// read as before, plain first.
+func (p *isoPool) readIndexOf(inSuite, rel string) ([]byte, bool, error) {
+	allowPlain, allowGz := true, true
+	if release, ok := p.suiteRelease(); ok {
+		allowPlain, allowGz = releaseLists(release, inSuite), releaseLists(release, inSuite+".gz")
+		if !allowPlain && !allowGz {
+			if other := otherIndexForms(release, inSuite); other != "" {
+				return nil, false, fmt.Errorf("the suite lists %s only as %s, a form the overlay does not read", inSuite, other)
+			}
+			return nil, false, fmt.Errorf("the suite does not list %s: %w", inSuite, fs.ErrNotExist)
+		}
+	}
+	return readPoolIndex(p.isoRoot, rel, allowPlain, allowGz)
+}
+
+// otherIndexForms names a form of the index (Packages.xz, Packages.diff/Index, ...) the
+// Release lists, or "" when it lists none.
+func otherIndexForms(release, indexRel string) string {
+	for _, line := range strings.Split(release, "\n") {
+		if m := releaseEntryPattern.FindStringSubmatch(line); m != nil && strings.HasPrefix(m[2], indexRel+".") {
+			return m[2]
+		}
+	}
+	return ""
+}
+
 // readPoolIndex reads the Packages index rel of the ISO mounted at root, links resolved
 // inside the ISO. Ubuntu 26.04 media carry both the plain file and its gzip; 24.04
 // media carry only the gzip. It reports whether the plain file exists, so the overlay
 // keeps the same set of files.
-func readPoolIndex(root, rel string) (index []byte, hadPlain bool, err error) {
-	data, err := readConfinedFile(root, rel, int64(maxPoolIndexSize))
-	if err == nil {
-		return data, true, nil
+func readPoolIndex(root, rel string, allowPlain, allowGz bool) (index []byte, hadPlain bool, err error) {
+	// The index is read where the installer reads it: links resolved with the media at
+	// /cdrom. The plain file and the gzip are two files, and either is enough: the one
+	// the Release file does not advertise may be a path that leads nowhere.
+	notThere := fmt.Errorf("%s is not a file of the media: %w", rel, fs.ErrNotExist)
+	if plainRel, ok := canonicalMediaPath(root, rel); ok && allowPlain {
+		data, rerr := readConfinedFile(root, plainRel, int64(maxPoolIndexSize))
+		if rerr == nil {
+			return data, true, nil
+		}
+		if !errors.Is(rerr, fs.ErrNotExist) {
+			return nil, false, rerr
+		}
+		notThere = rerr
 	}
-	if !errors.Is(err, fs.ErrNotExist) {
-		return nil, false, err
+	gzRel, ok := canonicalMediaPath(root, rel+".gz")
+	if !ok || !allowGz {
+		return nil, false, notThere
 	}
-	host, gzErr := resolveInRoot(root, "/"+rel+".gz")
+	host, gzErr := resolveInRoot(root, "/"+gzRel)
 	if gzErr != nil {
-		return nil, false, err
+		return nil, false, notThere
 	}
 	f, gzErr := os.Open(host)
 	if gzErr != nil {
-		return nil, false, err
+		return nil, false, notThere
 	}
 	defer f.Close()
 	zr, gzErr := gzip.NewReader(f)
@@ -297,7 +647,7 @@ func readPoolIndex(root, rel string) (index []byte, hadPlain bool, err error) {
 		return nil, false, fmt.Errorf("read %s.gz: %w", rel, gzErr)
 	}
 	defer zr.Close()
-	data, gzErr = io.ReadAll(io.LimitReader(zr, int64(maxPoolIndexSize)+1))
+	data, gzErr := io.ReadAll(io.LimitReader(zr, int64(maxPoolIndexSize)+1))
 	if gzErr != nil {
 		return nil, false, fmt.Errorf("read %s.gz: %w", rel, gzErr)
 	}
@@ -326,7 +676,11 @@ func (p *isoPool) writeIndex(index, stanzas []byte, writePlain bool) ([]string, 
 	}
 
 	suiteDir := filepath.Join("dists", p.suite)
-	release, err := readConfinedFile(p.isoRoot, path.Join("dists", p.suite, "Release"), maxISORelease)
+	releaseRel, ok := canonicalMediaPath(p.isoRoot, path.Join("dists", p.suite, "Release"))
+	if !ok {
+		return nil, fmt.Errorf("read the pool Release file: dists/%s/Release leads out of the media", p.suite)
+	}
+	release, err := readConfinedFile(p.isoRoot, releaseRel, maxISORelease)
 	if err != nil {
 		return nil, fmt.Errorf("read the pool Release file: %w", err)
 	}
