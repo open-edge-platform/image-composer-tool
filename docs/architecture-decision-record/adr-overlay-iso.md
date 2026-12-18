@@ -156,7 +156,8 @@ never both.
   their versions by its usual rule (the highest candidate). If the ISO's original
   pool holds a version of a dependency that apt prefers over the one the preflight
   resolved, the installed system gets that version. The pool check below tests that
-  the pins install, not that apt's choices equal the approved plan (see Follow-ups).
+  the pins install and compares what apt would install with the approved plan, and
+  fails the build where they differ.
 - **`md5sum.txt`** updated for every file the overlay adds or changes.
 
 The overlay's `kernelCmdline` and `grubDefault` are written as
@@ -187,6 +188,30 @@ be installed and the reasons apt gives, or says that every pin installs alone bu
 together. The scratch root
 is discarded and the image is not changed. A failure stops the build before the ISO
 is written.
+
+The check has one known limit. Subiquity installs the pins one at a time, in the
+order `poolInstallSet` gives them (the kernel first, then the packages sorted by name),
+and each run of apt sees what the earlier ones installed. The check follows that order
+as an approximation: after the whole list passes as one transaction, it simulates the
+first i pins for each i, and each step must select only what the approved plan has. A
+dependency that an earlier package would pull in at a newer version than a later pin
+needs is therefore found, and the build stops with the step named. Each step is still
+one apt transaction and not a real install, and the order is the sorted one, not a
+dependency order, so a version pin in the template does not on its own make an order
+that fails work. Replaying the installs for real would mean running the packages'
+maintainer scripts in the scratch root, which is not done. When a step fails, request
+the dependency with an exact version, or drop the package that needs the other one.
+
+A second limit concerns the packages the build removes (the replaced kernel family,
+and what `allowPackageRemoval` permits). They are removed in the overlay layer, where
+the packages that replace them are not installed yet: those arrive from the pool at
+install time. The dependency audit after the removal therefore runs without the
+replacement, so a package that needs a capability that only the removed and the new
+kernel provide stops the build, and with `allowPackageRemoval` such a package is
+removed with it. The build fails or removes visibly, never silently; a template that
+hits it sets `allowPackageRemoval: true` or pins a different replacement. The
+setting is a boolean, not a list: it permits collateral removals in general, not only
+that package, so review the removals the build reports before using the image.
 
 ### Kernel rules in the preflight
 
@@ -256,6 +281,14 @@ a link, which made Ubuntu paths under `/lib` unusable.
 Both take the same fields: `url`, a required `sha256`, `tokenEnv` (the name of an
 environment variable holding a bearer token), `headers`, and `caCert` (one extra
 trusted CA for that download only).
+
+A download is bounded and can be stopped. The body is cut off at 8 GiB (a baseline ISO
+at 64 GiB), an archive may expand to at most 8 GiB in all, and Ctrl-C stops a transfer
+in progress. Header values and the query of a URL can be credentials, so
+`resolve` shows the header values as `[REDACTED]` and drops the query, errors name
+only the scheme, host and path, and the template written into an ISO keeps neither
+the headers, the token variable, the CA path nor the query. `--replace-additional-file`
+for an entry that downloads replaces the download with the host file.
 
 ## Alternatives considered
 
@@ -350,9 +383,14 @@ trusted CA for that download only).
 - **SBOMs.** The delta SBOM lists the overlay's packages. A complete SBOM is
   written only when a base SBOM is available (`baseline.source.sbomPath`, or one in
   the ISO), which the stock Ubuntu ISO does not carry. The delta does not list the
-  packages that the replaced kernel removed. The SBOM follows the approved plan, so it
-  can differ from the installed system where apt chose another version of an unpinned
-  dependency (see "Checking that the pool installs" and Follow-ups).
+  packages that the replaced kernel removed. The SBOM follows the approved plan; the
+  pool check (see "Checking that the pool installs") fails the build where apt would
+  install a package or version that is not in it. The check also runs the other way:
+  every planned package must be among the ones apt would install, so a build fails
+  when apt meets a dependency another way (an alternative) and leaves a planned
+  package out, instead of listing it in the SBOM. Packages that the overlay layer
+  installs itself are not part of this comparison, because the installer does not
+  select them.
 - **No DKMS support (Ubuntu 24.04.5 and later).** The overlay ISO flow does not build
   DKMS kernel modules. `systemConfig.dkms` is applied only to RAW builds, so the ISO
   build **rejects** `systemConfig.dkms.enabled: true` (in template validation, so
@@ -410,6 +448,39 @@ trusted CA for that download only).
   the file's origin, and should set `sha256` too. Use the official Ubuntu ISO, and
   run the build in a disposable VM or CI runner, not on a shared host. Running an untrusted ISO would need real isolation (for example
   a throwaway VM per build), which this ADR does not provide.
+- Everything the overlay reads from the ISO is read through the same confined walk:
+  the layer files named in the catalog (a plain file name, a regular file on the ISO),
+  the catalog, the checksum list, the package indexes, `Release` and the package files
+  the pool already has. A package the pool already lists is skipped only after the file
+  on the media is checked to be the downloaded, verified one. The suite from
+  `cdrom.sources` must be a plain name, and the staging writer refuses a path outside
+  the staging tree. A file written into the layer's root replaces whatever the layer
+  holds at that name (a link, a FIFO, a device node) through a temporary file and a
+  rename, instead of opening it. The `/cdrom` bind of the pool check replaces a link at
+  that name rather than mounting through it.
+- The build checks what it can before it touches the ISO: the host tools `xorriso` and
+  `mksquashfs` (the overlay does not install host dependencies, so a missing one is
+  named with its package). `gpg` and `dpkg-deb` are needed only when packages are
+  added, and they are checked later, when the pool is staged and signed, so a missing
+  one stops the build after the ISO has been downloaded and mounted. Before that, for every
+  `additionalFiles` download, it checks that the `tokenEnv` variable is set (the usual mistake
+  is `sudo` without `-E`) and the `caCert` file is readable. An `additionalFiles`
+  entry that overlaps a download of the same stage (the same `final`, or a path inside
+  an unpacked directory) is refused, because downloads are applied after the local
+  files of the stage. Two downloads of the same stage that name the same `final` are
+  allowed: they are applied in the order the template lists them, and the later one
+  replaces the earlier.
+- An ISO whose suite carries an `InRelease` file is refused when the overlay changes
+  the pool index: apt prefers it to `Release` and `Release.gpg`, so one left on the
+  media would describe the old index. When the pool stays as it is (every planned
+  archive is already on the media identically, or the overlay only adds files), the
+  `InRelease` is accepted. Stock Ubuntu 26.04.1 media have none.
+- Two builds of the same target and system configuration name share one work
+  directory. A build takes an exclusive lock on a file kept beside the work directory's parent
+  (`<parent of the work directory>.locks/<work directory name>.lock`; `<work directory>.lock`
+  can be another build's own work directory) before it clears anything, and holds it until the mounts are gone, so a second build
+  stops with a message instead of unmounting the first one's mounts as stale ones. The
+  kernel drops the lock when the process ends, so a killed build leaves nothing to clear.
 - A build that was killed leaves its mounts behind. Before the work directory is
   deleted, the mounts under it are unmounted, and the build stops without deleting
   anything if one cannot be. The session's mounts are also registered with the
@@ -421,7 +492,7 @@ trusted CA for that download only).
   as `install` does, and never written through, because an absolute link target would
   name a path on the host. The link is removed only after the checksum has been
   verified, and an archive is refused when its destination is a link.
-- The shell allowlist gains `dpkg-deb`, `mksquashfs` and `unsquashfs`. `gpg`,
+- The shell allowlist gains `dpkg-deb` and `mksquashfs`. `gpg`,
   `gpgconf`, `xorriso`, `mount` and `umount` were already allowed.
 - The ISO's mount points and the overlayfs options are validated against a strict
   character set before use.
@@ -489,13 +560,6 @@ remote mount of the ISO through vPro.
   The existing `-k <version>` build, the module checks and the signing code in
   `internal/image/imageos` can be reused; modules needed to boot also have to reach
   the initramfs. Until then the build rejects `systemConfig.dkms`.
-- Make the pool check compare what apt would install with the approved plan. The
-  simulation (`apt-get -s install`) lists every package it would install or upgrade
-  and its version; the stage would reject any package or version that is not in the
-  plan, and name it. The alternative is to pin every planned install and upgrade in
-  `autoinstall.yaml`, not only the requested packages, which makes the list long and
-  leaves nothing for apt to choose. Until then the ADR's statement stands: the check
-  proves the pins install, not that the result equals the plan.
 - Sign the replacement kernel for Secure Boot (or document the key enrolment flow
   for the image owner), and test the installed system with Secure Boot enforcing.
 - Fetch each download once per build: the resolver prepares local repositories
