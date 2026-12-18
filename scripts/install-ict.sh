@@ -179,7 +179,7 @@ if [[ "${prerequisites}" == true ]]; then
     # through even as root, and the disk, filesystem and signing tools a minimal
     # image or container may lack. A package the distribution release does not have is
     # reported and skipped.
-    apt_install_available sudo mmdebstrap dosfstools mtools xorriso qemu-utils \
+    apt_install_available sudo mmdebstrap dosfstools mtools xorriso squashfs-tools qemu-utils \
         systemd-ukify grub-common cryptsetup sbsigntool debian-archive-keyring \
         systemd-boot-efi dpkg-dev \
         fdisk parted gdisk e2fsprogs xfsprogs cloud-guest-utils cpio gnupg openssl curl wget xz-utils zstd

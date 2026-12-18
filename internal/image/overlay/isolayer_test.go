@@ -1,0 +1,651 @@
+package overlay
+
+import (
+	"crypto/md5"
+	"encoding/hex"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
+	"gopkg.in/yaml.v3"
+
+	"github.com/open-edge-platform/image-composer-tool/internal/config"
+)
+
+const testArmoredKey = `-----BEGIN PGP PUBLIC KEY BLOCK-----
+Comment: test
+
+mDMEawmMbhYJKwYBBAHaRw8BAQdA
+=Prdy
+-----END PGP PUBLIC KEY BLOCK-----
+`
+
+const canonicalCdromSources = `Types: deb
+URIs: file:///cdrom
+Suites: resolute
+Components: main restricted
+Check-Date: no
+Signed-By:
+ -----BEGIN PGP PUBLIC KEY BLOCK-----
+ .
+ mDMEao6BrBYJKwYBBAHaRw8B
+ =Prdy
+ -----END PGP PUBLIC KEY BLOCK-----
+`
+
+func TestCdromSourcesWithKeyReplacesOnlyTheKey(t *testing.T) {
+	t.Parallel()
+	got := cdromSourcesWithKey(canonicalCdromSources, testArmoredKey)
+	for _, keep := range []string{"Types: deb\n", "URIs: file:///cdrom\n", "Suites: resolute\n", "Components: main restricted\n", "Check-Date: no\n"} {
+		if !strings.Contains(got, keep) {
+			t.Errorf("field %q was lost:\n%s", keep, got)
+		}
+	}
+	if strings.Contains(got, "mDMEao6BrBYJ") {
+		t.Errorf("the old key survived:\n%s", got)
+	}
+	if !strings.Contains(got, " mDMEawmMbhYJKwYBBAHaRw8BAQdA\n") || !strings.HasSuffix(got, " -----END PGP PUBLIC KEY BLOCK-----\n") {
+		t.Errorf("the new key is missing or malformed:\n%s", got)
+	}
+	if strings.Count(got, "Signed-By:") != 1 {
+		t.Errorf("want exactly one Signed-By field:\n%s", got)
+	}
+	if !strings.Contains(got, " .\n") {
+		t.Errorf("the blank line in the armored key must be written as ' .':\n%s", got)
+	}
+	if strings.Contains(got, "Comment:") {
+		t.Errorf("armor headers must be dropped from an inline key:\n%s", got)
+	}
+}
+
+func TestCdromSourcesWithKeyKeepsFieldsAfterTheKey(t *testing.T) {
+	t.Parallel()
+	existing := "Types: deb\nSigned-By:\n -----BEGIN-----\n old\n -----END-----\nURIs: file:///cdrom\n"
+	got := cdromSourcesWithKey(existing, testArmoredKey)
+	if !strings.Contains(got, "URIs: file:///cdrom\n") || strings.Contains(got, " old\n") {
+		t.Fatalf("got:\n%s", got)
+	}
+}
+
+func TestPoolSuite(t *testing.T) {
+	t.Parallel()
+	iso := t.TempDir()
+	if got, err := poolSuite(iso, canonicalCdromSources); err != nil || got != "resolute" {
+		t.Fatalf("from cdrom.sources: %q, %v", got, err)
+	}
+	if _, err := poolSuite(iso, ""); err == nil {
+		t.Fatal("no cdrom.sources and no dists must be an error")
+	}
+	for _, s := range []string{"noble"} {
+		if err := os.MkdirAll(filepath.Join(iso, "dists", s), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(iso, "dists", s, "Release"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := poolSuite(iso, ""); err != nil || got != "noble" {
+		t.Fatalf("from dists: %q, %v", got, err)
+	}
+	if err := os.MkdirAll(filepath.Join(iso, "dists", "resolute"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(iso, "dists", "resolute", "Release"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := poolSuite(iso, ""); err == nil {
+		t.Fatal("two suites and no cdrom.sources is ambiguous and must be an error")
+	}
+}
+
+func TestPoolSuiteIgnoresTheStableAndUnstableLinks(t *testing.T) {
+	t.Parallel()
+	iso := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(iso, "dists", "resolute"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(iso, "dists", "resolute", "Release"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A real Ubuntu pool carries these two links to the suite.
+	for _, link := range []string{"stable", "unstable"} {
+		if err := os.Symlink("resolute", filepath.Join(iso, "dists", link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := poolSuite(iso, ""); err != nil || got != "resolute" {
+		t.Fatalf("poolSuite = %q, %v; the links are not extra suites", got, err)
+	}
+}
+
+func TestGrubDropIn(t *testing.T) {
+	t.Parallel()
+	if got := grubDropIn(nil); got != "" {
+		t.Errorf("nil policy = %q", got)
+	}
+	if got := grubDropIn(&config.OverlayPolicy{}); got != "" {
+		t.Errorf("empty policy = %q", got)
+	}
+	got := grubDropIn(&config.OverlayPolicy{KernelCmdline: "quiet xe.max_vfs=7", GrubDefault: "Advanced options for Ubuntu>Ubuntu, with Linux 7.3-intel"})
+	for _, want := range []string{`GRUB_CMDLINE_LINUX="quiet xe.max_vfs=7"` + "\n", `GRUB_DEFAULT="Advanced options for Ubuntu>Ubuntu, with Linux 7.3-intel"` + "\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	only := grubDropIn(&config.OverlayPolicy{GrubDefault: "0"})
+	if strings.Contains(only, "GRUB_CMDLINE_LINUX") {
+		t.Errorf("a setting the policy does not set must not be written:\n%s", only)
+	}
+}
+
+func TestRenderAutoinstall(t *testing.T) {
+	t.Parallel()
+	out, err := renderAutoinstall("ubuntu-desktop-minimal-nvl", "linux-image-7.3-intel", []string{"a=1", "b=2"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Version int
+		Source  struct{ ID string }
+		Kernel  struct{ Package string }
+		Pkgs    []string `yaml:"packages"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Version != 1 || doc.Source.ID != "ubuntu-desktop-minimal-nvl" || doc.Kernel.Package != "linux-image-7.3-intel" || len(doc.Pkgs) != 2 {
+		t.Fatalf("doc = %+v\n%s", doc, out)
+	}
+	noKernel, err := renderAutoinstall("s", "", nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(noKernel), "kernel") || strings.Contains(string(noKernel), "packages") {
+		t.Fatalf("empty sections must be omitted:\n%s", noKernel)
+	}
+	// The desktop installer takes a partial file as it is.
+	if strings.Contains(string(out), "interactive-sections") {
+		t.Fatalf("a desktop autoinstall must not set interactive-sections:\n%s", out)
+	}
+}
+
+// The live-server installer rejects a partial autoinstall file ("neither identity
+// nor user-data provided") unless the sections are interactive.
+func TestRenderAutoinstallServerIsInteractive(t *testing.T) {
+	t.Parallel()
+	out, err := renderAutoinstall("ubuntu-server-ict", "linux-image-7.3-intel", []string{"hello=2.10-5build1"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Interactive []string `yaml:"interactive-sections"`
+		Source      struct{ ID string }
+		Pkgs        []string `yaml:"packages"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Interactive) != 1 || doc.Interactive[0] != "*" || doc.Source.ID != "ubuntu-server-ict" || len(doc.Pkgs) != 1 {
+		t.Fatalf("doc = %+v\n%s", doc, out)
+	}
+}
+
+func installPlan() *ResolutionPlan {
+	return &ResolutionPlan{
+		Seed: []string{"hello", "build-essential_12.12ubuntu2", "libva*", "linux-image-*-intel", "linux-headers-7.3-intel", "gone"},
+		ToInstall: []ResolvedPackage{
+			{Name: "hello", Version: "2.10-5build1"},
+			{Name: "build-essential", Version: "12.12ubuntu2"},
+			{Name: "libva2", Version: "2.24.1"},
+			{Name: "libva-drm2", Version: "2.24.1"},
+			{Name: "linux-image-7.3-intel", Version: "261014t080608z-resolute1"},
+			{Name: "linux-headers-7.3-intel", Version: "261014t080608z-resolute1"},
+			{Name: "libdependency1", Version: "9"}, // a dependency, not requested
+		},
+	}
+}
+
+func TestPoolInstallSet(t *testing.T) {
+	t.Parallel()
+	template := &config.ImageTemplate{OverlayPolicy: &config.OverlayPolicy{
+		ReplaceKernel: &config.ReplaceKernel{Package: "linux-image-*-intel"},
+	}}
+	kernel, pkgs := poolInstallSet(template, installPlan(), nil)
+	if kernel != "linux-image-7.3-intel=261014t080608z-resolute1" {
+		t.Errorf("kernel = %q, want the glob resolved to the concrete package, pinned to its version", kernel)
+	}
+	want := []string{
+		"build-essential=12.12ubuntu2",
+		"hello=2.10-5build1",
+		"libva-drm2=2.24.1",
+		"libva2=2.24.1",
+		"linux-headers-7.3-intel=261014t080608z-resolute1",
+	}
+	if strings.Join(pkgs, ",") != strings.Join(want, ",") {
+		t.Errorf("packages = %v, want %v (sorted pins, the kernel and dependencies left out)", pkgs, want)
+	}
+}
+
+func TestPoolInstallSetWithoutAKernelSwap(t *testing.T) {
+	t.Parallel()
+	kernel, pkgs := poolInstallSet(&config.ImageTemplate{}, installPlan(), nil)
+	if kernel != "" {
+		t.Errorf("kernel = %q, want none", kernel)
+	}
+	found := false
+	for _, p := range pkgs {
+		found = found || strings.HasPrefix(p, "linux-image-7.3-intel=")
+	}
+	if !found {
+		t.Errorf("without replaceKernel the kernel package is an ordinary requested package: %v", pkgs)
+	}
+}
+
+func TestUpdateMD5Sums(t *testing.T) {
+	t.Parallel()
+	stage := t.TempDir()
+	for rel, content := range map[string]string{"casper/install-sources.yaml": "new catalog", "autoinstall.yaml": "ai"} {
+		if err := os.MkdirAll(filepath.Join(stage, filepath.Dir(rel)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(stage, rel), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	existing := "d41d8cd98f00b204e9800998ecf8427e  ./.disk/base_installable\n" +
+		"00000000000000000000000000000000  ./casper/install-sources.yaml\n"
+	out, err := updateMD5Sums([]byte(existing), stage, []string{"casper/install-sources.yaml", "autoinstall.yaml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := func(s string) string { m := md5.Sum([]byte(s)); return hex.EncodeToString(m[:]) }
+	want := "d41d8cd98f00b204e9800998ecf8427e  ./.disk/base_installable\n" +
+		sum("new catalog") + "  ./casper/install-sources.yaml\n" +
+		sum("ai") + "  ./autoinstall.yaml\n"
+	if string(out) != want {
+		t.Fatalf("md5sum.txt =\n%s\nwant\n%s", out, want)
+	}
+	if _, err := updateMD5Sums([]byte(existing), stage, []string{"missing"}); err == nil {
+		t.Fatal("a file that was not staged must be an error")
+	}
+}
+
+// A replacement kernel the baseline already has is not in the install set, but the
+// catalog and autoinstall must still name it.
+func TestPoolInstallSetNamesAReplacementKernelTheBaselineAlreadyHas(t *testing.T) {
+	t.Parallel()
+	template := &config.ImageTemplate{OverlayPolicy: &config.OverlayPolicy{
+		ReplaceKernel: &config.ReplaceKernel{Package: "linux-image-7.0.0-30-generic"},
+	}}
+	plan := &ResolutionPlan{}
+	if kernel, _ := poolInstallSet(template, plan, nil); kernel != "" {
+		t.Fatalf("kernel = %q without a report, want none", kernel)
+	}
+	report := &PreflightReport{ReplacementKernels: []string{"linux-image-7.0.0-30-generic"}}
+	if kernel, _ := poolInstallSet(template, plan, report); kernel != "linux-image-7.0.0-30-generic" {
+		t.Errorf("kernel = %q, want the preflight's replacement kernel", kernel)
+	}
+	ambiguous := &PreflightReport{ReplacementKernels: []string{"a", "b"}}
+	if kernel, _ := poolInstallSet(template, plan, ambiguous); kernel != "" {
+		t.Errorf("kernel = %q, want none when the preflight found several", kernel)
+	}
+}
+
+// A glob such as "linux-*" matches the headers and tools too, and the one that sorts
+// first is not the bootable kernel the preflight chose.
+func TestPoolInstallSetUsesThePreflightKernelWhenTheGlobMatchesMore(t *testing.T) {
+	t.Parallel()
+	template := &config.ImageTemplate{OverlayPolicy: &config.OverlayPolicy{
+		ReplaceKernel: &config.ReplaceKernel{Package: "linux-*-7.3-intel"},
+	}}
+	plan := &ResolutionPlan{
+		Seed: []string{"linux-*-7.3-intel"},
+		ToInstall: []ResolvedPackage{
+			{Name: "linux-headers-7.3-intel", Version: "1"},
+			{Name: "linux-image-7.3-intel", Version: "1"},
+		},
+	}
+	report := &PreflightReport{ReplacementKernels: []string{"linux-image-7.3-intel"}}
+	if kernel, _ := poolInstallSet(template, plan, report); kernel != "linux-image-7.3-intel=1" {
+		t.Errorf("kernel = %q, want the bootable kernel image, not the headers", kernel)
+	}
+}
+
+// A request for a virtual name is installed by the package that provides it.
+func TestPoolInstallSetPinsTheProviderOfAVirtualRequest(t *testing.T) {
+	t.Parallel()
+	plan := &ResolutionPlan{
+		Seed: []string{"mail-transport-agent", "editor"},
+		ToInstall: []ResolvedPackage{
+			{Name: "postfix", Version: "3.9", Provides: []string{"mail-transport-agent"}},
+			{Name: "nano", Version: "8", Provides: []string{"editor"}},
+			{Name: "vim-tiny", Version: "9", Provides: []string{"editor"}},
+		},
+	}
+	_, pkgs := poolInstallSet(&config.ImageTemplate{}, plan, nil)
+	// "editor" has two providers: nothing is guessed for it.
+	if strings.Join(pkgs, ",") != "postfix=3.9" {
+		t.Errorf("packages = %v, want only the single provider's pin", pkgs)
+	}
+}
+
+func TestUpdateMD5SumsReplacesAnEntryWrittenWithoutThePrefix(t *testing.T) {
+	t.Parallel()
+	stage := t.TempDir()
+	if err := os.WriteFile(filepath.Join(stage, "a.txt"), []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := updateMD5Sums([]byte("00000000000000000000000000000000  a.txt\n"), stage, []string{"a.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(out), "a.txt"); got != 1 {
+		t.Fatalf("md5sum.txt has %d entries for a.txt, want one:\n%s", got, out)
+	}
+	if strings.Contains(string(out), "00000000000000000000000000000000") {
+		t.Fatalf("the stale checksum was kept:\n%s", out)
+	}
+}
+
+func TestCheckPoolRequestsRefusesAVirtualRequestWithSeveralProviders(t *testing.T) {
+	t.Parallel()
+	plan := &ResolutionPlan{
+		Seed: []string{"mail-transport-agent", "editor"},
+		ToInstall: []ResolvedPackage{
+			{Name: "postfix", Provides: []string{"mail-transport-agent"}},
+			{Name: "nano", Provides: []string{"editor"}},
+			{Name: "vim-tiny", Provides: []string{"editor"}},
+		},
+	}
+	err := checkPoolRequests(plan)
+	if err == nil || !strings.Contains(err.Error(), "editor (provided by nano, vim-tiny)") || strings.Contains(err.Error(), "mail-transport-agent") {
+		t.Fatalf("err = %v, want only the ambiguous request named", err)
+	}
+	plan.Seed = []string{"mail-transport-agent"}
+	if err := checkPoolRequests(plan); err != nil {
+		t.Errorf("one provider is not ambiguous: %v", err)
+	}
+}
+
+func TestRequestedArchIgnoresAVersionPin(t *testing.T) {
+	t.Parallel()
+	for token, want := range map[string]string{"libfoo:i386_1.2-1": "i386", "libfoo:i386": "i386", "libfoo_1:2.0": "", "libfoo": ""} {
+		if got := requestedArch(token); got != want {
+			t.Errorf("requestedArch(%q) = %q, want %q", token, got, want)
+		}
+	}
+}
+
+func TestPoolInstallSetKeepsEachArchitectureOfAPackage(t *testing.T) {
+	t.Parallel()
+	plan := &ResolutionPlan{
+		Seed: []string{"libfoo:amd64", "libfoo:i386", "hello"},
+		ToInstall: []ResolvedPackage{
+			{Name: "libfoo", Version: "1.0", Arch: "amd64"},
+			{Name: "libfoo", Version: "1.0", Arch: "i386"},
+			{Name: "hello", Version: "2", Arch: "amd64"},
+		},
+	}
+	_, pkgs := poolInstallSet(&config.ImageTemplate{}, plan, nil)
+	want := "hello=2,libfoo:amd64=1.0,libfoo:i386=1.0"
+	if strings.Join(pkgs, ",") != want {
+		t.Fatalf("pins = %v, want %s", pkgs, want)
+	}
+	// A request for one architecture names only that one.
+	plan.Seed = []string{"libfoo:i386"}
+	if _, pkgs := poolInstallSet(&config.ImageTemplate{}, plan, nil); strings.Join(pkgs, ",") != "libfoo:i386=1.0" {
+		t.Fatalf("pins = %v, want the i386 package only, named with its architecture", pkgs)
+	}
+}
+
+// With several stanzas the blank line between them has to survive, and each stanza
+// gets the build's key.
+func TestCdromSourcesWithKeyKeepsEveryStanza(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nURIs: cdrom:[x]/\nSuites: resolute\nSigned-By:\n OLD\n KEY\n\n# another source\n\nTypes: deb\nURIs: file:///other\nSuites: other\nsigned-by: /usr/share/keyrings/x.gpg\n"
+	got := cdromSourcesWithKey(in, "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nNEW\n-----END PGP PUBLIC KEY BLOCK-----\n")
+	if strings.Contains(got, "OLD") || strings.Contains(got, "x.gpg") {
+		t.Errorf("an old Signed-By was kept:\n%s", got)
+	}
+	if n := strings.Count(got, "Signed-By:"); n != 2 {
+		t.Errorf("Signed-By appears %d times, want once per stanza:\n%s", n, got)
+	}
+	if !strings.Contains(got, "Suites: resolute\nSigned-By:") || !strings.Contains(got, "\n\n# another source\n\nTypes: deb\nURIs: file:///other") {
+		t.Errorf("the stanzas were merged or changed:\n%s", got)
+	}
+}
+
+func TestSuiteFromCdromSourcesIsCaseInsensitiveAndReadsAFoldedValue(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"Types: deb\nsuites: noble\n":           "noble",
+		"Types: deb\nSuites:\n resolute main\n": "resolute",
+		"Types: deb\n Suites: nope\n":           "",
+	} {
+		if got := suiteFromCdromSources(in); got != want {
+			t.Errorf("suiteFromCdromSources(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestUpdateMD5SumsHandlesAnEmptyFileAndCRLF(t *testing.T) {
+	t.Parallel()
+	stage := t.TempDir()
+	if err := os.WriteFile(filepath.Join(stage, "a"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := updateMD5Sums(nil, stage, []string{"a"})
+	if err != nil || strings.HasPrefix(string(out), "\n") {
+		t.Fatalf("an empty md5sum.txt gave %q, %v", out, err)
+	}
+	out, err = updateMD5Sums([]byte("0  ./a\r\n1  ./b\r\n"), stage, []string{"a"})
+	if err != nil || strings.Contains(string(out), "\r") || strings.Count(string(out), "./a") != 1 {
+		t.Fatalf("a CRLF md5sum.txt gave %q, %v", out, err)
+	}
+}
+
+// A pool that carries two versions of the kernel must not decide which is installed.
+func TestPoolInstallSetPinsTheReplacementKernelToTheVersionThePlanChose(t *testing.T) {
+	t.Parallel()
+	template := &config.ImageTemplate{OverlayPolicy: &config.OverlayPolicy{
+		ReplaceKernel: &config.ReplaceKernel{Package: "linux-image-7.3-intel_1"},
+	}}
+	plan := &ResolutionPlan{
+		Seed:      []string{"linux-image-7.3-intel_1"},
+		ToInstall: []ResolvedPackage{{Name: "linux-image-7.3-intel", Version: "1"}},
+	}
+	report := &PreflightReport{ReplacementKernels: []string{"linux-image-7.3-intel"}}
+	kernel, pkgs := poolInstallSet(template, plan, report)
+	if kernel != "linux-image-7.3-intel=1" {
+		t.Errorf("kernel = %q, want the version pin", kernel)
+	}
+	if len(pkgs) != 0 {
+		t.Errorf("packages = %v, the kernel is requested once, as the kernel", pkgs)
+	}
+}
+
+func TestCdromSourcesWithKeyIgnoresCommentsInsideTheKey(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nSigned-By:\n -----BEGIN PGP PUBLIC KEY BLOCK-----\n# a comment apt ignores\n OLDKEYLINE\n -----END PGP PUBLIC KEY BLOCK-----\nSuites: resolute\n"
+	got := cdromSourcesWithKey(in, "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nNEW\n-----END PGP PUBLIC KEY BLOCK-----\n")
+	if strings.Contains(got, "OLDKEYLINE") || strings.Contains(got, "a comment apt ignores") {
+		t.Fatalf("part of the old key survived:\n%s", got)
+	}
+	if !strings.Contains(got, "Types: deb\nSuites: resolute\n") || !strings.Contains(got, "NEW") {
+		t.Fatalf("the other fields or the new key are missing:\n%s", got)
+	}
+}
+
+func TestSuiteFromCdromSourcesSkipsCommentsInAFoldedValue(t *testing.T) {
+	t.Parallel()
+	for name, in := range map[string]string{
+		"comment first":   "Types: deb\nSuites:\n# suite comment\n noble\n",
+		"several":         "Suites:\n# one\n# two\n noble updates\nTypes: deb\n",
+		"after the field": "Types: deb\nSuites:\n noble\n# trailing\n",
+	} {
+		if got := suiteFromCdromSources(in); got != "noble" {
+			t.Errorf("%s: suite = %q, want noble", name, got)
+		}
+	}
+	// An empty field does not take the value of the field after it.
+	if got := suiteFromCdromSources("Suites:\nTypes: deb\n"); got != "" {
+		t.Errorf("suite = %q, want none", got)
+	}
+}
+
+func TestPoolInstallSetKeepsTheArchitectureWhenARequestOverlapsAGlob(t *testing.T) {
+	t.Parallel()
+	plan := &ResolutionPlan{
+		ToInstall: []ResolvedPackage{{Name: "libfoo", Version: "1", Arch: "i386"}},
+	}
+	for _, seed := range [][]string{{"lib*", "libfoo:i386"}, {"libfoo:i386", "lib*"}} {
+		plan.Seed = seed
+		if _, pkgs := poolInstallSet(&config.ImageTemplate{}, plan, nil); strings.Join(pkgs, ",") != "libfoo:i386=1" {
+			t.Errorf("seed %v: pins = %v, want libfoo:i386=1", seed, pkgs)
+		}
+	}
+}
+
+func TestProvidersOfFiltersByTheRequestedArchitecture(t *testing.T) {
+	t.Parallel()
+	plan := &ResolutionPlan{
+		Seed: []string{"libfoo-abi:i386"},
+		ToInstall: []ResolvedPackage{
+			{Name: "libfoo1", Version: "1", Arch: "amd64", Provides: []string{"libfoo-abi"}},
+			{Name: "libfoo1", Version: "1", Arch: "i386", Provides: []string{"libfoo-abi"}},
+		},
+	}
+	if err := checkPoolRequests(plan); err != nil {
+		t.Fatalf("the i386 request has one provider: %v", err)
+	}
+	if _, pkgs := poolInstallSet(&config.ImageTemplate{}, plan, nil); strings.Join(pkgs, ",") != "libfoo1:i386=1" {
+		t.Errorf("pins = %v, want the i386 provider only", pkgs)
+	}
+	// Without an architecture both providers still make the request ambiguous.
+	plan.Seed = []string{"libfoo-abi"}
+	if err := checkPoolRequests(plan); err == nil {
+		t.Error("two providers of an unqualified request were accepted")
+	}
+}
+
+func TestRequestedArchReadsAFileNameStyleRequest(t *testing.T) {
+	t.Parallel()
+	for token, want := range map[string]string{
+		"libfoo_1.0_i386":        "i386",
+		"libfoo_1.0-1_amd64":     "amd64",
+		"libfoo_1.0":             "",
+		"libfoo":                 "",
+		"libfoo:i386":            "i386",
+		"libfoo:i386_1.0":        "i386",
+		"libfoo=1:2.0":           "",
+		"libfoo_1:2.0_i386":      "i386",
+		"libfoo_1.0_Not An Arch": "",
+	} {
+		if got := requestedArch(token); got != want {
+			t.Errorf("requestedArch(%q) = %q, want %q", token, got, want)
+		}
+	}
+	plan := &ResolutionPlan{
+		Seed:      []string{"libfoo_1.0_i386"},
+		ToInstall: []ResolvedPackage{{Name: "libfoo", Version: "1.0", Arch: "i386"}},
+	}
+	if _, pkgs := poolInstallSet(&config.ImageTemplate{}, plan, nil); strings.Join(pkgs, ",") != "libfoo:i386=1.0" {
+		t.Errorf("pins = %v, want libfoo:i386=1.0", pkgs)
+	}
+}
+
+func TestUpdateMD5SumsKeepsTheBinaryMarker(t *testing.T) {
+	t.Parallel()
+	stage := t.TempDir()
+	if err := os.WriteFile(filepath.Join(stage, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := "00000000000000000000000000000000 *./a.txt\n11111111111111111111111111111111  ./other\n"
+	out, err := updateMD5Sums([]byte(old), stage, []string{"a.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != 2 || !strings.HasSuffix(lines[0], " *./a.txt") || strings.HasPrefix(lines[0], "0000") || lines[1] != "11111111111111111111111111111111  ./other" {
+		t.Fatalf("manifest = %q, want a.txt replaced in place with its marker and no second entry", lines)
+	}
+}
+
+// The resolver takes "python3" for python3.10 when nothing is named python3.
+func TestPoolInstallSetInstallsTheVersionedPackageARequestResolvedTo(t *testing.T) {
+	t.Parallel()
+	plan := &ResolutionPlan{
+		Seed: []string{"python3"},
+		ToInstall: []ResolvedPackage{
+			{Name: "python3.10", Version: "3.10.6-1"},
+			{Name: "python3.10-minimal", Version: "3.10.6-1"},
+			{Name: "login.defs", Version: "1"},
+		},
+	}
+	if _, pkgs := poolInstallSet(&config.ImageTemplate{}, plan, nil); strings.Join(pkgs, ",") != "python3.10=3.10.6-1" {
+		t.Errorf("pins = %v, want python3.10 only", pkgs)
+	}
+	// Two candidates: nothing is guessed.
+	plan.ToInstall = append(plan.ToInstall, ResolvedPackage{Name: "python3.11", Version: "3.11.1-1"})
+	if _, pkgs := poolInstallSet(&config.ImageTemplate{}, plan, nil); len(pkgs) != 0 {
+		t.Errorf("pins = %v, want none for an ambiguous request", pkgs)
+	}
+}
+
+// The omission warning is for a request nothing installs; a request the dotted-name
+// fallback resolved is installed, so it must not be reported as missing.
+func TestPoolInstallSetWarnsOnlyForARequestNothingInstalls(t *testing.T) {
+	logs := captureOverlayLog(t)
+	plan := &ResolutionPlan{
+		Seed:           []string{"python3", "ghost", "bash:amd64", "bash_5.2"},
+		ToInstall:      []ResolvedPackage{{Name: "python3.10", Version: "3.10.6-1"}},
+		AlreadyPresent: []string{"bash"},
+	}
+	_, pkgs := poolInstallSet(&config.ImageTemplate{}, plan, nil)
+	if strings.Join(pkgs, ",") != "python3.10=3.10.6-1" {
+		t.Fatalf("pins = %v", pkgs)
+	}
+	out := logs()
+	if strings.Contains(out, `"python3"`) {
+		t.Errorf("the resolved request python3 was reported as missing:\n%s", out)
+	}
+	if strings.Contains(out, `"bash`) {
+		t.Errorf("a request the baseline already satisfies was reported as missing:\n%s", out)
+	}
+	if !strings.Contains(out, `"ghost"`) {
+		t.Errorf("a request nothing installs was not reported:\n%s", out)
+	}
+}
+
+// captureOverlayLog routes the package's log to a buffer. It swaps a package
+// variable, so a test that uses it must not be parallel.
+func captureOverlayLog(t *testing.T) func() string {
+	t.Helper()
+	core, logs := observer.New(zapcore.DebugLevel)
+	orig := log
+	log = zap.New(core).Sugar()
+	t.Cleanup(func() { log = orig })
+	return func() string {
+		var b strings.Builder
+		for _, e := range logs.All() {
+			b.WriteString(e.Message + "\n")
+		}
+		return b.String()
+	}
+}
+
+// The overlay's files are joined under the staging tree and the ISO root, so each
+// path must be relative, clean and stay inside it.
+func TestOverlayFilePathsStayInsideTheTree(t *testing.T) {
+	t.Parallel()
+	for _, rel := range []string{isoCdromSourcesRel, isoTrustedKeyRel, isoGrubDropInRel, isoAutoinstallRel, isoMD5SumsRel} {
+		if !filepath.IsLocal(rel) || path.Clean(rel) != rel {
+			t.Errorf("%q is not a clean path inside the tree", rel)
+		}
+	}
+}
