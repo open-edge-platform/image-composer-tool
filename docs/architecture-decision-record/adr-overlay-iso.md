@@ -2,7 +2,9 @@
 
 **Status**: Proposed
 **Date**: 2026-11-27
-**Updated**: 2026-12-10 — adds the preflight kernel rules (a declared second kernel,
+**Updated**: 2026-12-14 — adds the licensing and delivery model, how the installer
+formats were established, and how ICT qualifies and sustains the supported Ubuntu
+releases. 2026-12-10 — adds the preflight kernel rules (a declared second kernel,
 and a check on `grubDefault`), the same destination rule for local and downloaded
 files, the Ubuntu 24.04 and 26.04 test results, the RAW-payload installer in
 the alternatives, and that DKMS is not supported.
@@ -426,6 +428,105 @@ trusted CA for that download only).
 - The ISO's mount points and the overlayfs options are validated against a strict
   character set before use.
 
+## Licensing and delivery model
+
+Canonical's [intellectual property policy](https://canonical.com/legal/intellectual-property-policy)
+allows changing Ubuntu "for your own personal use or for your organisation's own
+internal use". It allows redistributing Ubuntu "only where there has been no
+modification to it". A modified version that is redistributed with the Ubuntu
+trademarks needs Canonical's approval; without approval the trademarks have to be
+removed and the binaries rebuilt from source.
+
+The overlay is delivered to fit that policy:
+
+- Intel provides ICT and the platform templates. It does not provide, and does not
+  distribute, any Ubuntu file or any modified Ubuntu ISO.
+- The user gets Canonical's unmodified ISO from Canonical's own download site. A
+  `url` baseline requires a SHA-256 (from Canonical's `SHA256SUMS`), so the build
+  starts only from the ISO Canonical published.
+- The user builds the overlay in their own environment, for their own
+  organisation. The intended use is platform evaluation, functional validation and
+  performance characterisation, not distributing a production operating system.
+
+This has two consequences:
+
+- A built ISO is not handed to another organisation. Building it for a customer, an
+  ODM or a partner is distribution of a modified Ubuntu.
+- Anyone who passes a built ISO on needs Canonical's approval, or has to remove the
+  Ubuntu trademarks and rebuild from source. This is the same rule for them as for
+  any Ubuntu remix.
+
+This section records the intended delivery model and the policy text it relies on.
+It is not a legal opinion. The policy does not define "internal use" and does not
+address distributing a tool that modifies Ubuntu; the model relies on Intel handing
+over no Ubuntu content.
+
+## Qualification and sustaining
+
+### How the formats were established
+
+Canonical does not publish a specification of the installer ISO layout. The formats
+are defined by Canonical's open-source code, and the overlay was built from these
+sources:
+
+- The installer's source code, [canonical/subiquity](https://github.com/canonical/subiquity):
+  the catalog model (`subiquity/models/source.py`), the code that reads
+  `/cdrom/casper/install-sources.yaml`
+  (`subiquity/server/controllers/source.py`), and example catalogs with
+  `type: fsimage-layered` (`examples/sources`).
+- Canonical's [autoinstall reference](https://canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html),
+  which documents `source.id`, `kernel`, `packages` and `interactive-sections`, and
+  [Providing autoinstall configuration](https://canonical-subiquity.readthedocs-hosted.com/en/latest/tutorial/providing-autoinstall.html),
+  which lists the root of the installation medium as a location for
+  `autoinstall.yaml`.
+- Canonical's ISO tool [livefs-editor](https://github.com/ubuntu/livefs-editor),
+  which Canonical's [Image Cookbook](https://ubuntu.com/hardware/docs/image-cookbook/howto/images/customize_installer_image/)
+  recommends for customising installer ISOs. The overlay writes the ISO the same
+  way (`xorriso` with the original boot options replayed) and signs the pool the
+  same way (a one-time ed25519 key and an armored `Release.gpg`). livefs-editor is
+  documented as not a Canonical product.
+- The 24.04 and 26.04.1 ISOs themselves (layer names, catalog, pool, and the
+  `cdrom.sources` file that only 26.04 has), and the QEMU runs under Validation.
+
+The overlay differs from livefs-editor in two ways. It leaves Canonical's layers
+unchanged and adds one layer next to them, registered as a new catalog source;
+livefs-editor edits layers in place and never changes the catalog. It also simulates
+the install of the pinned packages from the pool (it proves the pins can be installed,
+not that apt selects only the planned versions; comparing with the plan is a
+follow-up) and supports approved downgrades.
+The catalog source and the layer name the overlay adds are its own design, not a
+method Canonical documents. The layer stacking itself is curtin's, and was not
+audited line by line.
+
+### Supporting new Ubuntu versions
+
+Because the layout is code-defined and not versioned, ICT qualifies each Ubuntu ISO
+version it supports and does not assume a later one behaves the same:
+
+- Release-specific logic stays in the ISO builder (the `iso*.go` files of the
+  overlay package). The builder reads what the ISO declares at build time: the
+  catalog and its default source, the layer stack, whether the ISO has
+  `cdrom.sources`, and the suite of its pool. An ISO whose layout it does not
+  understand fails the build with a message and is not guessed at.
+- The additive layer keeps Canonical's layers byte for byte and avoids maintaining
+  a downstream installer fork. This limits the exposure to the catalog format and
+  the autoinstall keys; it does not remove it, because the overlay still edits
+  `install-sources.yaml`.
+- A new Ubuntu release or point release is added to the supported list only after
+  the checks below pass on it.
+
+Today those checks are the manual QEMU runs listed under Validation, plus the unit
+tests. An automated regression suite is a follow-up. For each supported ISO it has
+to check that:
+
+- the ISO boots as a CD and as a USB stick;
+- the installer installs offline from the media;
+- the pool and its signature are valid and the pins install (the pool check passes);
+- the installed package list is the approved plan (this needs the plan comparison
+  listed under Follow-ups, or a check of the installed system);
+- the installed system has the intended kernel and GRUB default;
+- the installed system boots.
+
 ## Validation
 
 Built and tested on the Ubuntu 26.04.1 desktop ISO:
@@ -503,3 +604,7 @@ remote mount of the ISO through vPro.
 - A provider-style adapter per operating system, so that other vendors' ISO formats
   can sit behind the same `ImageBuilder` interface.
 - Flattened layers, to drop a replaced kernel's bytes from the media.
+- An automated regression suite per supported Ubuntu ISO that boots the overlay ISO
+  as a CD and as a USB stick, installs it, and checks the pool, the package list,
+  the kernel and the first boot of the installed system (see
+  [Qualification and sustaining](#qualification-and-sustaining)).
