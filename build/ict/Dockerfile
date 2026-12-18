@@ -141,6 +141,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     qemu-utils \
     qemu-system-x86 \
     xorriso \
+    squashfs-tools \
     sbsigntool \
     \
     # Debian toolchain (mmdebstrap, dpkg-dev, etc.)
