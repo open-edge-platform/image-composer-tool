@@ -3,6 +3,7 @@ package overlay
 import (
 	"fmt"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -53,6 +54,7 @@ const (
 	ruleUnsatisfiedDep       = "unsatisfiable-versioned-dependency"
 	ruleReplaceKernelInvalid = "replaceKernel-no-kernel-installed"
 	ruleReplaceKernelAmbig   = "replaceKernel-ambiguous"
+	ruleGrubDefaultNoKernel  = "grubDefault-names-no-installed-kernel"
 )
 
 // bootloaderPackagePrefixes are package-name prefixes (case-insensitive) that
@@ -84,10 +86,11 @@ var bootloaderPackagePrefixes = []string{
 // userspace kernel-adjacent packages ("linux-libc-dev", "linux-tools-common",
 // "kernel-headers") that carry no boot entry and are safe to upgrade.
 var kernelImagePackagePrefixes = []string{
-	"linux-image",  // Debian/Ubuntu bootable kernel image
-	"kernel-image", // some distros' explicit image package
-	"kernel-core",  // rpm modular kernel: the bootable core
-	"kernel",       // rpm monolithic kernel image ("kernel", "kernel-5.14...")
+	"linux-image",       // Debian/Ubuntu bootable kernel image
+	"linux-intel-image", // Intel mainline kernel builds (linux-intel-image-<ver>-amd64)
+	"kernel-image",      // some distros' explicit image package
+	"kernel-core",       // rpm modular kernel: the bootable core
+	"kernel",            // rpm monolithic kernel image ("kernel", "kernel-5.14...")
 }
 
 // kernelSafeExactNames are kernel-prefixed package names that are NOT bootable
@@ -112,13 +115,15 @@ var kernelSafeExactNames = map[string]bool{
 // -tools names in kernelSafeExactNames) are excluded so a swap never drags them out.
 var kernelFamilyPackagePrefixes = []string{
 	"linux-main-modules",
-	"linux-image",      // Debian/Ubuntu bootable image + the "linux-image-generic" meta
-	"linux-modules",    // per-kernel modules ("linux-modules-6.8.0-40-generic", "-extra")
-	"linux-headers",    // per-kernel headers ("linux-headers-6.8.0-40-generic", "-generic" meta)
-	"linux-generic",    // Ubuntu kernel meta flavour ("linux-generic", "linux-generic-hwe-*")
-	"linux-oem",        // Ubuntu OEM kernel meta flavour
-	"linux-lowlatency", // Ubuntu low-latency kernel meta flavour
-	"kernel",           // rpm "kernel", "kernel-core", "kernel-modules", "kernel-modules-extra"
+	"linux-intel-image",   // Intel mainline kernel images ("linux-intel-image-7.3.4-amd64", "-rt-")
+	"linux-intel-modules", // per-kernel modules of those images
+	"linux-image",         // Debian/Ubuntu bootable image + the "linux-image-generic" meta
+	"linux-modules",       // per-kernel modules ("linux-modules-6.8.0-40-generic", "-extra")
+	"linux-headers",       // per-kernel headers ("linux-headers-6.8.0-40-generic", "-generic" meta)
+	"linux-generic",       // Ubuntu kernel meta flavour ("linux-generic", "linux-generic-hwe-*")
+	"linux-oem",           // Ubuntu OEM kernel meta flavour
+	"linux-lowlatency",    // Ubuntu low-latency kernel meta flavour
+	"kernel",              // rpm "kernel", "kernel-core", "kernel-modules", "kernel-modules-extra"
 }
 
 // PlannedAction is a single classified package operation.
@@ -434,14 +439,15 @@ func EvaluatePreflight(in PreflightInput) *PreflightReport {
 	var replacementKernels []string
 	if in.Policy.ReplaceKernel != nil {
 		replacementKernels = replacementKernelImages(
-			strings.TrimSpace(in.Policy.ReplaceKernel.Package), in.Resolved, in.ResolvedClosure, sliceA)
+			strings.TrimSpace(in.Policy.ReplaceKernel.Package), in.Resolved, in.ResolvedClosure, sliceA,
+			func(img string) bool { return isDeclaredExtraKernel(in.Family, in.Policy, img) })
 	}
 
 	actions := classifyActions(in.Family, sliceA, in.Resolved)
 	actions = append(actions, normalizeSimulatedActions(in.SimulatedActions, sliceA)...)
 	actions = append(actions, classifyUnsatisfiedDeps(in.Family, sliceA, in.Resolved, in.ArtifactDeps)...)
 	actions = append(actions, classifyObsoletions(in.Family, sliceA, in.Obsoletions)...)
-	actions = append(actions, classifyKernelReplacementRemovals(sliceA, in.Resolved, in.ResolvedClosure, in.Policy)...)
+	actions = append(actions, classifyKernelReplacementRemovals(in.Family, sliceA, in.Resolved, in.ResolvedClosure, in.Policy)...)
 
 	// Flag any action that touches a bootloader package so the policy gate can
 	// block bootloader replacement regardless of the other knobs. An
@@ -655,6 +661,9 @@ func EvaluatePreflight(in PreflightInput) *PreflightReport {
 				if isSameKernelBuildComponent(in.Family, chosen, chosenVersion, img, imgVersion) {
 					continue
 				}
+				if isDeclaredExtraKernel(in.Family, in.Policy, img) {
+					continue
+				}
 				extra = append(extra, img)
 			}
 			if len(extra) > 0 {
@@ -666,6 +675,17 @@ func EvaluatePreflight(in PreflightInput) *PreflightReport {
 							chosen, strings.Join(extra, ", ")),
 					},
 					Rule: ruleReplaceKernelAmbig,
+				})
+			}
+			if releases := grubDefaultKernelReleases(in.Family, in.Policy.GrubDefault, in.Resolved, in.ResolvedClosure); len(releases) > 0 {
+				report.Violations = append(report.Violations, PolicyViolation{
+					Action: PlannedAction{
+						Type:    ActionAdd,
+						Package: req,
+						Detail: fmt.Sprintf("overlayPolicy.grubDefault %q does not mention any kernel the build installs (%s); the installed system would ignore it and boot GRUB's own default",
+							in.Policy.GrubDefault, strings.Join(releases, ", ")),
+					},
+					Rule: ruleGrubDefaultNoKernel,
 				})
 			}
 		}
@@ -853,12 +873,13 @@ func classifyObsoletions(family PackageManager, sliceA map[string]BaselinePackag
 // but that is already present in the baseline — and thus absent from ToInstall — is
 // not swept into the removal set. The old baseline kernel family is not in the new
 // kernel's closure, so it is still removed.
-func classifyKernelReplacementRemovals(sliceA map[string]BaselinePackage, resolved, closure []ResolvedPackage, policy config.OverlayPolicy) []PlannedAction {
+func classifyKernelReplacementRemovals(family PackageManager, sliceA map[string]BaselinePackage, resolved, closure []ResolvedPackage, policy config.OverlayPolicy) []PlannedAction {
 	if policy.ReplaceKernel == nil {
 		return nil
 	}
 	replacement := strings.TrimSpace(policy.ReplaceKernel.Package)
-	kernels := replacementKernelImages(replacement, resolved, closure, sliceA)
+	kernels := replacementKernelImages(replacement, resolved, closure, sliceA,
+		func(img string) bool { return isDeclaredExtraKernel(family, policy, img) })
 	if len(kernels) != 1 {
 		return nil
 	}
@@ -1077,6 +1098,11 @@ func isLinuxImageMetaAlias(name string) bool {
 		return false
 	}
 	rest := strings.TrimPrefix(name[len(prefix):], "unsigned-")
+	// A real-time image carries its release after the flavour (linux-image-rt-7.3-intel),
+	// and is as concrete as any other.
+	if r, ok := strings.CutPrefix(rest, "rt-"); ok && r != "" && r[0] >= '0' && r[0] <= '9' {
+		return false
+	}
 	return rest == "" || rest[0] < '0' || rest[0] > '9'
 }
 
@@ -1109,7 +1135,28 @@ func isLinuxImageMetaAlias(name string) bool {
 // combined with a resolved match, since an ordinary same-flavor upgrade would
 // otherwise make the old (not-yet-removed) baseline kernel and the newly resolved one
 // both match the glob and look ambiguous.
-func replacementKernelImages(request string, resolved, closure []ResolvedPackage, sliceA map[string]BaselinePackage) []string {
+// withoutDeclaredExtras drops the kernel images the template declares as extras from the
+// images a meta or family request resolves to: they are in the closure next to the
+// primary image, but are not what the request names. It keeps the list when nothing else
+// is left, and for a request that names its images (a glob or a concrete package) the
+// caller does not apply it, so an ambiguous explicit request is still refused.
+func withoutDeclaredExtras(images []string, declaredExtra func(string) bool) []string {
+	if declaredExtra == nil || len(images) < 2 {
+		return images
+	}
+	var kept []string
+	for _, img := range images {
+		if !declaredExtra(img) {
+			kept = append(kept, img)
+		}
+	}
+	if len(kept) == 0 {
+		return images
+	}
+	return kept
+}
+
+func replacementKernelImages(request string, resolved, closure []ResolvedPackage, sliceA map[string]BaselinePackage, declaredExtra func(string) bool) []string {
 	request = strings.TrimSpace(request)
 	if request == "" {
 		return nil
@@ -1126,14 +1173,14 @@ func replacementKernelImages(request string, resolved, closure []ResolvedPackage
 	if !strings.ContainsAny(request, "*?[") {
 		if isKernelImagePackage(request) {
 			if isLinuxImageMetaAlias(request) {
-				if imgs := kernelImagesIn(resolved, closure); len(imgs) > 0 {
+				if imgs := withoutDeclaredExtras(kernelImagesIn(resolved, closure), declaredExtra); len(imgs) > 0 {
 					return imgs
 				}
 			}
 			return []string{request}
 		}
 		if isKernelFamilyPackage(request) {
-			return kernelImagesIn(resolved, closure)
+			return withoutDeclaredExtras(kernelImagesIn(resolved, closure), declaredExtra)
 		}
 		return nil
 	}
@@ -1653,6 +1700,9 @@ func describeViolation(v PolicyViolation) string {
 	if v.Rule == ruleReplaceKernelAmbig {
 		msg += " (overlayPolicy.replaceKernel.package must resolve to exactly one bootable kernel image; narrow the pattern so it matches a single kernel)"
 	}
+	if v.Rule == ruleGrubDefaultNoKernel {
+		msg += " (write the menu entry of an installed kernel, for example \"Advanced options for Ubuntu>Ubuntu, with Linux <release>\")"
+	}
 	if a.ConflictWith != "" && a.Type == ActionConflict {
 		msg += fmt.Sprintf(" (conflicts with %q)", a.ConflictWith)
 	}
@@ -1660,4 +1710,103 @@ func describeViolation(v PolicyViolation) string {
 		msg += fmt.Sprintf(" (%s)", a.Detail)
 	}
 	return msg
+}
+
+// isDeclaredExtraKernel reports whether img is an extra bootable kernel image the
+// template asked for by name: it is listed in replaceKernel.additionalPackages AND
+// overlayPolicy.grubDefault pins the default boot entry. The exactly-one-kernel rule
+// exists because GRUB defaults to the first entry on the assumption that the chosen
+// replacement is the only new kernel; with an explicit grubDefault that assumption
+// is no longer made, so a second kernel (for example a real-time variant booted from
+// the same menu) is a deliberate choice. A kernel that only arrives as a dependency
+// or through systemConfig.packages is still rejected.
+func isDeclaredExtraKernel(family PackageManager, policy config.OverlayPolicy, img string) bool {
+	// A number or "saved" does not say which kernel boots, so it is no declaration
+	// that a second kernel is wanted.
+	if policy.ReplaceKernel == nil || !grubDefaultIsTitle(policy.GrubDefault) {
+		return false
+	}
+	for _, entry := range policy.ReplaceKernel.AdditionalPackages {
+		if matchReplacementRequest(requestedBaseName(family, entry), img) {
+			return true
+		}
+	}
+	return false
+}
+
+// grubNumericDefault is a GRUB menu index: "0", or "1>2" for a submenu entry.
+var grubNumericDefault = regexp.MustCompile(`^[0-9]+(>[0-9]+)*$`)
+
+// grubDefaultIsTitle reports whether grubDefault names a menu entry by its title:
+// it is set, and is neither a menu index nor "saved".
+func grubDefaultIsTitle(grubDefault string) bool {
+	gd := strings.TrimSpace(grubDefault)
+	return gd != "" && gd != "saved" && !grubNumericDefault.MatchString(gd)
+}
+
+// containsKernelRelease reports whether title mentions rel as a whole release: the
+// release 7.3-intel is not in a title that names 7.3-intel-rt, nor 17.3-intel, nor
+// rt-7.3-intel, which is the release of another kernel image.
+func containsKernelRelease(title, rel string) bool {
+	isRelChar := func(c byte) bool {
+		return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '.' || c == '-' || c == '_' || c == '+'
+	}
+	for from := 0; ; {
+		i := strings.Index(title[from:], rel)
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(rel)
+		if (start == 0 || !isRelChar(title[start-1])) && (end == len(title) || !isRelChar(title[end])) {
+			return true
+		}
+		from = start + 1
+	}
+}
+
+// kernelReleaseLike is a version number such as 7.3 or 6.8.0-41: what a menu entry title
+// carries when it names a particular kernel.
+var kernelReleaseLike = regexp.MustCompile(`[0-9]+\.[0-9]+`)
+
+// grubDefaultNamesARelease reports whether a menu entry title names a kernel release. A
+// title that does not, such as the top-level "Ubuntu" entry, selects an entry GRUB has
+// whatever kernels are installed, so it is not judged against them.
+func grubDefaultNamesARelease(title string) bool { return kernelReleaseLike.MatchString(title) }
+
+// grubDefaultKernelReleases checks overlayPolicy.grubDefault against the kernels the
+// build installs. It returns the releases of those kernels (for the message) when
+// grubDefault is a menu entry title that mentions none of them, and nil when the
+// value is fine or cannot be judged: it is unset, it is a number or "saved", the
+// package family is not apt, or no installed kernel has a release that can be read
+// from its package name. The match is a text match, not a proof that the entry
+// exists: a kernel release is only checked to appear in the title.
+func grubDefaultKernelReleases(family PackageManager, grubDefault string, sets ...[]ResolvedPackage) []string {
+	gd := strings.TrimSpace(grubDefault)
+	if family != PackageManagerAPT || !grubDefaultIsTitle(gd) || !grubDefaultNamesARelease(gd) {
+		return nil
+	}
+	var releases []string
+	for _, img := range kernelImagesIn(sets...) {
+		// kernelImagesIn returns meta aliases (linux-image-virtual) when no concrete
+		// image exists. What follows their prefix is a flavour, not a release that a
+		// menu entry title would carry.
+		if isLinuxImageMetaAlias(img) {
+			continue
+		}
+		rel := img
+		for _, prefix := range []string{"linux-image-unsigned-", "linux-image-", "linux-intel-image-"} {
+			if strings.HasPrefix(img, prefix) {
+				rel = strings.TrimPrefix(img, prefix)
+				break
+			}
+		}
+		if rel == img || rel == "" {
+			continue // not a linux-image-<release> name: the release cannot be read
+		}
+		if containsKernelRelease(gd, rel) {
+			return nil
+		}
+		releases = append(releases, rel)
+	}
+	return releases
 }
