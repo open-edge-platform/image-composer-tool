@@ -53,14 +53,14 @@ systemConfig:
   oepInstaller:
     # The package list the OEP Installer publishes for uncrewed_aerial_vehicle_blueprint with
     # Docker on Ubuntu 24.04, from the public edge-ai-libraries repository and pinned to
-    # a commit; sbomSha256 checks the file. ICT installs the CLI the list was
+    # a commit and checked against its digest in oep-installer.pin. ICT
+    # installs the CLI the list was
     # generated with (its cli-url header) and takes the modules and install
     # arguments from the list. The list uses the public Edge Pack repository and
     # names 7.0.0-42 headers and tools, matching the parent's kernel: a list
     # for another kernel needs the parent's kernel to change with it. To follow a
-    # newer list, update sbomUrl and sbomSha256 together.
-    sbomUrl: https://raw.githubusercontent.com/open-edge-platform/edge-ai-libraries/69450d03d4262d901d0051800b3357302bc0d58a/frameworks/oep-installer-cli/rendered/sbom-uncrewed-aerial-vehicle-blueprint-docker-ubuntu-24.04.5.yaml
-    sbomSha256: 19cf42fdc6240883ad7312491c4fb082b16260c67e62913bf2a0d7ed25096a17
+    # newer list, run scripts/bump-fedaero-pin.sh to re-pin oep-installer.pin.
+    list: uncrewed-aerial-vehicle-blueprint-docker-ubuntu-24.04.5
     # An existing systemConfig.users entry: the parent's `admin` (its login key
     # is passed at build time with --ssh-authorized-key admin=FILE).
     user: admin
