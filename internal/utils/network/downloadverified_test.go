@@ -659,3 +659,15 @@ func TestNewVerifiedDownloadReadsTheTokenAndCAAndHidesURLCredentials(t *testing.
 		}
 	}
 }
+
+func TestParseURLErrorDoesNotRepeatTheURL(t *testing.T) {
+	t.Parallel()
+	if _, err := ParseURL("https://h.example.com/%zz?token=SECRET"); err == nil {
+		t.Fatal("expected a parse error")
+	} else if strings.Contains(err.Error(), "SECRET") {
+		t.Errorf("the error repeats the URL: %v", err)
+	}
+	if u, err := ParseURL("https://h.example.com/a"); err != nil || u.Host != "h.example.com" {
+		t.Errorf("a valid URL: %v %v", u, err)
+	}
+}

@@ -206,7 +206,8 @@ const RedactedValue = "[REDACTED]"
 // SystemConfig is deep-copied — via redactSensitiveSystemConfig, which replaces
 // user passwords, hash algorithms, and secure-boot key/cert/cer paths with
 // "[REDACTED]". The downloads of the package repositories and additionalFiles are
-// copied too, with their header values and URL query hidden. Every other field on
+// copied too, with their header values and URL query hidden, and so is the URL of
+// the baseline. Every other field on
 // the returned template (Baseline, Disk, per-source package slices, and any other slices, maps, or
 // pointer targets) still aliases the input, so callers must NOT mutate those on
 // the returned value. Returns nil when template is nil so callers get a
@@ -221,6 +222,7 @@ func RedactSensitiveData(template *ImageTemplate) *ImageTemplate {
 	// Custom download headers can hold an API key, and a download URL a signed query.
 	repos, files := template.mapDownloads(redactedDownload)
 	redacted.PackageRepositories, redacted.SystemConfig.AdditionalFiles = repos, files
+	redacted.Baseline = redactedBaseline(template.Baseline)
 	return &redacted
 }
 
