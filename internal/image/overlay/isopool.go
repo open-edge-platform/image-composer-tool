@@ -1,0 +1,541 @@
+package overlay
+
+import (
+	"bytes"
+	"compress/gzip"
+	"crypto/md5"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/shell"
+)
+
+// The Ubuntu installer ships a package pool on the media: an apt repository under
+// /pool and /dists that the installer (and, on 26.04, the installed system's
+// cdrom.sources) uses to install the kernel and other packages without a network.
+// An ISO overlay in pool mode adds its resolved packages to that repository. Only
+// the packages and the metadata that changes are written, into a staging tree that
+// is merged over the ISO when the new ISO is built.
+
+const (
+	poolComponent = "main"
+	// poolDefaultArch is the architecture of the pool index an isoPool reads when it
+	// is given none.
+	poolDefaultArch = "amd64"
+	// poolIndexRelPath is the index of the default architecture, relative to the suite.
+	poolIndexRelPath = poolComponent + "/binary-" + poolDefaultArch + "/Packages"
+)
+
+// debControlFn reads a deb's control file; it is a seam so pool staging is
+// unit-testable without dpkg-deb.
+var debControlFn = debControl
+
+// poolDeb is one package to add to the pool.
+type poolDeb struct {
+	pkg  ResolvedPackage
+	path string // the downloaded .deb on the host
+}
+
+// isoPool stages additions to an ISO's package pool.
+type isoPool struct {
+	isoRoot string // the mounted ISO, read for the existing metadata
+	stage   string // staging tree the changes are written to
+	suite   string // the apt suite the pool serves, e.g. resolute
+	arch    string // the deb architecture of the pool index, e.g. amd64 or arm64; amd64 when empty
+}
+
+// indexRel is the Packages index the overlay extends, relative to the suite.
+func (p *isoPool) indexRel() string {
+	return poolComponent + "/binary-" + p.archOrDefault() + "/Packages"
+}
+
+// archOrDefault is the architecture of the pool index, amd64 when none was given.
+func (p *isoPool) archOrDefault() string {
+	if p.arch == "" {
+		return poolDefaultArch
+	}
+	return p.arch
+}
+
+// check refuses a pool whose suite or architecture could name a path other than a
+// plain directory: both come from the ISO or the target and are joined into paths.
+func (p *isoPool) check() error {
+	if !aptSuitePattern.MatchString(p.suite) {
+		return fmt.Errorf("the ISO's apt suite %q is not a plain suite name", p.suite)
+	}
+	if p.arch != "" && !aptSuitePattern.MatchString(p.arch) {
+		return fmt.Errorf("the architecture %q is not a plain name", p.arch)
+	}
+	return nil
+}
+
+// poolDebsFromPlan pairs every package the plan installs with its downloaded file.
+func poolDebsFromPlan(plan *ResolutionPlan) ([]poolDeb, error) {
+	items, err := planInstalls(plan)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]poolDeb, 0, len(items))
+	for _, it := range items {
+		out = append(out, poolDeb{pkg: it.pkg, path: filepath.Join(plan.DownloadDir, it.artifact)})
+	}
+	return out, nil
+}
+
+// add copies the packages into the staging tree, appends their stanzas to the
+// suite's Packages index, and refreshes the Release file's checksums. It returns
+// the staging-relative paths of every file it wrote, and the packages skipped
+// because the pool already carries that exact version.
+func (p *isoPool) add(debs []poolDeb) (written, skipped []string, err error) {
+	if err := p.check(); err != nil {
+		return nil, nil, err
+	}
+	// apt prefers a signed InRelease over Release plus Release.gpg, so one left on
+	// the media would describe the old index and be rejected. Stock Ubuntu media carry
+	// none; one that does is not supported rather than built into a pool apt refuses.
+	if _, ierr := resolveInRoot(p.isoRoot, "/"+path.Join("dists", p.suite, "InRelease")); ierr == nil {
+		return nil, nil, fmt.Errorf("the ISO carries dists/%s/InRelease, which this overlay would leave stale; it is not supported", p.suite)
+	}
+	indexPath := path.Join("dists", p.suite, p.indexRel())
+	index, hadPlain, err := readPoolIndex(p.isoRoot, indexPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the pool index %s: %w", indexPath, err)
+	}
+	have := packagesInIndex(index)
+	// A package can already be in another component (restricted, say). It is found
+	// there, so it is skipped or checked against the media and not added to main again.
+	others, err := p.otherComponentPackages()
+	if err != nil {
+		return nil, nil, err
+	}
+	for k, e := range others {
+		if _, ok := have[k]; !ok {
+			have[k] = e
+		}
+	}
+
+	var stanzas bytes.Buffer
+	for _, d := range debs {
+		key := packageKey(d.pkg.Name, d.pkg.Version, d.pkg.Arch)
+		if entry, ok := have[key]; ok {
+			// The ISO has this exact package. Skipping the download is right only when
+			// the file on the media is that very archive; otherwise apt would install
+			// other bytes than the ones the build checked, or none.
+			if err := p.sameOnMedia(d, entry); err != nil {
+				return nil, nil, err
+			}
+			skipped = append(skipped, d.pkg.Name+"="+d.pkg.Version)
+			continue
+		}
+		stanza, rel, serr := p.stagePackage(d)
+		if serr != nil {
+			return nil, nil, serr
+		}
+		stanzas.WriteString(stanza)
+		written = append(written, rel)
+	}
+	if stanzas.Len() == 0 {
+		return written, skipped, nil
+	}
+	meta, err := p.writeIndex(index, stanzas.Bytes(), hadPlain)
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(written, meta...), skipped, nil
+}
+
+// otherComponentPackages lists the packages of the suite's components other than
+// the one the overlay extends, for the architecture of the pool. A component without
+// an index for it is skipped.
+func (p *isoPool) otherComponentPackages() (map[string]poolEntry, error) {
+	out := map[string]poolEntry{}
+	suiteDir, err := resolveInRootDir(p.isoRoot, "/"+path.Join("dists", p.suite))
+	if err != nil {
+		return nil, fmt.Errorf("read dists/%s: %w", p.suite, err)
+	}
+	entries, err := os.ReadDir(suiteDir)
+	if err != nil {
+		return nil, fmt.Errorf("read dists/%s: %w", p.suite, err)
+	}
+	for _, e := range entries {
+		if !e.IsDir() || e.Name() == poolComponent || !aptSuitePattern.MatchString(e.Name()) {
+			continue
+		}
+		rel := path.Join("dists", p.suite, e.Name(), "binary-"+p.archOrDefault(), "Packages")
+		data, _, err := readPoolIndex(p.isoRoot, rel)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read the pool index %s: %w", rel, err)
+		}
+		for k, v := range packagesInIndex(data) {
+			out[k] = v
+		}
+	}
+	return out, nil
+}
+
+// sameOnMedia checks that the file the ISO's index lists for a package is on the
+// media and is the verified download.
+func (p *isoPool) sameOnMedia(d poolDeb, entry poolEntry) error {
+	name := d.pkg.Name + "=" + d.pkg.Version
+	if entry.filename == "" {
+		return fmt.Errorf("the ISO's pool index lists %s without a Filename, so it cannot be checked against the download", name)
+	}
+	host, err := resolveInRoot(p.isoRoot, "/"+entry.filename)
+	if err != nil {
+		return fmt.Errorf("the ISO's pool lists %s, but its file %s is not on the media: %w", name, entry.filename, err)
+	}
+	_, onMedia, _, err := debChecksums(host)
+	if err != nil {
+		return err
+	}
+	_, downloaded, _, err := debChecksums(d.path)
+	if err != nil {
+		return err
+	}
+	if onMedia != downloaded {
+		return fmt.Errorf("the ISO's pool already has %s, but its file %s differs from the package the build downloaded and verified", name, entry.filename)
+	}
+	return nil
+}
+
+// stagePackage copies one deb into the pool tree and returns its Packages stanza
+// and its staging-relative path.
+func (p *isoPool) stagePackage(d poolDeb) (stanza, rel string, err error) {
+	control, err := debControlFn(d.path)
+	if err != nil {
+		return "", "", err
+	}
+	md5sum, sha, size, err := debChecksums(d.path)
+	if err != nil {
+		return "", "", err
+	}
+	if !poolPackageName.MatchString(d.pkg.Name) {
+		return "", "", fmt.Errorf("the package name %q is not a valid Debian package name", d.pkg.Name)
+	}
+	file := filepath.Base(d.path)
+	rel = poolPath(d.pkg.Name, file)
+	// A file name carries no epoch, so another version of the package can have the
+	// name of a file the media (or this build) already has; writing it there would
+	// replace the bytes the existing index entry describes.
+	if p.poolFileExists(rel) {
+		file = sha[:12] + "_" + file
+		rel = poolPath(d.pkg.Name, file)
+		// The distinct name can be taken as well (by a file the index does not list,
+		// say): the copy would replace it in the new ISO, so it is refused.
+		if p.poolFileExists(rel) {
+			return "", "", fmt.Errorf("the ISO's pool already has the files %s and %s, so %s=%s cannot be added without replacing one of them",
+				poolPath(d.pkg.Name, filepath.Base(d.path)), rel, d.pkg.Name, d.pkg.Version)
+		}
+	}
+	dst := filepath.Join(p.stage, rel)
+	if !within(p.stage, dst) {
+		return "", "", fmt.Errorf("%s would be written outside the staging directory", rel)
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return "", "", fmt.Errorf("create the pool directory for %s: %w", d.pkg.Name, err)
+	}
+	if err := copyLocalFile(d.path, dst); err != nil {
+		return "", "", fmt.Errorf("copy %s into the pool: %w", filepath.Base(d.path), err)
+	}
+	return packagesStanza(control, rel, size, md5sum, sha), rel, nil
+}
+
+// poolPackageName is a Debian package name.
+var poolPackageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*$`)
+
+// poolFileExists reports whether the ISO or the staging tree already has the file rel.
+func (p *isoPool) poolFileExists(rel string) bool {
+	if _, err := os.Lstat(filepath.Join(p.stage, rel)); err == nil {
+		return true
+	}
+	_, err := resolveInRoot(p.isoRoot, "/"+rel)
+	return err == nil
+}
+
+// maxPoolIndexSize caps an index read from the ISO, compressed or not.
+var maxPoolIndexSize = 1 << 30
+
+// readPoolIndex reads the Packages index rel of the ISO mounted at root, links resolved
+// inside the ISO. Ubuntu 26.04 media carry both the plain file and its gzip; 24.04
+// media carry only the gzip. It reports whether the plain file exists, so the overlay
+// keeps the same set of files.
+func readPoolIndex(root, rel string) (index []byte, hadPlain bool, err error) {
+	data, err := readConfinedFile(root, rel, int64(maxPoolIndexSize))
+	if err == nil {
+		return data, true, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, false, err
+	}
+	host, gzErr := resolveInRoot(root, "/"+rel+".gz")
+	if gzErr != nil {
+		return nil, false, err
+	}
+	f, gzErr := os.Open(host)
+	if gzErr != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+	zr, gzErr := gzip.NewReader(f)
+	if gzErr != nil {
+		return nil, false, fmt.Errorf("read %s.gz: %w", rel, gzErr)
+	}
+	defer zr.Close()
+	data, gzErr = io.ReadAll(io.LimitReader(zr, int64(maxPoolIndexSize)+1))
+	if gzErr != nil {
+		return nil, false, fmt.Errorf("read %s.gz: %w", rel, gzErr)
+	}
+	if len(data) > maxPoolIndexSize {
+		return nil, false, fmt.Errorf("%s.gz is larger than %d bytes uncompressed", rel, maxPoolIndexSize)
+	}
+	return data, false, nil
+}
+
+// writeIndex writes the extended Packages index (only when the ISO has the plain
+// file) and its gzip, then the Release file with refreshed checksums, and returns
+// their staging-relative paths.
+func (p *isoPool) writeIndex(index, stanzas []byte, writePlain bool) ([]string, error) {
+	merged := append(bytes.TrimRight(index, "\n"), '\n', '\n')
+	merged = append(merged, stanzas...)
+	var gz bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&gz, gzip.BestCompression)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := zw.Write(merged); err != nil {
+		return nil, fmt.Errorf("compress the pool index: %w", err)
+	}
+	if err := zw.Close(); err != nil {
+		return nil, fmt.Errorf("compress the pool index: %w", err)
+	}
+
+	suiteDir := filepath.Join("dists", p.suite)
+	release, err := readConfinedFile(p.isoRoot, path.Join("dists", p.suite, "Release"), maxISORelease)
+	if err != nil {
+		return nil, fmt.Errorf("read the pool Release file: %w", err)
+	}
+	// The Release file lists the plain index even on media that do not carry it
+	// (24.04); its entry is refreshed too, so none is left stale.
+	indexRel := p.indexRel()
+	hashes := map[string][]byte{indexRel + ".gz": gz.Bytes()}
+	if writePlain || releaseLists(string(release), indexRel) {
+		hashes[indexRel] = merged
+	}
+	newRelease, err := updateReleaseHashes(string(release), hashes)
+	if err != nil {
+		return nil, err
+	}
+	// Only the gzip and the plain index are rewritten. An xz, bz2 or pdiff index the
+	// Release file also lists would describe the old package list, and apt prefers
+	// them to the gzip: they are no longer listed, so apt uses the new files.
+	newRelease = dropStaleIndexVariants(newRelease, indexRel)
+	files := map[string][]byte{
+		filepath.Join(suiteDir, indexRel+".gz"): gz.Bytes(),
+		filepath.Join(suiteDir, "Release"):      []byte(newRelease),
+	}
+	if writePlain {
+		files[filepath.Join(suiteDir, indexRel)] = merged
+	}
+	rels := make([]string, 0, len(files))
+	for rel, data := range files {
+		if err := writeStaged(p.stage, rel, data); err != nil {
+			return nil, err
+		}
+		rels = append(rels, rel)
+	}
+	sort.Strings(rels)
+	return rels, nil
+}
+
+// writeStaged writes data to rel under stage, creating directories.
+func writeStaged(stage, rel string, data []byte) error {
+	dst := filepath.Join(stage, rel)
+	if !within(stage, dst) {
+		return fmt.Errorf("%s would be written outside the staging directory", rel)
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", filepath.Dir(dst), err)
+	}
+	if err := os.WriteFile(dst, data, 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", rel, err)
+	}
+	return nil
+}
+
+// debControl returns the control file of a deb.
+func debControl(debPath string) (string, error) {
+	out, err := shell.ExecCmd("dpkg-deb -f "+shell.QuoteArg(debPath), false, shell.HostPath, nil)
+	if err != nil {
+		return "", fmt.Errorf("read the control file of %s: %w", filepath.Base(debPath), err)
+	}
+	return out, nil
+}
+
+// debChecksums returns the MD5, SHA-256 and size of a file.
+func debChecksums(file string) (md5hex, sha256hex string, size int64, err error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return "", "", 0, fmt.Errorf("read %s: %w", filepath.Base(file), err)
+	}
+	defer f.Close()
+	// MD5 is only the legacy "MD5sum" field of a Packages stanza, not a trust anchor.
+	m, s := md5.New(), sha256.New()
+	size, err = io.Copy(io.MultiWriter(m, s), f)
+	if err != nil {
+		return "", "", 0, fmt.Errorf("read %s: %w", filepath.Base(file), err)
+	}
+	return hex.EncodeToString(m.Sum(nil)), hex.EncodeToString(s.Sum(nil)), size, nil
+}
+
+var packagesStanzaOwnFields = map[string]bool{"filename": true, "size": true, "md5sum": true, "sha1": true, "sha256": true, "sha512": true}
+
+// packagesStanza turns a deb's control file into a Packages index stanza: the
+// control fields, minus any the index owns, plus where the file is and how to
+// check it. The stanza ends with a blank line.
+func packagesStanza(control, filename string, size int64, md5hex, sha256hex string) string {
+	var b strings.Builder
+	skipping := false
+	for _, line := range strings.Split(strings.TrimRight(control, "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		if line[0] != ' ' && line[0] != '\t' {
+			name, _, _ := strings.Cut(line, ":")
+			skipping = packagesStanzaOwnFields[strings.ToLower(name)]
+		}
+		if !skipping {
+			b.WriteString(line + "\n")
+		}
+	}
+	fmt.Fprintf(&b, "Filename: %s\nSize: %d\nMD5sum: %s\nSHA256: %s\n\n", filename, size, md5hex, sha256hex)
+	return b.String()
+}
+
+func packageKey(name, version, arch string) string { return name + "|" + version + "|" + arch }
+
+// poolEntry is what an index says about one package file.
+type poolEntry struct{ filename string }
+
+// packagesInIndex lists the name, version and architecture of every stanza, with
+// the file each names.
+func packagesInIndex(index []byte) map[string]poolEntry {
+	out := map[string]poolEntry{}
+	for _, stanza := range strings.Split(string(index), "\n\n") {
+		var name, version, arch, filename string
+		for _, line := range strings.Split(stanza, "\n") {
+			switch {
+			case strings.HasPrefix(line, "Filename: "):
+				filename = strings.TrimSpace(line[len("Filename: "):])
+			case strings.HasPrefix(line, "Package: "):
+				name = strings.TrimSpace(line[len("Package: "):])
+			case strings.HasPrefix(line, "Version: "):
+				version = strings.TrimSpace(line[len("Version: "):])
+			case strings.HasPrefix(line, "Architecture: "):
+				arch = strings.TrimSpace(line[len("Architecture: "):])
+			}
+		}
+		if name != "" {
+			out[packageKey(name, version, arch)] = poolEntry{filename: filename}
+		}
+	}
+	return out
+}
+
+// poolPath is where a package file goes in the pool: pool/main/<prefix>/<name>/,
+// with the prefix the first letter, or "lib" and the letter for library names,
+// as in an Ubuntu archive.
+func poolPath(name, file string) string {
+	prefix := name[:1]
+	if strings.HasPrefix(name, "lib") && len(name) > 3 {
+		prefix = name[:4]
+	}
+	return filepath.ToSlash(filepath.Join("pool", poolComponent, prefix, name, file))
+}
+
+// releaseHashFields maps a Release checksum block to its hash. The legacy MD5 and
+// SHA-1 blocks are refreshed only so they do not go stale beside the SHA-256 one.
+var releaseHashFields = map[string]func() hash.Hash{
+	"MD5Sum": md5.New,
+	"SHA1":   sha1.New,
+	"SHA256": sha256.New,
+	"SHA512": sha512.New,
+}
+
+var releaseEntryPattern = regexp.MustCompile(`^ ([0-9a-f]+) +[0-9]+ (\S+)$`)
+
+// releaseLists reports whether a checksum block of the Release file has an entry
+// for path.
+func releaseLists(release, path string) bool {
+	for _, line := range strings.Split(release, "\n") {
+		if m := releaseEntryPattern.FindStringSubmatch(line); m != nil && m[2] == path {
+			return true
+		}
+	}
+	return false
+}
+
+// dropStaleIndexVariants removes from every checksum block of a Release file the
+// entries of the index's other forms (Packages.xz, Packages.bz2, Packages.diff/...),
+// which this overlay does not regenerate. The plain index and its gzip are kept.
+func dropStaleIndexVariants(release, indexRel string) string {
+	lines := strings.Split(release, "\n")
+	kept := lines[:0]
+	for _, line := range lines {
+		if m := releaseEntryPattern.FindStringSubmatch(line); m != nil &&
+			strings.HasPrefix(m[2], indexRel+".") && m[2] != indexRel+".gz" {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
+}
+
+// updateReleaseHashes rewrites, in every checksum block of a Release file, the
+// entries of the given index files (keyed by their path relative to the suite).
+// Each file must appear in at least one block, or apt would reject the new index.
+func updateReleaseHashes(release string, files map[string][]byte) (string, error) {
+	lines := strings.Split(release, "\n")
+	var newHash func() hash.Hash
+	seen := map[string]bool{}
+	for i, line := range lines {
+		if line != "" && line[0] != ' ' {
+			field, _, _ := strings.Cut(line, ":")
+			newHash = releaseHashFields[field]
+			continue
+		}
+		m := releaseEntryPattern.FindStringSubmatch(line)
+		if newHash == nil || m == nil {
+			continue
+		}
+		data, ok := files[m[2]]
+		if !ok {
+			continue
+		}
+		h := newHash()
+		h.Write(data)
+		lines[i] = fmt.Sprintf(" %s %16d %s", hex.EncodeToString(h.Sum(nil)), len(data), m[2])
+		seen[m[2]] = true
+	}
+	for path := range files {
+		if !seen[path] {
+			return "", fmt.Errorf("the pool Release file does not list %s", path)
+		}
+	}
+	return strings.Join(lines, "\n"), nil
+}
