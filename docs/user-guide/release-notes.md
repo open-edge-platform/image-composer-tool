@@ -2,18 +2,11 @@
 
 ## Version 2026.3
 
-**Release Date**: TBD
+**Release Date**: December 18, 2026
 
 **New**:
 
-1. **Web UI moved out of this repository**
-
-   This release does not include the Web UI or its `serve` command. The UI now
-   lives in its own repository, which builds against this one. Build images
-   with the CLI (`image-composer-tool build`), or in a container with
-   `scripts/build-in-container.sh` (item 2).
-
-2. **Run Image Composer Tool (ICT) with only Docker installed**
+1. **Run Image Composer Tool (ICT) with only Docker installed**
 
    - A new ICT container image, defined by `build/ict/Dockerfile`, holds
      everything needed to build OS images: the `image-composer-tool` binary,
@@ -33,16 +26,17 @@
    - **The container is privileged and has the host's `/dev` mounted, so it is
      root-equivalent on the host.**
 
-3. **Install ICT from a GitHub release**
+2. **Build an ICT Debian package**
 
-   - Each `ict-*` release tag publishes the ICT Debian package
-     (`ict_<version>_amd64.deb`), its SPDX SBOM, and `SHA256SUMS` on GitHub
-     Releases, after install, remove, and purge tests on Ubuntu 24.04 and
-     Debian 12. A release-candidate tag such as `ict-2026.3-rc1` is published
-     as a prerelease, with the package version `2026.3~rc1`.
-   - `scripts/build-deb.sh --version V` builds the same package locally.
+   - `scripts/build-deb.sh --version V` builds the ICT Debian package
+     (`ict_<version>_amd64.deb`) and its `SHA256SUMS` with Go and
+     `dpkg-deb`, without Docker or Earthly.
+   - The Debian Package workflow builds the package and tests installing,
+     removing, and purging it on Ubuntu 24.04 and Debian 12. In this release
+     it runs only when started by hand, and 2026.3 does not publish the
+     package on GitHub Releases.
 
-4. **Unattended ISO provisioning**
+3. **Unattended ISO provisioning**
 
    An `imageType: iso` template can now install a fully configured system
    hands-free, applied the same way by raw builds and by the live installer.
@@ -95,7 +89,7 @@
      are create-mode only: an overlay template that sets any of them fails
      up front, naming each such section.
 
-5. **OEP Installer blueprints**
+4. **OEP Installer blueprints**
 
    - Compose OEP Installer blueprints into Ubuntu images with the new
      `systemConfig.oepInstaller` template section. ICT imports the package
@@ -126,7 +120,7 @@
      resume by hand and then run
      `sudo /usr/libexec/ict-provision-report done oep-installer`.
 
-6. **Intel EdgePack templates and DKMS module builds**
+5. **Intel EdgePack templates and DKMS module builds**
 
    - Raw image templates for Intel's EdgePack platform-enablement packages
      for Intel® Core™ Ultra Series 3 (Panther Lake) and Intel® Core™ Series 3 (formerly
@@ -182,14 +176,13 @@
      package installation or a module build fails, the available `make.log`
      files are kept under `imagebuild/<systemConfigName>/dkms-logs/`.
 
-7. **Other new and updated templates**
+6. **Other new and updated templates**
 
    - Nova Lake BKC (Best Known Configuration) starter:
      `image-templates/ubuntu26/ubuntu26-x86_64-nvl-bkc-overlay-raw.yml` is an
      overlay template that layers onto an installed Ubuntu 26.04 RAW image and
      adds a single package; the full BKC template replaces it under the same
-     name where it is deployed. It is built from the command line; the Web
-     UI's shipped template list does not offer it.
+     name where it is deployed. It is built from the command line.
    - Fed Aero OEP Installer blueprint templates compose the OEP Installer's
      Handheld, Uncrewed Aerial Vehicle, and Mission Sensing Service
      blueprints, each with Docker and with K3s, into the EdgePack unattended
@@ -208,7 +201,7 @@
      device's first boot only, gated by a marker file, with its message
      mirrored to the journal, a log file, `dmesg`, and the serial console.
 
-8. **Overlay builds**
+7. **Overlay builds**
 
    - `overlayPolicy.allowDowngrade` permits baseline package downgrades
      selected by explicit APT `name_version` requests with
@@ -226,7 +219,7 @@
      site-specific settings in a local or internal template. Build downloads
      still use the host's proxy environment.
 
-9. **New template field**
+8. **New template field**
 
    - `systemConfig.bootloader.timeoutSec` sets how long GRUB shows its menu
      before booting the default entry (`GRUB_TIMEOUT`), so a template no
@@ -320,7 +313,7 @@
   `ICT` (previously any label containing `ICT`), resolves `/dev/disk/by-*`
   target paths to the kernel device, and uses the architecture's removable
   EFI loader path (`BOOTAA64.EFI` on aarch64).
-- The ICT container image (item 2) replaces the builder image
+- The ICT container image (item 1) replaces the builder image
   (`build/builder/Dockerfile`), which could not complete a build. The
   `+builder-image`, `+builder-image-push`, and `+builder-image-preflight`
   Earthly targets are removed.
@@ -800,7 +793,7 @@
 
 - `fix(debian13)`: drop stale kernel version pins from Debian 13 OS defaults: Debian 13 repositories no longer provide kernel version `6.12.74`, so inherited ISO, initrd, and raw configurations (x86_64 and aarch64) failed during package resolution. Removing the pin lets each architecture's kernel metapackage — `linux-image-amd64` on x86_64 and `linux-image-arm64` on aarch64 — select the current repository kernel.
 
-- Templates in subdirectories are now discovered: template scanning walked only the top level of the templates directory and skipped subdirectories, which would have hidden every template from the AI/RAG index and the web UI template list once templates were grouped into per-distribution directories. The scan is now recursive, as are the `image-composer-*` Copilot skill scripts.
+- Templates in subdirectories are now discovered: template scanning walked only the top level of the templates directory and skipped subdirectories, which would have hidden every template from the AI/RAG index once templates were grouped into per-distribution directories. The scan is now recursive, as are the `image-composer-*` Copilot skill scripts.
 
 - `elxr-cloud-amd64.yml` additional files were silently dropped: the template referenced `files/etc/...` while the files ship in `elxr-cloud-amd64/files/etc/...`, so all four `additionalFiles` entries failed to resolve and were skipped with a warning rather than being copied into the image.
 

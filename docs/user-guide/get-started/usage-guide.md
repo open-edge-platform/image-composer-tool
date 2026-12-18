@@ -33,7 +33,7 @@ command reference, see the
 ## Debian Package CI
 
 The [Debian Package workflow](https://github.com/open-edge-platform/image-composer-tool/blob/release/ict-2026.3/.github/workflows/ci-debian.yml) runs
-on `ict-*` tag pushes, manual dispatch, and pull requests targeting `main`.
+only on manual dispatch on this release branch.
 It reuses the existing pre-merge security, Go lint, and unit-test/coverage
 workflows before building natively with Go and `dpkg-deb`. Docker and Earthly
 are not required for package creation. Coverage ratcheting is disabled
@@ -54,16 +54,10 @@ continues to populate GitHub code scanning. Existing scan/coverage reports and t
 are linked individually in the Publish summary. GitHub Actions downloads are
 ZIP archives; no external publishing is configured.
 
-Tags such as `ict-2026.3` produce version `2026.3`; `ict-2026.3-rc1` produces
-`2026.3~rc1` and a GitHub prerelease. The workflow must exist at the tagged
-commit. After all gates pass, a tag run uploads the `.deb`, SPDX SBOM and
-checksums to GitHub Releases. Release notes include package metadata, the
-source commit, an installation command, validation details, and a workflow
-report link. Release filenames replace `~` with `.`, while
-the version inside the package retains `~`. Reruns replace assets on the same
-release, refresh its notes, and do not mark it as latest. PR and branch-based manual runs publish
-Actions artifacts only. Manual dispatch requires the workflow on the default
-branch.
+A manual run publishes the package, its SPDX SBOM and checksums as Actions
+artifacts only; it does not upload them to GitHub Releases, and 2026.3 does
+not publish the package there. Manual dispatch requires the workflow on the
+default branch.
 
 To build locally with Go 1.26.1 or newer and `dpkg-deb`:
 
