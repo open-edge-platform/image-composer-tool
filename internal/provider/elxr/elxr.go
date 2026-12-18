@@ -87,6 +87,17 @@ func (p *eLxr) PreProcess(template *config.ImageTemplate) error {
 		return fmt.Errorf("failed to install host dependencies: %w", err)
 	}
 
+	// The image packages, the chroot environment and the initrd packages of BuildImage
+	// read the same local repositories; prepare them once. PostProcess closes them,
+	// and so does a PreProcess that fails, which has no PostProcess after it.
+	debutils.BeginLocalRepoReuse()
+	reuseKept := false
+	defer func() {
+		if !reuseKept {
+			debutils.EndLocalRepoReuse()
+		}
+	}()
+
 	template.StartDownloadImagePkgsTimer()
 	if err := p.downloadImagePkgs(template); err != nil {
 		template.FinishDownloadImagePkgsTimer()
@@ -101,6 +112,7 @@ func (p *eLxr) PreProcess(template *config.ImageTemplate) error {
 		template.Target.Dist, template.Target.Arch); err != nil {
 		return fmt.Errorf("failed to initialize chroot environment: %w", err)
 	}
+	reuseKept = true
 	return nil
 }
 
@@ -228,6 +240,8 @@ func (p *eLxr) buildIsoImage(template *config.ImageTemplate) error {
 }
 
 func (p *eLxr) PostProcess(template *config.ImageTemplate, err error) error {
+	// The local repositories shared since PreProcess end with the build.
+	defer debutils.EndLocalRepoReuse()
 	if err := p.chrootEnv.CleanupChrootEnv(template.Target.OS,
 		template.Target.Dist, template.Target.Arch); err != nil {
 		return fmt.Errorf("failed to cleanup chroot environment: %w", err)

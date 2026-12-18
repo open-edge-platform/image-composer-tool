@@ -6,6 +6,13 @@
 
 **New**:
 
+- **Added**: `packageRepositories[].downloads` supplies developmental packages that
+  are in no apt repository. Each entry is an https `.deb` (or an archive of `.deb`
+  files) with a required `sha256`, and optionally `tokenEnv` (a bearer token read from
+  the environment; run `sudo -E`), `headers` and `caCert` (one extra trusted CA for
+  that download). The files form a local repository, so dependency resolution, the
+  SBOM and, for an ISO overlay, the pool treat them like any other package. Deb
+  repositories only. See [`packageRepositories[].downloads`](architecture/image-composer-tool-templates.md#packagerepositoriesdownloads).
 - **Added**: overlay builds accept `systemConfig.additionalFiles[].download`, which
   fetches a file at build time with the same `url`, `sha256`, `tokenEnv`, `headers`
   and `caCert` fields. `unpack` (`path`, `stripComponents`) extracts a `.tar`,
@@ -22,7 +29,7 @@
 - **Added**: `scripts/install-ict.sh` installs the ICT Debian package and the host tools a build uses on Ubuntu and Debian. `--tag TAG` downloads the package and `SHA256SUMS` from the GitHub release of the tag and verifies the checksum before installing; `--deb FILE` installs a package you already have. `--tag` also accepts a package named `image-composer-tool_<version>_amd64.deb`, and `ICT_GITHUB_REPOSITORY=OWNER/REPO` downloads from another repository's release.
 - **Added**: `build --replace-additional-file FINAL=FILE` replaces the host file of the `systemConfig.additionalFiles` entry installed at `FINAL` for one build, so an input that changes per build (for example a vendor tarball) can be supplied on the command line without editing the template. It does not add files: it fails if no entry has that `final` path or `FILE` is not an existing regular file. Repeatable.
 - **Added**: Fed Aero blueprint templates that compose the OEP Installer blueprints into the Edge Pack ISO images: Handheld, Uncrewed Aerial Vehicle and Mission Sensing Service, each with Docker and with K3s, on Ubuntu 24.04 and 26.04 (`*-fedaero-*-blueprint-{docker,k3s}-unattended-iso.yml`). Each extends the matching Edge Pack ISO template and takes its package list from the OEP Installer's public `edge-ai-libraries` repository, pinned to a commit and checked with `sbomSha256`, so no GitHub token is needed. A first-boot script trusts Intel's root certificates when the build's proxy is under `intel.com`.
-- **Added**: pinned downloads in the template. `packageRepositories[].downloads` lists `.deb` files (or archives of them) and, in overlay builds, `systemConfig.additionalFiles[].download` lists files that are fetched at build time from an `https://` URL and must match a `sha256`; an optional `tokenEnv`, `headers` and `caCert` cover private servers, and `unpack` extracts a tar archive into the destination directory. The settings are merged across `extends` layers in the order the layer lists them. Overlay builds fetch the `additionalFiles` downloads; `packageRepositories[].downloads` is accepted and validated, but a build does not fetch it yet.
+- **Added**: pinned downloads in the template. `packageRepositories[].downloads` lists `.deb` files (or archives of them) and, in overlay builds, `systemConfig.additionalFiles[].download` lists files that are fetched at build time from an `https://` URL and must match a `sha256`; an optional `tokenEnv`, `headers` and `caCert` cover private servers, and `unpack` extracts a tar archive into the destination directory. The settings are merged across `extends` layers in the order the layer lists them. Builds fetch both kinds of download, as described below.
 - **Added**: `overlayPolicy.allowDowngrade` permits baseline package downgrades
   selected by explicit APT `name_version` requests with
   `packageOperation: additive-and-upgrade`. It defaults to false and does not

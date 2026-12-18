@@ -120,6 +120,10 @@ func LocalUserPackages() ([]ospackage.PackageInfo, func(), error) {
 	}
 
 	for i, repo := range UserRepo {
+		if len(repo.Downloads) > 0 {
+			combinedCleanup()
+			return nil, nil, fmt.Errorf("repository %q: 'downloads' is only supported for deb repositories", repo.Codename)
+		}
 		repoPath := repo.Path
 		if repoPath == "" {
 			if len(repo.Packages) == 0 {

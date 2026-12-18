@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -115,7 +116,7 @@ func (e *scanpackagesExecutor) ExecCmd(cmdStr string, sudo bool, chrootPath stri
 	if strings.Contains(cmdStr, "dpkg-scanpackages") {
 		// Command format: "cd <dir> && dpkg-scanpackages pool/main /dev/null > <packagesPath>"
 		if parts := strings.SplitN(cmdStr, " > ", 2); len(parts) == 2 {
-			if err := os.WriteFile(strings.TrimSpace(parts[1]), []byte(""), 0644); err != nil {
+			if err := os.WriteFile(strings.Trim(strings.TrimSpace(parts[1]), "'"), []byte(""), 0644); err != nil {
 				return "", fmt.Errorf("test executor: failed to create Packages file: %w", err)
 			}
 		}
@@ -777,5 +778,72 @@ func TestDebFileName(t *testing.T) {
 				t.Errorf("debFileName(%q) = %q, want %q", tt.url, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestCreateTemporaryRepositoryIsAllocatedUnderTheConfiguredTempDir(t *testing.T) {
+	originalExecutor := shell.Default
+	defer func() { shell.Default = originalExecutor }()
+	shell.Default = &scanpackagesExecutor{}
+
+	tmp := filepath.Join(t.TempDir(), "build-tmp")
+	prev := config.Global()
+	cfg := *prev
+	cfg.TempDir = tmp
+	config.SetGlobal(&cfg)
+	t.Cleanup(func() { config.SetGlobal(prev) })
+
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "package1_1.0_amd64.deb"), []byte("fake deb content"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repoPath, _, cleanup, err := CreateTemporaryRepository(src, "testrepo", "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if !strings.HasPrefix(repoPath, tmp+string(filepath.Separator)) {
+		t.Errorf("the served repository is at %s, want a path under %s", repoPath, tmp)
+	}
+}
+
+// realShellExecutor runs the command with sh, with a stub dpkg-scanpackages first
+// in the PATH, to check how a path with a space reaches the shell.
+type realShellExecutor struct{ *scanpackagesExecutor }
+
+func (e *realShellExecutor) ExecCmd(cmdStr string, sudo bool, chrootPath string, envVal []string) (string, error) {
+	out, err := exec.Command("sh", "-c", cmdStr).CombinedOutput()
+	return string(out), err
+}
+
+func TestCreateTemporaryRepositoryWorksWhenTheTempDirHasASpace(t *testing.T) {
+	originalExecutor := shell.Default
+	defer func() { shell.Default = originalExecutor }()
+	shell.Default = &realShellExecutor{}
+
+	stub := t.TempDir()
+	if err := os.WriteFile(filepath.Join(stub, "dpkg-scanpackages"), []byte("#!/bin/sh\necho 'Package: x'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	tmp := filepath.Join(t.TempDir(), "build scratch")
+	prev := config.Global()
+	cfg := *prev
+	cfg.TempDir = tmp
+	config.SetGlobal(&cfg)
+	t.Cleanup(func() { config.SetGlobal(prev) })
+
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "package1_1.0_amd64.deb"), []byte("fake deb content"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repoPath, _, cleanup, err := CreateTemporaryRepository(src, "testrepo", "amd64")
+	if err != nil {
+		t.Fatalf("a temp_dir with a space broke the repository: %v", err)
+	}
+	defer cleanup()
+	if !strings.HasPrefix(repoPath, tmp+string(filepath.Separator)) {
+		t.Errorf("the served repository is at %s, want a path under %s", repoPath, tmp)
 	}
 }
