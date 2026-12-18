@@ -385,6 +385,9 @@ func (t *ImageTemplate) generateAptPreferencesFromRepositories() error {
 
 		// Extract origin from URL
 		origin := extractOriginFromURL(repo.URL)
+		if repo.URL == "" {
+			continue // a local repository has no origin to pin
+		}
 		if origin == "" {
 			log.Warnf("Could not extract origin from URL %s, skipping preferences for repository %s", repo.URL, repo.ID)
 			continue

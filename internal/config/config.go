@@ -88,11 +88,15 @@ type PackageRepository struct {
 	Path               string   `yaml:"path,omitempty"`               // Local directory path for file-based repositories
 	Packages           []string `yaml:"packages,omitempty"`           // Files to copy/download into Path for local repositories (HTTPS URLs or local file paths)
 	InsecureSkipVerify bool     `yaml:"insecureSkipVerify,omitempty"` // Skip TLS certificate verification for packages URL downloads (insecure, use with caution)
-	PKey               string   `yaml:"pkey"`                         // Public GPG key URL for verification
-	PKeys              []string `yaml:"pkeys,omitempty"`              // Multiple public GPG key URLs for verification
-	Component          string   `yaml:"component,omitempty"`          // Repository component (e.g., "main", "restricted")
-	Priority           int      `yaml:"priority,omitempty"`           // Repository priority (higher numbers = higher priority)
-	AllowPackages      []string `yaml:"allowPackages,omitempty"`      // Optional: specific packages to include from this repo (pinning)
+	// Downloads are developmental package files that are in no apt repository: each is
+	// fetched over https, checked against its pinned sha256 and added to this entry's
+	// local repository. Unlike "packages" entries they can carry a token and headers.
+	Downloads     []PackageDownload `yaml:"downloads,omitempty"`
+	PKey          string            `yaml:"pkey"`                    // Public GPG key URL for verification
+	PKeys         []string          `yaml:"pkeys,omitempty"`         // Multiple public GPG key URLs for verification
+	Component     string            `yaml:"component,omitempty"`     // Repository component (e.g., "main", "restricted")
+	Priority      int               `yaml:"priority,omitempty"`      // Repository priority (higher numbers = higher priority)
+	AllowPackages []string          `yaml:"allowPackages,omitempty"` // Optional: specific packages to include from this repo (pinning)
 
 	// The OEP Installer integration sets these for the repositories it
 	// imports: ICT writes the repository's sources list, keyring, and
@@ -493,13 +497,18 @@ const (
 
 // AdditionalFileInfo holds information about local file and final path to be placed in the image
 type AdditionalFileInfo struct {
-	Local string `yaml:"local"` // path to the file on the host system
-	Final string `yaml:"final"` // path where the file should be placed in the image
+	// Local is omitted when the entry downloads its file, so a written template that
+	// holds a download entry is still valid (the schema takes either, not both).
+	Local string `yaml:"local,omitempty"` // path to the file on the host system
+	Final string `yaml:"final"`           // path where the file should be placed in the image
 	// Stage controls WHEN the file is copied in overlay builds: "" (default) copies
 	// at the end of the build (after regeneration), "pre-initramfs" copies before
 	// boot/initramfs regeneration so the generator can consume it. Ignored by
 	// create-mode builds, which have a single file-copy step.
 	Stage string `yaml:"stage,omitempty"`
+	// Download fetches the file at build time instead of reading Local from the
+	// host. Overlay builds only; see AdditionalFileDownload.
+	Download *AdditionalFileDownload `yaml:"download,omitempty"`
 
 	// replacedOnCommandLine marks an entry whose host file was replaced with
 	// --replace-additional-file, so generation that would later overwrite the
@@ -646,6 +655,10 @@ func parseYAMLTemplate(data []byte, validateFull bool) (*ImageTemplate, error) {
 	}
 
 	if err := template.validateBaseline(); err != nil {
+		return nil, err
+	}
+
+	if err := template.validateAdditionalFileDownloads(); err != nil {
 		return nil, err
 	}
 
@@ -964,6 +977,9 @@ func (t *ImageTemplate) GetAdditionalFileInfo() []AdditionalFileInfo {
 	}
 
 	for i := range t.SystemConfig.AdditionalFiles {
+		if t.SystemConfig.AdditionalFiles[i].Download != nil {
+			continue // fetched at build time; see GetAdditionalFileDownloads
+		}
 		if t.SystemConfig.AdditionalFiles[i].Local == "" || t.SystemConfig.AdditionalFiles[i].Final == "" {
 			log.Warnf("Ignoring additional file entry with empty local or final path: %+v",
 				t.SystemConfig.AdditionalFiles[i])
@@ -1573,6 +1589,10 @@ func (t *ImageTemplate) validatePackageRepositories() error {
 		if err := repo.ValidatePackageRepository(); err != nil {
 			return err
 		}
+		if len(repo.Downloads) > 0 && t.Target.OS != "" && !isDEBBasedTarget(t.Target.OS) {
+			return fmt.Errorf("repository '%s': 'downloads' is only supported for deb repositories, and target.os %q is built from rpm packages",
+				repo.Codename, t.Target.OS)
+		}
 	}
 
 	return nil
@@ -1599,8 +1619,18 @@ func (pr *PackageRepository) ValidatePackageRepository() error {
 		}
 	}
 
-	if pr.URL == "" && pr.Path == "" && len(pr.Packages) == 0 {
-		return fmt.Errorf("repository '%s': either 'url', 'path', or 'packages' must be provided", pr.Codename)
+	for _, d := range pr.Downloads {
+		label := fmt.Sprintf("repository '%s'", pr.Codename)
+		if err := d.Validate(label); err != nil {
+			return err
+		}
+		if err := d.validateRepositoryFile(label); err != nil {
+			return err
+		}
+	}
+
+	if pr.URL == "" && pr.Path == "" && len(pr.Packages) == 0 && len(pr.Downloads) == 0 {
+		return fmt.Errorf("repository '%s': either 'url', 'path', 'packages' or 'downloads' must be provided", pr.Codename)
 	}
 	if pr.URL != "" && pr.Path != "" {
 		return fmt.Errorf("repository '%s': cannot specify both 'url' and 'path', choose one", pr.Codename)
@@ -1679,6 +1709,8 @@ func validateDiskMaxSize(disk DiskConfig) error {
 	}
 	return nil
 }
+
+var sha256HexPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // validateBaseline enforces cross-field rules that the JSON schema cannot express:
 // mode/source coupling, format restrictions, and overlay policy invariants.

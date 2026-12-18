@@ -710,9 +710,37 @@
           "description": "Additional files to include in the system",
           "items": {
             "type": "object",
-            "required": ["local", "final"],
+            "required": ["final"],
+            "oneOf": [
+              { "required": ["local"] },
+              { "required": ["download"] }
+            ],
+            "if": { "required": ["download"] },
+            "then": { "properties": { "final": { "pattern": "^/" } } },
             "properties": {
               "local": { "type": "string", "minLength": 1, "description": "Path to the file on the host system" },
+              "download": {
+                "type": "object",
+                "description": "Overlay-only: fetch the file at build time instead of reading 'local' from the host. It is downloaded over https and checked against its pinned sha256. With 'unpack', a .tar/.tar.gz/.tgz download is extracted into the directory 'final' instead.",
+                "additionalProperties": false,
+                "required": ["url", "sha256"],
+                "properties": {
+                  "url": { "type": "string", "pattern": "^https://[^/?#@\\s]+([/?#]|$)", "description": "https location of the file" },
+                  "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$", "description": "SHA-256 the downloaded file must have" },
+                  "tokenEnv": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "Name of an environment variable that holds a bearer token, sent as Authorization: Bearer. With sudo, run the build as sudo -E." },
+                  "headers": { "type": "object", "description": "Extra request headers, for example Accept. Authorization is set with tokenEnv.", "propertyNames": { "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" }, "additionalProperties": { "type": "string" } },
+                  "caCert": { "type": "string", "pattern": "^/", "description": "Absolute path to a PEM file of one more certificate authority to trust for this download" },
+                  "unpack": {
+                    "type": "object",
+                    "description": "Extract the archive into the directory 'final'",
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": { "type": "string", "description": "Member to extract, as named in the archive: a file or a directory with everything below it. Empty extracts everything." },
+                      "stripComponents": { "type": "integer", "minimum": 0, "maximum": 16, "description": "Leading path elements to drop from every extracted name, as tar --strip-components does; the match against 'path' is made first" }
+                    }
+                  }
+                }
+              },
               "final": { "type": "string", "minLength": 1, "description": "Path where the file should be placed in the image" },
               "stage": {
                 "type": "string",
@@ -1023,12 +1051,40 @@
             "minLength": 1,
             "pattern": "^[A-Za-z0-9][A-Za-z0-9+_.:~*?\\[\\]-]*$"
           }
+        },
+        "downloads": {
+          "type": "array",
+          "description": "Developmental package files that are in no apt repository. Each is fetched over https, checked against its pinned sha256 and added to this entry's local repository: a .deb is added, an archive (.tar, .tar.gz, .tgz, .zip) has its .deb files extracted. Only deb repositories support this.",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["url", "sha256"],
+            "properties": {
+              "url": { "type": "string", "pattern": "^https://[^/?#@\\s]+([/?#]|$)", "description": "https location of the file; its name is the last segment of the path" },
+              "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$", "description": "SHA-256 the downloaded file must have" },
+              "tokenEnv": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "Name of an environment variable that holds a bearer token, sent as Authorization: Bearer. With sudo, run the build as sudo -E." },
+              "headers": { "type": "object", "description": "Extra request headers, for example Accept. Authorization is set with tokenEnv.", "propertyNames": { "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" }, "additionalProperties": { "type": "string" } },
+              "caCert": { "type": "string", "pattern": "^/", "description": "Absolute path to a PEM file of one more certificate authority to trust for this download" }
+            }
+          }
         }
       },
-      "oneOf": [
-        { "required": ["codename", "path"] },
-        { "required": ["codename", "url"] },
-        { "required": ["codename", "packages"] }
+      "required": ["codename"],
+      "allOf": [
+        {
+          "description": "At least one source of packages",
+          "anyOf": [
+            { "required": ["path"] },
+            { "required": ["url"] },
+            { "required": ["packages"] },
+            { "required": ["downloads"] }
+          ]
+        },
+        { "description": "A remote repository ('url') has no local files", "not": { "required": ["url", "path"] } },
+        { "not": { "required": ["url", "packages"] } },
+        { "not": { "required": ["url", "downloads"] } },
+        { "description": "'path' and 'packages' are alternative ways to name local files; 'downloads' may be added to either", "not": { "required": ["path", "packages"] } }
       ],
       "anyOf": [
         { "required": ["pkey"] },

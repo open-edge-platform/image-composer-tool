@@ -1144,6 +1144,13 @@ func (t *ImageTemplate) ApplyCompositionOverrides(o CompositionOverrides) error 
 			return err
 		}
 	}
+	// A replacement turns a download into a local file, which can now compete with
+	// a download of the same stage: the rule the template had to meet applies again.
+	if len(o.AdditionalFileReplacements) > 0 {
+		if err := t.validateAdditionalFileOverlap(); err != nil {
+			return err
+		}
+	}
 	// Overrides can enable a generated file (a proxy, or SSH keys that make a
 	// sudo user key-only) after finalizeProvisioning checked the template.
 	return t.validateAdditionalFilesNotGenerated()
@@ -1174,6 +1181,9 @@ func (t *ImageTemplate) applyAdditionalFileReplacement(o AdditionalFileReplaceme
 			log.Infof("Additional file %s now comes from %s (was %s)", o.Final, abs,
 				t.SystemConfig.AdditionalFiles[i].Local)
 			t.SystemConfig.AdditionalFiles[i].Local = abs
+			// The host file replaces the template's file, however it was sourced: a
+			// download left in place would still be fetched.
+			t.SystemConfig.AdditionalFiles[i].Download = nil
 			t.SystemConfig.AdditionalFiles[i].replacedOnCommandLine = true
 			matched = true
 		}

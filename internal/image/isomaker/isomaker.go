@@ -332,6 +332,9 @@ func (isoMaker *IsoMaker) copyConfigFilesToIso(template *config.ImageTemplate, i
 	// a readable template instead of a template followed by thousands of lines
 	// of package records.
 	sbomMetadata := takeSBOMMetadata(template)
+	// The downloads were fetched at build time. Their headers, token variable and CA
+	// path would only put credentials and build-host paths on the media.
+	template.DropDownloadSecrets()
 
 	defaultConfigsDir := filepath.Join(osvConfigDestDir, "imageconfigs", "defaultconfigs")
 	templateDumpFilePath := filepath.Join(isoMaker.ImageBuildDir, "template-dump.yaml")
