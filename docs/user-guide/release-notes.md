@@ -465,6 +465,10 @@
   default configs pointed `pkey` at `RPM-GPG-KEY-centosofficial-SHA256`,
   which returns HTTP 404 on `www.centos.org`; they now use
   `RPM-GPG-KEY-CentOS-Official-SHA256`.
+- RPM builds now stop with an explicit error when a repository's `pkey` URL
+  answers with an HTTP error status or with something other than an ASCII
+  armored OpenPGP public key. Previously the error page was saved as the
+  keyring and verification failed later with `no armored data found`.
 
 *Unattended ISO*
 
