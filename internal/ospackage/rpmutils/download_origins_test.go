@@ -55,7 +55,7 @@ func TestRepoRawKeysMergesPKeyAndPKeys(t *testing.T) {
 func TestValidateOriginsScopesTrustedYesPerRepo(t *testing.T) {
 	keyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte("dummy-gpg-key-content"))
+		_, _ = w.Write([]byte("-----BEGIN PGP PUBLIC KEY BLOCK-----\ndummy\n-----END PGP PUBLIC KEY BLOCK-----\n"))
 	}))
 	defer keyServer.Close()
 
@@ -203,5 +203,49 @@ func TestPurgeTrustedCachedRPMsFailsWhenCacheCannotBeRemoved(t *testing.T) {
 
 	if err := purgeTrustedCachedRPMs(destDir, urls, filenames, repos); err == nil {
 		t.Fatal("expected an error when a trusted repo's cached file cannot be removed")
+	}
+}
+
+func TestCreateTempGPGKeyFilesRejectsBadKeyResponses(t *testing.T) {
+	const armored = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nkey\n-----END PGP PUBLIC KEY BLOCK-----\n"
+
+	tests := []struct {
+		name    string
+		status  int
+		body    string
+		wantErr string
+	}{
+		{"not found page", http.StatusNotFound, "<html>404 Not Found</html>", "unexpected HTTP status 404"},
+		{"server error", http.StatusBadGateway, armored, "unexpected HTTP status 502"},
+		{"html with status 200", http.StatusOK, "<html>login</html>", "not an ASCII armored OpenPGP public key"},
+		{"armored key", http.StatusOK, armored, ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer server.Close()
+
+			paths, cleanup, err := createTempGPGKeyFiles([]string{server.URL + "/key.asc"})
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				defer cleanup()
+				if len(paths) != 1 {
+					t.Fatalf("got %d key files, want 1", len(paths))
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("error = %v, want it to contain %q", err, tt.wantErr)
+			}
+			if paths != nil || cleanup != nil {
+				t.Errorf("expected no key files on error, got %v", paths)
+			}
+		})
 	}
 }
