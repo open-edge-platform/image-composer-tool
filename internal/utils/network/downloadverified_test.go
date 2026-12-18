@@ -633,3 +633,29 @@ func TestDownloadVerifiedAcceptsADestinationNameAtTheFilesystemLimit(t *testing.
 		t.Errorf("destination = %q", data)
 	}
 }
+
+func TestNewVerifiedDownloadReadsTheTokenAndCAAndHidesURLCredentials(t *testing.T) {
+	const raw = "https://user:password@example.com/x.deb?token=secret"
+	t.Setenv("ICT_TEST_TOKEN", "tok")
+	caFile := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(caFile, []byte("pem"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := NewVerifiedDownload(raw, sumHex("x"), "ICT_TEST_TOKEN", nil, caFile)
+	if err != nil || d.Token != "tok" || string(d.CACertPEM) != "pem" {
+		t.Fatalf("got %+v, %v", d, err)
+	}
+	t.Setenv("ICT_TEST_UNSET_TOKEN", "")
+	_, unset := NewVerifiedDownload(raw, sumHex("x"), "ICT_TEST_UNSET_TOKEN", nil, "")
+	_, noCA := NewVerifiedDownload(raw, sumHex("x"), "", nil, "/nonexistent/ca.pem")
+	for name, err := range map[string]error{"unset token": unset, "unreadable CA": noCA} {
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+		for _, leak := range []string{"user:password", "password", "secret"} {
+			if strings.Contains(err.Error(), leak) {
+				t.Errorf("%s: %q leaked into the error: %v", name, leak, err)
+			}
+		}
+	}
+}
