@@ -451,7 +451,7 @@ func TestValidate(t *testing.T) {
 			setupRepo: func() *httptest.Server {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "text/plain")
-					_, _ = w.Write([]byte("dummy-gpg-key-content"))
+					_, _ = w.Write([]byte("-----BEGIN PGP PUBLIC KEY BLOCK-----\ndummy\n-----END PGP PUBLIC KEY BLOCK-----\n"))
 				}))
 				return server
 			},
@@ -478,7 +478,7 @@ func TestValidate(t *testing.T) {
 			setupRepo: func() *httptest.Server {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "text/plain")
-					_, _ = w.Write([]byte("dummy-gpg-key-content"))
+					_, _ = w.Write([]byte("-----BEGIN PGP PUBLIC KEY BLOCK-----\ndummy\n-----END PGP PUBLIC KEY BLOCK-----\n"))
 				}))
 				return server
 			},
@@ -568,7 +568,7 @@ func TestValidateDoesNotSkipCollidingLocalRepoFilenames(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte("dummy-gpg-key-content"))
+		_, _ = w.Write([]byte("-----BEGIN PGP PUBLIC KEY BLOCK-----\ndummy\n-----END PGP PUBLIC KEY BLOCK-----\n"))
 	}))
 	defer server.Close()
 

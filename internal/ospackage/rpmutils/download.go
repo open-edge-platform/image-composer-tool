@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -290,10 +291,13 @@ func UserPackages() ([]ospackage.PackageInfo, error) {
 	return allUserPackages, nil
 }
 
+// pgpArmorHeader starts an ASCII armored OpenPGP public key block.
+const pgpArmorHeader = "-----BEGIN PGP PUBLIC KEY BLOCK-----"
+
 // isBinaryGPGKey checks if the data appears to be a binary GPG key
 func isBinaryGPGKey(data []byte) bool {
 	// Check for ASCII armored format first
-	if bytes.HasPrefix(data, []byte("-----BEGIN PGP PUBLIC KEY BLOCK-----")) {
+	if bytes.HasPrefix(data, []byte(pgpArmorHeader)) {
 		return false // This is ASCII armored, not binary
 	}
 
@@ -390,6 +394,15 @@ func createTempGPGKeyFiles(gpgKeyURLs []string) (keyPaths []string, cleanup func
 			return nil, nil, fmt.Errorf("fetch GPG key %s: %w", gpgKeyURL, err)
 		}
 
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			for _, f := range tempFiles {
+				f.Close()
+				os.Remove(f.Name())
+			}
+			return nil, nil, fmt.Errorf("fetch GPG key %s: unexpected HTTP status %s", gpgKeyURL, resp.Status)
+		}
+
 		keyBytes, err := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		if err != nil {
@@ -418,6 +431,14 @@ func createTempGPGKeyFiles(gpgKeyURLs []string) (keyPaths []string, cleanup func
 			} else {
 				log.Infof("GPG key data appears to be ASCII armored already")
 			}
+		}
+
+		if !bytes.Contains(keyBytes, []byte(pgpArmorHeader)) {
+			for _, f := range tempFiles {
+				f.Close()
+				os.Remove(f.Name())
+			}
+			return nil, nil, fmt.Errorf("GPG key from %s is not an ASCII armored OpenPGP public key", gpgKeyURL)
 		}
 
 		log.Infof("fetched GPG key %d (%d bytes) from %s", i+1, len(keyBytes), gpgKeyURL)

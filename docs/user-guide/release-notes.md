@@ -49,6 +49,7 @@
   instances, avoiding false build failures when an unrelated package upgrade changes
   the version named in `apt-get check` output.
 - **Fixed**: Ubuntu `linux-main-modules-*` packages are classified as kernel
+- **Fixed**: RPM builds now stop with an explicit error when a repository's `pkey` URL answers with an HTTP error status or with something other than an ASCII armored OpenPGP public key. Previously the error page was saved as the keyring and verification failed later with `no armored data found`.
   companions, not extra bootable kernel images. Old companions are removable
   only under a valid explicit kernel replacement, preserving the replacement
   dependency-closure keep-set.
