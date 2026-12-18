@@ -460,6 +460,11 @@
 - A hung `sfdisk` could stall a build indefinitely. Both `sfdisk` calls are
   now limited to 30 s, and before attaching an image file to a loop device,
   any loop device still attached to the same file is detached.
+- el10 (`redhat-compatible-distro`) raw and WSL2 builds no longer fail RPM
+  signature verification of the CentOS Stream 10 AppStream packages. The
+  default configs pointed `pkey` at `RPM-GPG-KEY-centosofficial-SHA256`,
+  which returns HTTP 404 on `www.centos.org`; they now use
+  `RPM-GPG-KEY-CentOS-Official-SHA256`.
 
 *Unattended ISO*
 
