@@ -118,7 +118,7 @@ package with proper package management.
 
 ### Build the Debian Package
 
-`scripts/build-deb.sh` builds the same package that each release publishes. It
+`scripts/build-deb.sh` builds the ICT Debian package. It
 needs Go 1.26.1 or newer, `git` and `dpkg-deb`, but not Docker or Earthly:
 
 ```bash
@@ -131,8 +131,8 @@ bash scripts/build-deb.sh --version 2026.3
 
 The package is created in the `dist/` directory as `ict_<VERSION>_amd64.deb`,
 next to its `SHA256SUMS`. `--output DIR` selects another directory. See
-[Debian Package CI](./usage-guide.md#debian-package-ci) for how releases build
-and test it.
+[Debian Package CI](./usage-guide.md#debian-package-ci) for how CI builds and
+tests it.
 
 `earthly +deb` (`--VERSION=1.2.0` sets the version) also builds an `ict`
 package, but it installs its files under `/etc/ict` and `/usr/share/ict` rather

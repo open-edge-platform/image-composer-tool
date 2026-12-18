@@ -2,7 +2,7 @@
 
 ## Version 2026.3
 
-**Release Date**: TBD
+**Release Date**: December 11, 2026
 
 **New**:
 
@@ -33,14 +33,15 @@
    - **The container is privileged and has the host's `/dev` mounted, so it is
      root-equivalent on the host.**
 
-3. **Install ICT from a GitHub release**
+3. **Build an ICT Debian package**
 
-   - Each `ict-*` release tag publishes the ICT Debian package
-     (`ict_<version>_amd64.deb`), its SPDX SBOM, and `SHA256SUMS` on GitHub
-     Releases, after install, remove, and purge tests on Ubuntu 24.04 and
-     Debian 12. A release-candidate tag such as `ict-2026.3-rc1` is published
-     as a prerelease, with the package version `2026.3~rc1`.
-   - `scripts/build-deb.sh --version V` builds the same package locally.
+   - `scripts/build-deb.sh --version V` builds the ICT Debian package
+     (`ict_<version>_amd64.deb`) and its `SHA256SUMS` with Go and
+     `dpkg-deb`, without Docker or Earthly.
+   - The Debian Package workflow builds the package and tests installing,
+     removing, and purging it on Ubuntu 24.04 and Debian 12. In this release
+     it runs only when started by hand, and 2026.3 does not publish the
+     package on GitHub Releases.
 
 4. **Unattended ISO provisioning**
 
