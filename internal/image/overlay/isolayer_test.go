@@ -990,3 +990,369 @@ func TestIsMediaSourceHonoursEveryFalseValueOfEnabled(t *testing.T) {
 		}
 	}
 }
+
+const unattendedBase = `# unattended baseline
+version: 1
+source:
+  id: ubuntu-server-minimal
+  search_drivers: false
+kernel:
+  flavor: generic
+identity:
+  hostname: edge
+  username: ict
+  password: "$6$hash"
+storage:
+  layout:
+    name: lvm
+packages:
+  - vim
+  - hello=1.0
+late-commands:
+  - echo done
+interactive-sections:
+  - network
+`
+
+// An unattended baseline keeps every setting it has; the overlay adds its source, kernel
+// and packages.
+func TestMergeAutoinstallKeepsTheBaselineSettings(t *testing.T) {
+	t.Parallel()
+	out, err := mergeAutoinstall([]byte(unattendedBase), "ubuntu-server-minimal-ict", "linux-image-7.3-intel", []string{"hello=2.10-5build1", "git"}, nil, nil, "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Version  int
+		Source   map[string]any
+		Kernel   map[string]any
+		Identity map[string]string
+		Storage  map[string]any
+		Pkgs     []string `yaml:"packages"`
+		Late     []string `yaml:"late-commands"`
+		Inter    []string `yaml:"interactive-sections"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if doc.Source["id"] != "ubuntu-server-minimal-ict" || doc.Source["search_drivers"] != false {
+		t.Errorf("source = %v, want the overlay id and the baseline's other settings", doc.Source)
+	}
+	if doc.Kernel["package"] != "linux-image-7.3-intel" || doc.Kernel["flavor"] != nil {
+		t.Errorf("kernel = %v, want the package and no flavour", doc.Kernel)
+	}
+	if doc.Identity["username"] != "ict" || doc.Storage["layout"] == nil || len(doc.Late) != 1 {
+		t.Errorf("baseline settings lost:\n%s", out)
+	}
+	if got := strings.Join(doc.Pkgs, ","); got != "vim,hello=2.10-5build1,git" {
+		t.Errorf("packages = %s, want the baseline's, with the overlay's hello replacing the baseline's, then git", got)
+	}
+	if len(doc.Inter) != 1 || doc.Inter[0] != "network" {
+		t.Errorf("interactive-sections = %v, want the baseline's untouched", doc.Inter)
+	}
+	if !strings.Contains(string(out), "# unattended baseline") {
+		t.Errorf("the baseline's comment was dropped:\n%s", out)
+	}
+}
+
+// Without a replacement kernel the baseline's kernel choice stays.
+func TestMergeAutoinstallKeepsTheKernelWithoutAReplacement(t *testing.T) {
+	t.Parallel()
+	out, err := mergeAutoinstall([]byte(unattendedBase), "s", "", nil, nil, nil, "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "flavor: generic") || strings.Contains(string(out), "package:") {
+		t.Fatalf("kernel changed without a replacement:\n%s", out)
+	}
+}
+
+// A baseline file that sets no version, source or packages gets them.
+func TestMergeAutoinstallAddsWhatTheBaselineLacks(t *testing.T) {
+	t.Parallel()
+	out, err := mergeAutoinstall([]byte("identity:\n  username: ict\n"), "s", "", []string{"git"}, nil, nil, "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Version int
+		Source  struct{ ID string }
+		Pkgs    []string `yaml:"packages"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Version != 1 || doc.Source.ID != "s" || len(doc.Pkgs) != 1 || !strings.Contains(string(out), "username: ict") {
+		t.Fatalf("doc = %+v\n%s", doc, out)
+	}
+}
+
+func TestMergeAutoinstallRejectsAFileItCannotMerge(t *testing.T) {
+	t.Parallel()
+	for name, in := range map[string]string{
+		"not yaml":          "a: [",
+		"a list":            "- a\n- b\n",
+		"packages not list": "packages: vim\n",
+		"duplicate key":     "source:\n  id: a\n  id: b\n",
+		"alias":             "source: &s\n  id: a\nother: *s\n",
+		"merge key":         "kernel:\n  <<: {flavor: generic}\n",
+		"two documents":     "version: 1\n---\nidentity: {}\n",
+	} {
+		if _, err := mergeAutoinstall([]byte(in), "s", "", []string{"git"}, nil, nil, "amd64"); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+}
+
+// The builder merges into a baseline's autoinstall.yaml, writes its own when there is none,
+// and refuses one it cannot read rather than replacing it.
+func TestISOBuilderAutoinstallFile(t *testing.T) {
+	t.Parallel()
+	newBuilder := func(content *string) *ISOBuilder {
+		root := t.TempDir()
+		if content != nil {
+			if err := os.WriteFile(filepath.Join(root, isoAutoinstallRel), []byte(*content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return &ISOBuilder{session: &isoSession{isoMount: root, source: &isoSource{Variant: isoServerVariant}}}
+	}
+
+	base := unattendedBase
+	out, err := newBuilder(&base).autoinstallFile("s", "", []string{"git"})
+	if err != nil || !strings.Contains(string(out), "username: ict") || !strings.Contains(string(out), "git") {
+		t.Fatalf("baseline not merged: %v\n%s", err, out)
+	}
+
+	out, err = newBuilder(nil).autoinstallFile("s", "", []string{"git"})
+	if err != nil || !strings.Contains(string(out), `interactive-sections`) {
+		t.Fatalf("no baseline file: want the overlay's own interactive file, got %v\n%s", err, out)
+	}
+
+	empty := "  \n"
+	out, err = newBuilder(&empty).autoinstallFile("s", "", nil)
+	if err != nil || !strings.Contains(string(out), `interactive-sections`) {
+		t.Fatalf("empty baseline file: want the overlay's own file, got %v\n%s", err, out)
+	}
+
+	bad := "a: ["
+	if _, err := newBuilder(&bad).autoinstallFile("s", "", nil); err == nil {
+		t.Fatal("an unreadable baseline file must fail the build, not be replaced")
+	}
+}
+
+// A baseline that nests its settings under "autoinstall" gets the overlay's settings inside
+// that mapping, not beside it.
+func TestMergeAutoinstallNestedBaseline(t *testing.T) {
+	t.Parallel()
+	in := "autoinstall:\n  version: 1\n  identity:\n    username: ict\n  source:\n    id: ubuntu-server-minimal\n  packages:\n    - vim\n"
+	out, err := mergeAutoinstall([]byte(in), "ubuntu-server-ict", "linux-image-7.3-intel", []string{"git"}, nil, nil, "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Version     *int
+		Source      map[string]any
+		Autoinstall struct {
+			Version int
+			Source  struct{ ID string }
+			Kernel  struct{ Package string }
+			Pkgs    []string `yaml:"packages"`
+		}
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	inner := doc.Autoinstall
+	if doc.Version != nil || doc.Source != nil {
+		t.Fatalf("settings were added outside the autoinstall mapping:\n%s", out)
+	}
+	if inner.Version != 1 || inner.Source.ID != "ubuntu-server-ict" || inner.Kernel.Package != "linux-image-7.3-intel" || strings.Join(inner.Pkgs, ",") != "vim,git" {
+		t.Fatalf("inner = %+v\n%s", inner, out)
+	}
+}
+
+// A baseline "hello" and an overlay "hello:amd64=2" are one package on an amd64 ISO; a
+// foreign-architecture entry stays distinct.
+func TestMergeAutoinstallComparesPackagesByNativeArchitecture(t *testing.T) {
+	t.Parallel()
+	in := "packages:\n  - hello=1\n  - libfoo:i386\n  - libbar:amd64=1\n  - libbaz/resolute\n"
+	out, err := mergeAutoinstall([]byte(in), "s", "", []string{"hello:amd64=2", "libfoo=3", "libbar", "libbaz=4"}, nil, nil, "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Pkgs []string `yaml:"packages"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(doc.Pkgs, ","); got != "libfoo:i386,hello:amd64=2,libfoo=3,libbar,libbaz=4" {
+		t.Fatalf("packages = %s", got)
+	}
+}
+
+// A link to a file that is not on the media fails the build; it is not a missing file.
+func TestISOBuilderAutoinstallFileFailsOnADanglingLink(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := os.Symlink("missing.yaml", filepath.Join(root, isoAutoinstallRel)); err != nil {
+		t.Fatal(err)
+	}
+	b := &ISOBuilder{session: &isoSession{isoMount: root, source: &isoSource{Variant: isoServerVariant}}}
+	if _, err := b.autoinstallFile("s", "", nil); err == nil {
+		t.Fatal("a dangling autoinstall.yaml link must fail the build")
+	}
+}
+
+// A baseline entry for the replacement kernel's package is dropped, whether or not the overlay
+// has packages of its own; without a list the kernel does not create one.
+func TestMergeAutoinstallDropsTheBaselineEntryForTheReplacementKernel(t *testing.T) {
+	t.Parallel()
+	in := "packages:\n  - vim\n  - linux-image-7.3-intel=1\n"
+	for name, pkgs := range map[string][]string{"no overlay packages": nil, "overlay packages": {"git"}} {
+		out, err := mergeAutoinstall([]byte(in), "s", "linux-image-7.3-intel=2", pkgs, nil, nil, "amd64")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if strings.Contains(string(out), "linux-image-7.3-intel=1") || !strings.Contains(string(out), "vim") {
+			t.Errorf("%s: the old kernel pin must go and vim stay:\n%s", name, out)
+		}
+	}
+	out, err := mergeAutoinstall([]byte("identity: {}\n"), "s", "linux-image-7.3-intel=2", nil, nil, nil, "amd64")
+	if err != nil || strings.Contains(string(out), "packages") {
+		t.Fatalf("a kernel alone must not add a packages list: %v\n%s", err, out)
+	}
+}
+
+// A baseline request for a package the replacement removes is dropped, so it cannot install the
+// stock kernel again; a companion of the replacement (its headers) and, without a removal, the
+// baseline's entries stay.
+func TestMergeAutoinstallDropsBaselineEntriesForRemovedPackages(t *testing.T) {
+	t.Parallel()
+	in := "packages:\n  - vim\n  - linux-generic\n  - linux-headers-7.3-intel=2\n"
+	out, err := mergeAutoinstall([]byte(in), "s", "linux-image-7.3-intel=2", []string{"git"}, nil, []string{"linux-generic", "linux-image-generic"}, "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "linux-generic") || !strings.Contains(string(out), "linux-headers-7.3-intel=2") || !strings.Contains(string(out), "vim") {
+		t.Fatalf("the removed meta package must go; the replacement's headers and vim stay:\n%s", out)
+	}
+	kept, err := mergeAutoinstall([]byte(in), "s", "", []string{"git"}, nil, nil, "amd64")
+	if err != nil || !strings.Contains(string(kept), "linux-generic") {
+		t.Fatalf("without a removal the baseline's entries stay: %v\n%s", err, kept)
+	}
+}
+
+// An overlay request the source already satisfies gives no package entry, but a baseline entry
+// for another version of it must not survive and upgrade it.
+func TestMergeAutoinstallDropsBaselineEntriesForAlreadyPresentRequests(t *testing.T) {
+	t.Parallel()
+	out, err := mergeAutoinstall([]byte("packages:\n  - hello=2\n  - vim\n"), "s", "", nil, []string{"hello"}, nil, "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "hello") || !strings.Contains(string(out), "vim") {
+		t.Fatalf("hello must go and vim stay:\n%s", out)
+	}
+}
+
+// A request for a foreign-architecture build does not remove a distinct native baseline entry.
+func TestMergeAutoinstallKeepsANativeEntryForAForeignRequest(t *testing.T) {
+	t.Parallel()
+	requested := requestedIdentities(&ResolutionPlan{Requested: []string{"libfoo:i386_2", "hello_1"}}, nil)
+	if strings.Join(requested, ",") != "libfoo:i386,hello" {
+		t.Fatalf("requested = %v", requested)
+	}
+	out, err := mergeAutoinstall([]byte("packages:\n  - libfoo:amd64=1\n  - libfoo:i386=1\n  - hello=2\n"), "s", "", nil, requested, nil, "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "libfoo:amd64=1") || strings.Contains(string(out), "libfoo:i386=1") || strings.Contains(string(out), "hello=2") {
+		t.Fatalf("only the requested i386 libfoo and hello go; the native libfoo stays:\n%s", out)
+	}
+}
+
+// Every original request counts, including the ones the source already has (which the
+// resolver leaves out of its seed), and a wildcard stands for the packages it matches.
+func TestRequestedIdentitiesUsesAllRequestsAndExpandsWildcards(t *testing.T) {
+	t.Parallel()
+	plan := &ResolutionPlan{
+		Requested: []string{"hello", "hel*", "lib*:i386"},
+		Seed:      nil,
+		Closure:   []ResolvedPackage{{Name: "libzed", Version: "1", Arch: "i386"}},
+	}
+	got := requestedIdentities(plan, []BaselinePackage{{Name: "hello", Installed: true}, {Name: "vim", Installed: true}})
+	if strings.Join(got, ",") != "hello,hello,hello,libzed:i386" {
+		t.Fatalf("identities = %v", got)
+	}
+}
+
+func TestRequestedIdentitiesMapsAVirtualRequestToItsInstalledProviders(t *testing.T) {
+	t.Parallel()
+	plan := &ResolutionPlan{Requested: []string{"mail-transport-agent"}}
+	baseline := []BaselinePackage{
+		{Name: "postfix", Installed: true, Provides: []string{"mail-transport-agent"}},
+		{Name: "exim4", Installed: false, Provides: []string{"mail-transport-agent"}},
+	}
+	got := requestedIdentities(plan, baseline)
+	if strings.Join(got, ",") != "mail-transport-agent,postfix" {
+		t.Fatalf("identities = %v", got)
+	}
+}
+
+func TestRequestedIdentitiesMatchTheWayThePackagesAreChosen(t *testing.T) {
+	t.Parallel()
+	baseline := []BaselinePackage{
+		{Name: "python3.10", Arch: "amd64", Installed: true},
+		{Name: "foo", Arch: "amd64", Installed: true},
+		{Name: "foo-impl", Arch: "amd64", Installed: true, Provides: []string{"foo"}},
+		{Name: "libfoo", Arch: "amd64", Installed: true, Provides: []string{"virtual-lib"}},
+		{Name: "docs", Arch: "all", Installed: true},
+	}
+	// The dotted variant, and the package itself rather than another one that provides it.
+	got := requestedIdentities(&ResolutionPlan{Requested: []string{"python3", "foo"}}, baseline)
+	if strings.Join(got, ",") != "python3,python3.10:amd64,foo,foo:amd64" {
+		t.Fatalf("identities = %v", got)
+	}
+	// A provider only for the architecture asked, never an invented one.
+	got = requestedIdentities(&ResolutionPlan{Requested: []string{"virtual-lib:i386", "docs:i386"}}, baseline)
+	if strings.Join(got, ",") != "virtual-lib:i386,docs:i386,docs" {
+		t.Fatalf("identities = %v", got)
+	}
+}
+
+func TestMergeAutoinstallTreatsAnArchIndependentEntryAsThePlainName(t *testing.T) {
+	t.Parallel()
+	out, err := mergeAutoinstall([]byte("autoinstall:\n  version: 1\n  packages:\n    - docs:all=1\n"), "ubuntu-server", "", []string{"docs=2"}, nil, nil, "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "docs:all") || !strings.Contains(string(out), "docs=2") {
+		t.Fatalf("merged = %s", out)
+	}
+}
+
+func TestRequestedIdentitiesCountsAPackageInTheClosureAndTheSourceOnce(t *testing.T) {
+	t.Parallel()
+	plan := &ResolutionPlan{
+		Requested: []string{"python3"},
+		Closure:   []ResolvedPackage{{Name: "python3.10", Version: "1", Arch: "amd64"}},
+	}
+	got := requestedIdentities(plan, []BaselinePackage{{Name: "python3.10", Arch: "amd64", Installed: true}})
+	if strings.Join(got, ",") != "python3,python3.10:amd64" {
+		t.Fatalf("identities = %v", got)
+	}
+}
+
+func TestRequestedIdentitiesKeepsEachWildcardMatchsArchitecture(t *testing.T) {
+	t.Parallel()
+	baseline := []BaselinePackage{
+		{Name: "libfoo", Arch: "amd64", Installed: true},
+		{Name: "libfoo", Arch: "i386", Installed: true},
+	}
+	got := requestedIdentities(&ResolutionPlan{Requested: []string{"lib*"}}, baseline)
+	if strings.Join(got, ",") != "libfoo:amd64,libfoo:i386" {
+		t.Fatalf("identities = %v", got)
+	}
+}
