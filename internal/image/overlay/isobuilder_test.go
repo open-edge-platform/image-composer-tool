@@ -56,10 +56,10 @@ func newISOBuilderRig(t *testing.T) *isoBuilderRig {
 	t.Helper()
 	sandbox := sandboxDirs(t)
 	seams := saveBuilderSeams()
-	origSquash, origRepack, origControl, origResolve, origBoot := isoSquashFn, isoRepackFn, debControlFn, isoResolveFn, isoBootFilesFn
+	origSquash, origRepack, origControl, origResolve, origBoot, origVerify := isoSquashFn, isoRepackFn, debControlFn, isoResolveFn, isoBootFilesFn, poolVerifyFn
 	t.Cleanup(func() {
 		seams.restore()
-		isoSquashFn, isoRepackFn, debControlFn, isoResolveFn, isoBootFilesFn = origSquash, origRepack, origControl, origResolve, origBoot
+		isoSquashFn, isoRepackFn, debControlFn, isoResolveFn, isoBootFilesFn, poolVerifyFn = origSquash, origRepack, origControl, origResolve, origBoot, origVerify
 	})
 	isoBootFilesFn = func(string) ([]string, error) { return []string{"isolinux/boot.cat"}, nil }
 
@@ -211,6 +211,7 @@ func (r *isoBuilderRig) installSeams(sandbox string) {
 		}
 		return os.WriteFile(dst, []byte("layer"), 0o644)
 	}
+	poolVerifyFn = func(*ISOBuilder) error { r.note("verifyPool"); return r.stageErr("verifyPool") }
 	isoRepackFn = func(orig, tree, out string) error {
 		r.note("repack")
 		r.captureStage()
@@ -257,7 +258,7 @@ func TestISOBuilderBuildsAnISO(t *testing.T) {
 	wantCalls := []string{
 		"detect:root", "validateUsers", "resolve", "preflight",
 		"install", "users", "configure", "addFiles:pre-initramfs", "addFiles:",
-		"sbom", "squash:upper", "repack",
+		"sbom", "squash:upper", "verifyPool", "repack",
 	}
 	got := strings.Join(r.calls, ",")
 	if got != strings.Join(wantCalls, ",") {
