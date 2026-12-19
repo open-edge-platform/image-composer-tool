@@ -190,17 +190,27 @@ is discarded and the image is not changed. A failure stops the build before the 
 is written.
 
 The check has one known limit. Subiquity installs the pins one at a time, in the
-order `poolInstallSet` gives them (the kernel first, then the packages sorted by name),
-and each run of apt sees what the earlier ones installed. The check follows that order
-as an approximation: after the whole list passes as one transaction, it simulates the
-first i pins for each i, and each step must select only what the approved plan has. A
+order of the staged `autoinstall.yaml` (the replacement kernel first, then the baseline
+ISO's own packages in the file's order, then the overlay's packages as `poolInstallSet`
+gives them, sorted by name), and each run of apt sees what the earlier ones installed.
+The check follows that order as an approximation: after the whole list passes as one
+transaction, it simulates the first i pins for each i, and each step must select only
+what the approved plan has. The exception is the baseline ISO's own packages: what they
+pull in is allowed even when the plan does not name it, but a package the plan names, or
+the layer installed, must still come at its planned version and architecture. A
 dependency that an earlier package would pull in at a newer version than a later pin
 needs is therefore found, and the build stops with the step named. Each step is still
-one apt transaction and not a real install, and the order is the sorted one, not a
+one apt transaction and not a real install, and the order is the file's, not a
 dependency order, so a version pin in the template does not on its own make an order
 that fails work. Replaying the installs for real would mean running the packages'
 maintainer scripts in the scratch root, which is not done. When a step fails, request
 the dependency with an exact version, or drop the package that needs the other one.
+Each step is also solved against the scratch root as it is, not against what the earlier
+steps would have installed. When a package depends on alternatives (`foo | bar`) and
+a later pin conflicts with the alternative apt chose first, the real install removes the
+earlier choice, but the check does not see that; such a template fails on the target
+and not at build time. Carrying the simulated installed state from step to step would
+close this and is not done.
 
 A second limit concerns the packages the build removes (the replaced kernel family,
 and what `allowPackageRemoval` permits). They are removed in the overlay layer, where
