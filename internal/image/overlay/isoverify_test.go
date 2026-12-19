@@ -539,3 +539,186 @@ func TestCheckInstallableDoesNotExpectPackagesTheLayerInstalled(t *testing.T) {
 		t.Fatalf("a package the layer installed was expected from apt: %v", err)
 	}
 }
+
+// A baseline's own packages are installed first and are checked with the overlay's: what they
+// pull in that the plan does not name is allowed, and the order is the file's.
+func TestCheckInstallableAfterAllowsWhatTheBaselinePackagesPullIn(t *testing.T) {
+	f := &fakeApt{outFor: func(pins []string) string {
+		out := ""
+		for _, p := range pins {
+			switch strings.SplitN(p, "=", 2)[0] {
+			case "base":
+				out += "Inst base (1.0 Ubuntu:26.04/resolute [amd64])\nInst basedep (2.0 Ubuntu:26.04/resolute [amd64])\n"
+			case "hello":
+				out += "Inst hello (2.10 Ubuntu:26.04/resolute [amd64])\n"
+			}
+		}
+		return out
+	}}
+	installFakeApt(t, f)
+	plan := planOf("hello=2.10")
+	if err := checkInstallableAfter(rootWithCdromSources(t), "resolute", []string{"base=1.0", "hello=2.10"}, []string{"base=1.0"}, plan, nil, "amd64"); err != nil {
+		t.Fatalf("a baseline package and its dependency must not be reported as unplanned: %v", err)
+	}
+	if err := checkInstallable(rootWithCdromSources(t), "resolute", []string{"base=1.0", "hello=2.10"}, plan, "amd64"); err == nil {
+		t.Fatal("without the baseline allowance the baseline's packages are unplanned installs")
+	}
+}
+
+// A baseline package that pulls in a package the plan names at another version is reported.
+func TestCheckInstallableAfterStillComparesPlannedPackages(t *testing.T) {
+	f := &fakeApt{okOut: "Inst base (1.0 Ubuntu:26.04/resolute [amd64])\nInst dep (9.9 Ubuntu:26.04/resolute [amd64])\nInst hello (2.10 Ubuntu:26.04/resolute [amd64])\n"}
+	installFakeApt(t, f)
+	err := checkInstallableAfter(rootWithCdromSources(t), "resolute", []string{"base=1.0", "hello=2.10"}, []string{"base=1.0"}, planOf("hello=2.10", "dep=1.0"), nil, "amd64")
+	if err == nil || !strings.Contains(err.Error(), "dep: apt would install 9.9, the plan has 1.0") {
+		t.Fatalf("error = %v; want the planned dependency's version difference", err)
+	}
+}
+
+func TestEmittedPackagesSplitsTheBaselinesFromTheOverlays(t *testing.T) {
+	stage := t.TempDir()
+	if err := os.WriteFile(filepath.Join(stage, isoAutoinstallRel), []byte("packages:\n  - vim\n  - hello:amd64=2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	all, baseline, err := emittedPackages(stage, []string{"hello=2"}, "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(all, ",") != "vim,hello:amd64=2" || strings.Join(baseline, ",") != "vim" {
+		t.Fatalf("all = %v, baseline = %v", all, baseline)
+	}
+	if all, baseline, err := emittedPackages(t.TempDir(), []string{"hello=2"}, "amd64"); err != nil || len(all) != 1 || baseline != nil {
+		t.Fatalf("without a staged file: all = %v, baseline = %v", all, baseline)
+	}
+}
+
+// A package the layer installed is still named by the plan: a baseline package that pulls it in
+// at another version is not allowed as an unplanned addition.
+func TestCheckInstallableAfterDoesNotAllowALayerPackageAtAnotherVersion(t *testing.T) {
+	f := &fakeApt{okOut: "Inst base (1.0 Ubuntu:26.04/resolute [amd64])\nInst dep (2 Ubuntu:26.04/resolute [amd64])\nInst hello (2.10 Ubuntu:26.04/resolute [amd64])\n"}
+	installFakeApt(t, f)
+	layer := planOf("dep=1")
+	err := checkInstallableAfter(rootWithCdromSources(t), "resolute", []string{"base=1.0", "hello=2.10"}, []string{"base=1.0"}, planOf("hello=2.10"), layer, "amd64")
+	if err == nil || !strings.Contains(err.Error(), "dep") {
+		t.Fatalf("error = %v; want the layer package's other version reported", err)
+	}
+}
+
+// What a baseline package pulls in is an allowance, not a requirement: when the combined
+// install does not install it (another alternative is used), the check still passes.
+func TestCheckInstallableAfterDoesNotRequireTheBaselineAllowance(t *testing.T) {
+	f := &fakeApt{outFor: func(pins []string) string {
+		if len(pins) == 1 && strings.HasPrefix(pins[0], "base") {
+			return "Inst base (1.0 Ubuntu:26.04/resolute [amd64])\nInst foo (1 Ubuntu:26.04/resolute [amd64])\n"
+		}
+		return "Inst base (1.0 Ubuntu:26.04/resolute [amd64])\nInst bar (1 Ubuntu:26.04/resolute [amd64])\nInst hello (2.10 Ubuntu:26.04/resolute [amd64])\n"
+	}}
+	installFakeApt(t, f)
+	plan := planOf("hello=2.10", "bar=1")
+	if err := checkInstallableAfter(rootWithCdromSources(t), "resolute", []string{"base=1.0", "hello=2.10", "bar=1"}, []string{"base=1.0"}, plan, nil, "amd64"); err != nil {
+		t.Fatalf("the baseline's optional dependency was required: %v", err)
+	}
+}
+
+// A baseline install of a foreign architecture of a planned package is allowed.
+func TestBaselineInstallsMatchesByNameAndArchitecture(t *testing.T) {
+	out := "Inst libfoo:i386 (1 Ubuntu:26.04/resolute [i386])\nInst libfoo (1 Ubuntu:26.04/resolute [amd64])\nInst libany:i386 (1 Ubuntu:26.04/resolute [i386])\n"
+	plan := []ResolvedPackage{{Name: "libfoo", Version: "1", Arch: "amd64"}, {Name: "libany", Version: "1"}}
+	got := baselineInstalls(out, plan, "amd64")
+	if len(got) != 1 || got[0].Name != "libfoo" || got[0].Arch != "i386" {
+		t.Fatalf("allowed = %+v, want only libfoo for i386", got)
+	}
+}
+
+// A staged file that cannot be read or decoded fails the check; it does not skip the baseline.
+func TestEmittedPackagesFailsOnAFileItCannotUse(t *testing.T) {
+	bad := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bad, isoAutoinstallRel), []byte("packages: [\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := emittedPackages(bad, nil, "amd64"); err == nil {
+		t.Error("a staged file that does not decode must fail")
+	}
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, isoAutoinstallRel), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := emittedPackages(dir, nil, "amd64"); err == nil {
+		t.Error("a staged file that cannot be read must fail")
+	}
+}
+
+// apt can choose another alternative for a baseline package when it is installed alone than
+// when the whole list is: what each prefix of the baseline installs is allowed.
+func TestCheckInstallableAfterCollectsTheAllowanceOfEveryBaselinePrefix(t *testing.T) {
+	f := &fakeApt{outFor: func(pins []string) string {
+		if strings.Join(pins, " ") == "a=1" {
+			return "Inst a (1 Ubuntu:26.04/resolute [amd64])\nInst foo (1 Ubuntu:26.04/resolute [amd64])\n"
+		}
+		return "Inst a (1 Ubuntu:26.04/resolute [amd64])\nInst bar (1 Ubuntu:26.04/resolute [amd64])\n"
+	}}
+	installFakeApt(t, f)
+	pins := []string{"a=1", "bar=1"}
+	if err := checkInstallableAfter(rootWithCdromSources(t), "resolute", pins, pins, nil, nil, "amd64"); err != nil {
+		t.Fatalf("foo, chosen for a alone, was not allowed: %v", err)
+	}
+}
+
+// An "all" package replaces the installed instance of a planned package of any architecture,
+// so it is not an allowance for a distinct foreign instance.
+func TestBaselineInstallsDoesNotAllowAnAllPackageReplacingAPlannedOne(t *testing.T) {
+	out := "Inst dep (2 Ubuntu:26.04/resolute [all])\nInst libfoo:i386 (1 Ubuntu:26.04/resolute [i386])\n"
+	plan := []ResolvedPackage{{Name: "dep", Version: "1", Arch: "amd64"}, {Name: "libfoo", Version: "1", Arch: "amd64"}}
+	got := baselineInstalls(out, plan, "amd64")
+	if len(got) != 1 || got[0].Name != "libfoo" {
+		t.Fatalf("allowed = %+v, want only the foreign libfoo; dep is the planned package replaced by an all one", got)
+	}
+}
+
+// With a nested autoinstall mapping, only its packages are the installer's.
+func TestEmittedPackagesUsesTheNestedMappingOnly(t *testing.T) {
+	stage := t.TempDir()
+	if err := os.WriteFile(filepath.Join(stage, isoAutoinstallRel), []byte("packages:\n  - outer\nautoinstall:\n  packages:\n    - inner\n    - hello=2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	all, baseline, err := emittedPackages(stage, []string{"hello=2"}, "amd64")
+	if err != nil || strings.Join(all, ",") != "inner,hello=2" || strings.Join(baseline, ",") != "inner" {
+		t.Fatalf("all = %v, baseline = %v, err = %v", all, baseline, err)
+	}
+}
+
+// Only the selected mapping's packages are decoded: an unrelated outer value that is not a
+// list of strings does not matter when the nested mapping is the installer's.
+func TestEmittedPackagesIgnoresTheUnselectedScope(t *testing.T) {
+	stage := t.TempDir()
+	if err := os.WriteFile(filepath.Join(stage, isoAutoinstallRel), []byte("packages:\n  - [curl, '1']\nautoinstall:\n  packages:\n    - inner\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	all, _, err := emittedPackages(stage, nil, "amd64")
+	if err != nil || strings.Join(all, ",") != "inner" {
+		t.Fatalf("all = %v, err = %v", all, err)
+	}
+}
+
+// The replacement kernel is installed before the baseline's packages, so it is part of the
+// allowance simulations; what it pulls in alone is not allowed as a baseline addition.
+func TestCheckInstallableAfterSimulatesTheBaselineWithTheKernelFirst(t *testing.T) {
+	f := &fakeApt{outFor: func(pins []string) string {
+		joined := strings.Join(pins, " ")
+		switch {
+		case joined == "kern=1":
+			return "Inst kern (1 Ubuntu:26.04/resolute [amd64])\nInst kerndep (1 Ubuntu:26.04/resolute [amd64])\n"
+		case strings.HasPrefix(joined, "kern=1 base"):
+			// With the kernel present apt picks y for the baseline package.
+			return "Inst kern (1 Ubuntu:26.04/resolute [amd64])\nInst kerndep (1 Ubuntu:26.04/resolute [amd64])\nInst base (1 Ubuntu:26.04/resolute [amd64])\nInst y (1 Ubuntu:26.04/resolute [amd64])\n"
+		}
+		return "Inst base (1 Ubuntu:26.04/resolute [amd64])\nInst x (1 Ubuntu:26.04/resolute [amd64])\n"
+	}}
+	installFakeApt(t, f)
+	plan := planOf("kern=1")
+	pins := []string{"kern=1", "base=1"}
+	err := checkInstallableAfter(rootWithCdromSources(t), "resolute", pins, []string{"base=1"}, plan, nil, "amd64")
+	if err == nil || !strings.Contains(err.Error(), "kerndep") {
+		t.Fatalf("error = %v; want only the kernel's own unplanned dependency reported, y being allowed", err)
+	}
+}

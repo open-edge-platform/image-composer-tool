@@ -393,7 +393,10 @@ What an ISO overlay does differently from a disk-image overlay:
   own packages. If apt would install a package the plan does not have, install a
   version other than the planned one, or remove a package, the build fails and the
   error lists them. Request such a package with an exact version in the template, or
-  drop the packages that need it. Nothing is installed by this check.
+  drop the packages that need it. The exception is a package that the baseline ISO's own
+  `autoinstall.yaml` asks for (see below): what it pulls in is allowed even when the plan
+  does not have it, but a package the plan names, or the layer installed, must still
+  come at its planned version and architecture. Nothing is installed by this check.
 - **Only the overlay's source is offered.** The installer's "Choose the type of
   installation" screen lists just the overlay's source (for example "Ubuntu Server
   (ict)"), not the ISO's other sources, which have no overlay layer. See
@@ -410,7 +413,8 @@ What an ISO overlay does differently from a disk-image overlay:
   baseline's `packages` list (an overlay entry replaces a baseline entry of the same
   package name, also when the source already has the package; a baseline request for a
   package the kernel replacement removes, such as `linux-generic`, is dropped). The baseline's own `packages` are installed from the media's pool too,
-  so they must be in it. A file that nests its settings under a top-level `autoinstall:`
+  so they must be in it; the pool check installs them first, in the file's order,
+  and then the overlay's, as the installer does. A file that nests its settings under a top-level `autoinstall:`
   mapping is merged inside that mapping. A file the build cannot read or merge fails the build:
   a link to a file that is not on the media, repeated keys, YAML aliases and merge keys.
 - **Without a baseline `autoinstall.yaml`**, the installer asks for what the overlay's
