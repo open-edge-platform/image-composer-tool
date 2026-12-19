@@ -1,6 +1,7 @@
 package overlay
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -842,17 +843,52 @@ func (b *ISOBuilder) buildLayer() error {
 	if err := writeStaged(b.stage, isoCasperDir+"/install-sources.yaml", catalog); err != nil {
 		return err
 	}
-	autoinstall, err := renderAutoinstall(b.session.source.ID+"-"+layerName, kernel, packages, b.session.source.Variant == isoServerVariant)
+	sourceID := b.session.source.ID + "-" + layerName
+	autoinstall, err := b.autoinstallFile(sourceID, kernel, packages)
 	if err != nil {
 		return err
-	}
-	if _, statErr := resolveInRoot(b.session.isoMount, "/"+isoAutoinstallRel); statErr == nil {
-		log.Warnf("ISO overlay: the ISO already has /%s; the overlay replaces it", isoAutoinstallRel)
 	}
 	if err := writeStaged(b.stage, isoAutoinstallRel, autoinstall); err != nil {
 		return err
 	}
 	return b.writeChecksums()
+}
+
+// autoinstallFile is the /autoinstall.yaml of the output ISO. A baseline that has one keeps
+// its settings (an unattended installer stays unattended) and gets the overlay's source,
+// kernel and packages added; otherwise the overlay writes its own.
+func (b *ISOBuilder) autoinstallFile(sourceID, kernel string, packages []string) ([]byte, error) {
+	base, err := readConfinedFile(b.session.isoMount, isoAutoinstallRel, maxISOAutoinstallFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		// A link to a file that is not there reads as a missing file; the entry itself says
+		// whether the ISO has one.
+		if _, lerr := os.Lstat(filepath.Join(b.session.isoMount, isoAutoinstallRel)); lerr == nil {
+			return nil, fmt.Errorf("read the ISO's /%s: it is a link to a file that is not on the media", isoAutoinstallRel)
+		}
+	}
+	switch {
+	case err == nil && len(bytes.TrimSpace(base)) > 0:
+		log.Infof("ISO overlay: the ISO has /%s; its settings are kept and the overlay's source, kernel and packages are added", isoAutoinstallRel)
+		nativeArch := ""
+		if b.info != nil {
+			nativeArch = packagingArch(b.info.Arch, b.info.PackageManager)
+		}
+		var requested, removed []string
+		if b.plan != nil {
+			for _, token := range b.plan.Seed {
+				requested = append(requested, requestedBaseName(PackageManagerAPT, token))
+			}
+			requested = append(requested, b.plan.AlreadyPresent...)
+		}
+		if b.report != nil {
+			removed = b.report.ApprovedRemovals
+		}
+		return mergeAutoinstall(base, sourceID, kernel, packages, requested, removed, nativeArch)
+	case err == nil || errors.Is(err, fs.ErrNotExist):
+		return renderAutoinstall(sourceID, kernel, packages, b.session.source.Variant == isoServerVariant)
+	default:
+		return nil, fmt.Errorf("read the ISO's /%s: %w", isoAutoinstallRel, err)
+	}
 }
 
 // writeChecksums brings md5sum.txt up to date for every staged file.
