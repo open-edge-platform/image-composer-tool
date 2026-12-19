@@ -12,6 +12,9 @@ command reference, see the
   - [Building an Image](#building-an-image)
     - [Build Output](#build-output)
   - [Building an Image in a Docker Container](#building-an-image-in-a-docker-container)
+  - [Overlaying an Ubuntu Installer ISO](#overlaying-an-ubuntu-installer-iso)
+    - [Adding packages that are not in an apt repository](#adding-packages-that-are-not-in-an-apt-repository)
+    - [Testing the ISO](#testing-the-iso)
   - [Comparing Overlay Outputs](#comparing-overlay-outputs)
     - [Baseline RAW vs Overlay RAW](#baseline-raw-vs-overlay-raw)
     - [SBOM Comparison (Complete SBOM)](#sbom-comparison-complete-sbom)
@@ -219,6 +222,104 @@ docker run --rm --init --privileged -v /dev:/dev \
     --template /input/my-template.yml --output /artifacts --owner "$(id -u):$(id -g)"
 ```
 
+## Overlaying an Ubuntu Installer ISO
+
+Overlay mode can start from an Ubuntu installer ISO and write an ISO. This is for
+teams that ship an installer with extra packages, a different kernel and some
+files already in it, without rebuilding the ISO from scratch. The installer runs
+offline: everything it needs is on the media.
+
+**You need**
+
+- Ubuntu 24.04 or 26.04 as the build host, root (`sudo`), and the tools
+  `xorriso`, `mksquashfs` (package `squashfs-tools`), `gpg` and `dpkg-deb`. A template
+  that uses pinned `.deb` downloads (see below) also needs `dpkg-scanpackages`
+  (package `dpkg-dev`).
+- An Ubuntu installer ISO of release 24.04 or later. The layout it needs is the
+  installer's layered one (`/casper/install-sources.yaml`). 26.04.1 desktop is the
+  validated one.
+- About 15 GB of free space in the work directory for the ISO, the layers and the
+  output.
+
+**Write the template.** Start from the example in
+[ISO baselines](../architecture/image-composer-tool-templates.md#iso-baselines):
+set `baseline.source.format: iso`, give the ISO as a local `path`, or as a `url`
+(which requires its `sha256`), and set `target.imageType: iso`. List packages in `systemConfig.packages`
+as for any overlay. To replace the stock kernel, use `overlayPolicy.replaceKernel`.
+
+```bash
+./image-composer-tool validate my-iso-overlay.yml
+sudo -E ./image-composer-tool build my-iso-overlay.yml
+```
+
+The build prints the same package plan as other overlay builds, then its own stage
+table: mounting the ISO, resolving packages, removing the stock kernel, staging the
+pool, building the layer, and writing the ISO. A kernel swap and a handful of
+packages takes a few minutes. The result is in the build directory:
+
+```
+ubuntu26-iso-overlay-26.04.1.iso
+ubuntu26-iso-overlay-26.04.1.delta.spdx.json
+```
+
+Use `--baseline-image /path/to/other.iso` to build the same template against a
+different ISO; a `sha256` in the template is checked against that file. A template
+that downloads its ISO (`baseline.source.url`) must carry that `sha256`, so another
+ISO needs its own `sha256` in the template (or a template with a `path`).
+
+### Adding packages that are not in an apt repository
+
+Packages normally come from apt repositories, which the template lists under
+`packageRepositories`. For developmental builds that are not published there, a
+repository entry can carry pinned downloads, and `additionalFiles` entries can
+download files:
+
+```yaml
+packageRepositories:
+  - codename: dev
+    pkey: "[trusted=yes]"
+    priority: 1001
+    downloads:
+      - url: https://example.com/builds/my-driver_1.2.3_amd64.deb
+        sha256: <sha256 of the file>
+        tokenEnv: BUILD_TOKEN      # optional, read from the environment
+systemConfig:
+  packages:
+    - my-driver
+```
+
+Every download needs a `sha256`; the build fails if the file differs. A token is
+read from the environment variable `tokenEnv` names, so start the build with
+`sudo -E` and export the variable first. See
+[`packageRepositories[].downloads`](../architecture/image-composer-tool-templates.md#packagerepositoriesdownloads)
+and [`systemConfig.additionalFiles[]`](../architecture/image-composer-tool-templates.md#systemconfigadditionalfiles).
+
+### Testing the ISO
+
+Test the ISO as a USB stick, not only as a CD: the ISO keeps the original's hybrid
+boot setup, and a USB stick is how it is normally used. In QEMU:
+
+```bash
+qemu-img create -f qcow2 target.qcow2 40G   # an empty disk to install to
+qemu-system-x86_64 -enable-kvm -cpu host -m 6G -smp 4 \
+  -bios /usr/share/ovmf/OVMF.fd \
+  -device qemu-xhci -drive if=none,id=usb0,file=my.iso,format=raw,readonly=on \
+  -device usb-storage,drive=usb0,bootindex=0 \
+  -drive file=target.qcow2,if=virtio,format=qcow2 -nic none
+```
+
+The installer's "Ready to install" page lists the overlay's source, kernel and
+packages. The overlay does not set the user, language or disk, so the installer
+asks for them. After the install, the packages you listed are installed. If the
+template sets `overlayPolicy.replaceKernel`, the installed system also has only the
+replacement kernel; without it, the stock kernel stays.
+
+**Limits to know about.** Ubuntu only; with `replaceKernel`, the stock kernel's files stay on the media
+(they are removed from the installed system); the installer's live session still
+boots the stock kernel; `systemConfig.configurations` run before the packages are
+installed by the installer, so they cannot use them. The full list is in the
+[ADR](../../architecture-decision-record/adr-overlay-iso.md#consequences-and-limitations).
+
 ## Comparing Overlay Outputs
 
 An [overlay build](../architecture/image-composer-tool-templates.md#baseline)
@@ -359,7 +460,9 @@ signing paths `systemConfig.immutability.secureBootDBKey`,
 paths `systemConfig.dkms.secureBoot.signingKeyPath`,
 `systemConfig.dkms.secureBoot.signingCertPath`,
 `systemConfig.dkms.secureBoot.targetKeyPath`, and
-`systemConfig.dkms.secureBoot.targetCertPath`) are always redacted in the output:
+`systemConfig.dkms.secureBoot.targetCertPath`) are always redacted in the output,
+as are the header values and URL query strings of `downloads` and `download`
+entries and the query string of `baseline.source.url`:
 
 ```bash
 # Chain-merge only, without OS defaults

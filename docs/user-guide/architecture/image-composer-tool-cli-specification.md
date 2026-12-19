@@ -228,7 +228,9 @@ baseline image instead of building one from scratch. See
 [Overlay Mode](#overlay-mode) for the template side. The `--baseline-image` and
 `--inspect` flags above apply only to overlay builds.
 
-**Baseline image formats:** `baseline.source.format` accepts `raw` (default), `qcow2`, `vhd`, and `vhdx`. Non-RAW baselines are converted to RAW with `qemu-img` before mounting, so `qemu-img` must be installed on the host when a non-RAW format is used (the build fails clearly if it is missing). The declared format is verified against the image's actual format; a mismatch aborts the build. The user-supplied baseline is never modified — conversion writes into the build workspace.
+**Baseline image formats:** `baseline.source.format` accepts `raw` (default), `qcow2`, `vhd`, `vhdx` and `iso` (an Ubuntu installer ISO, described below). Non-RAW disk baselines are converted to RAW with `qemu-img` before mounting, so `qemu-img` must be installed on the host when a non-RAW format is used (the build fails clearly if it is missing). The declared format is verified against the image's actual format; a mismatch aborts the build. The user-supplied baseline is never modified — conversion writes into the build workspace.
+
+**ISO baselines:** with `baseline.source.format: iso` (and `target.imageType: iso`) an overlay build takes an Ubuntu installer ISO and writes an ISO: `<image.name>-<version>.iso` plus its SBOM sidecars in the build directory. `--baseline-image` replaces the ISO path (a `sha256` in the template is then checked against that file), and `--inspect` is not supported for an ISO. The build needs root and the host tools `xorriso`, `mksquashfs`, `gpg` and `dpkg-deb`; run it as `sudo -E` when a download needs a token (`tokenEnv`) from the environment. See [ISO baselines](image-composer-tool-templates.md#iso-baselines).
 
 #### Build cancellation
 
