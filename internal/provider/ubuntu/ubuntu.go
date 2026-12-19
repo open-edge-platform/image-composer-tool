@@ -39,7 +39,7 @@ type ubuntu struct {
 	// in overlay mode. It is created in PreProcess and reused across BuildImage and
 	// PostProcess so the single baseline mount spans all three phases. It is nil for
 	// ordinary create-mode builds, which take the unchanged maker path.
-	overlayBuilder *overlay.Builder
+	overlayBuilder overlay.ImageBuilder
 }
 
 func Register(targetOs, targetDist, targetArch string) error {
@@ -298,7 +298,7 @@ func (p *ubuntu) PostProcess(template *config.ImageTemplate, err error) error {
 // preflight policy gate. The Builder is retained on the provider so BuildImage and
 // PostProcess reuse the same open mount lifecycle.
 func (p *ubuntu) overlayPreProcess(template *config.ImageTemplate) error {
-	builder, err := overlay.NewBuilder(template)
+	builder, err := overlay.NewImageBuilder(template)
 	if err != nil {
 		return fmt.Errorf("failed to create overlay builder: %w", err)
 	}

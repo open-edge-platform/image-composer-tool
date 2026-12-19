@@ -632,7 +632,7 @@ func TestKernelReplacementMainModules(t *testing.T) {
 	closure := append([]ResolvedPackage{{Name: newModules, Version: "7.3"}}, resolved...)
 	policy := config.OverlayPolicy{ReplaceKernel: &config.ReplaceKernel{Package: "linux-image-7.3-intel"}}
 
-	actions := classifyKernelReplacementRemovals(baseline, resolved, closure, policy)
+	actions := classifyKernelReplacementRemovals(PackageManagerAPT, baseline, resolved, closure, policy)
 
 	removed := map[string]bool{}
 	for _, action := range actions {
@@ -666,7 +666,7 @@ func TestClassifyKernelReplacementRemovals(t *testing.T) {
 	}
 	policy := config.OverlayPolicy{ReplaceKernel: &config.ReplaceKernel{Package: "linux-image-6.11.0-1004-oem"}}
 
-	got := classifyKernelReplacementRemovals(baseline, resolved, nil, policy)
+	got := classifyKernelReplacementRemovals(PackageManagerAPT, baseline, resolved, nil, policy)
 	gotNames := map[string]bool{}
 	for _, a := range got {
 		if a.Type != ActionRemove || !a.KernelReplacement || !a.ExplicitRemoval {
@@ -694,7 +694,7 @@ func TestClassifyKernelReplacementRemovals(t *testing.T) {
 	}
 
 	// Unset replaceKernel yields no removals.
-	if got := classifyKernelReplacementRemovals(baseline, resolved, nil, config.OverlayPolicy{}); got != nil {
+	if got := classifyKernelReplacementRemovals(PackageManagerAPT, baseline, resolved, nil, config.OverlayPolicy{}); got != nil {
 		t.Errorf("expected nil removals when replaceKernel is unset, got %+v", got)
 	}
 }
@@ -879,7 +879,7 @@ func TestReplacementKernelImages_DebVersionPin(t *testing.T) {
 	t.Parallel()
 	resolved := []ResolvedPackage{{Name: "linux-image-7.3-intel", Version: "261014t080608z-resolute1"}}
 
-	got := replacementKernelImages("linux-image-7.3-intel_261014t080608z-resolute1", resolved, nil, nil)
+	got := replacementKernelImages("linux-image-7.3-intel_261014t080608z-resolute1", resolved, nil, nil, nil)
 
 	if len(got) != 1 || got[0] != "linux-image-7.3-intel" {
 		t.Fatalf("replacementKernelImages(version-pinned request) = %v, want [linux-image-7.3-intel]", got)
@@ -961,7 +961,7 @@ func TestReplacementKernelImages(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := replacementKernelImages(tc.replacement, tc.resolved, tc.closure, tc.sliceA)
+			got := replacementKernelImages(tc.replacement, tc.resolved, tc.closure, tc.sliceA, nil)
 			if len(got) != len(tc.want) {
 				t.Fatalf("replacementKernelImages(%q) = %v, want %v", tc.replacement, got, tc.want)
 			}
@@ -1323,7 +1323,7 @@ func TestClassifyKernelReplacementRemovals_KeepsClosureMembers(t *testing.T) {
 	}
 	policy := config.OverlayPolicy{ReplaceKernel: &config.ReplaceKernel{Package: "linux-image-6.18-intel"}}
 
-	got := classifyKernelReplacementRemovals(baseline, resolved, closure, policy)
+	got := classifyKernelReplacementRemovals(PackageManagerAPT, baseline, resolved, closure, policy)
 	var names []string
 	for _, a := range got {
 		names = append(names, a.Package)
@@ -1633,5 +1633,278 @@ func TestPreflight_ReplaceKernelRejectedOnNonGrub2(t *testing.T) {
 	info := &BaselineInfo{OS: "ubuntu", Arch: "amd64", PackageManager: PackageManagerAPT, Bootloader: "grub2"}
 	if _, err := Preflight(info, nil, plan, policy); err != nil {
 		t.Errorf("replaceKernel on a grub2 baseline must not be rejected by the bootloader guard: %v", err)
+	}
+}
+
+func twoKernelInput(grubDefault string, additional []string) PreflightInput {
+	return PreflightInput{
+		Family:   PackageManagerAPT,
+		Baseline: []BaselinePackage{installedDeb("linux-image-7.0.0-30-generic", "7.0.0-30")},
+		Resolved: []ResolvedPackage{
+			{Name: "linux-intel-image-7.3.4-amd64", Version: "7.3.4", Arch: "amd64"},
+			{Name: "linux-intel-image-7.3.4-rt-amd64", Version: "7.3.4", Arch: "amd64"},
+			{Name: "linux-intel-modules-7.3.4-amd64", Version: "7.3.4", Arch: "amd64"},
+		},
+		Policy: config.OverlayPolicy{
+			PackageOperation: config.OverlayPackageOpAdditiveAndUpgrade,
+			AllowUpgrade:     true,
+			GrubDefault:      grubDefault,
+			ReplaceKernel: &config.ReplaceKernel{
+				Package:            "linux-intel-image-7.3.4-amd64",
+				AdditionalPackages: additional,
+			},
+		},
+	}
+}
+
+func hasRule(report *PreflightReport, rule string) bool {
+	for _, v := range report.Violations {
+		if string(v.Rule) == rule {
+			return true
+		}
+	}
+	return false
+}
+
+// TestEvaluatePreflight_IntelKernelImagesAreBootableKernels confirms the Intel mainline
+// image packages (linux-intel-image-*) are recognized as kernels, so replaceKernel can
+// name one and the stock kernel family is removed.
+func TestEvaluatePreflight_IntelKernelImagesAreBootableKernels(t *testing.T) {
+	in := twoKernelInput("Advanced options for Ubuntu>Ubuntu, with Linux 7.3.4-amd64", []string{"linux-intel-image-7.3.4-rt-amd64"})
+	in.Resolved = in.Resolved[:1]
+	report := EvaluatePreflight(in)
+	if hasRule(report, string(ruleReplaceKernelInvalid)) || report.Blocked {
+		t.Fatalf("a linux-intel-image package must be accepted as the replacement kernel, got %+v", report.Violations)
+	}
+	if len(report.ReplacementKernels) != 1 || report.ReplacementKernels[0] != "linux-intel-image-7.3.4-amd64" {
+		t.Errorf("ReplacementKernels = %v", report.ReplacementKernels)
+	}
+}
+
+// TestEvaluatePreflight_DeclaredExtraKernelNeedsGrubDefault confirms a second kernel is
+// allowed only when it is named in additionalPackages AND grubDefault is set.
+func TestEvaluatePreflight_DeclaredExtraKernelNeedsGrubDefault(t *testing.T) {
+	rt := []string{"linux-intel-image-7.3.4-rt-amd64"}
+	if report := EvaluatePreflight(twoKernelInput("Advanced options for Ubuntu>Ubuntu, with Linux 7.3.4-amd64", rt)); report.Blocked {
+		t.Fatalf("a declared extra kernel with an explicit grubDefault must be allowed, got %+v", report.Violations)
+	}
+	if report := EvaluatePreflight(twoKernelInput("", rt)); !hasRule(report, string(ruleReplaceKernelAmbig)) {
+		t.Fatalf("without grubDefault a second kernel must still be blocked, got %+v", report.Violations)
+	}
+	if report := EvaluatePreflight(twoKernelInput("Advanced options for Ubuntu>Ubuntu, with Linux 7.3.4-amd64", nil)); !hasRule(report, string(ruleReplaceKernelAmbig)) {
+		t.Fatalf("a second kernel that is not named in additionalPackages must still be blocked, got %+v", report.Violations)
+	}
+}
+
+// TestEvaluatePreflight_GrubDefaultMustNameAnInstalledKernel: a grubDefault menu title
+// that mentions none of the installed kernels would be ignored by GRUB, so the build
+// fails; a title that mentions one of them, a numeric/"saved" value and an unset value
+// pass.
+func TestEvaluatePreflight_GrubDefaultMustNameAnInstalledKernel(t *testing.T) {
+	run := func(grubDefault string) *PreflightReport {
+		return EvaluatePreflight(PreflightInput{
+			Family:   PackageManagerAPT,
+			Baseline: []BaselinePackage{installedDeb("linux-image-6.8.0-40-generic", "6.8.0-40")},
+			Resolved: []ResolvedPackage{
+				{Name: "linux-image-7.3-intel", Version: "261014", Arch: "amd64"},
+				{Name: "linux-image-rt-7.3-intel", Version: "261014", Arch: "amd64"},
+			},
+			Policy: config.OverlayPolicy{
+				PackageOperation: config.OverlayPackageOpAdditiveAndUpgrade,
+				AllowUpgrade:     true,
+				GrubDefault:      grubDefault,
+				ReplaceKernel: &config.ReplaceKernel{
+					Package:            "linux-image-7.3-intel",
+					AdditionalPackages: []string{"linux-image-rt-7.3-intel"},
+				},
+			},
+		})
+	}
+	has := func(r *PreflightReport) bool {
+		for _, v := range r.Violations {
+			if v.Rule == ruleGrubDefaultNoKernel {
+				return true
+			}
+		}
+		return false
+	}
+	for _, ok := range []string{
+		"",
+		"0",
+		"1>2",
+		"saved",
+		"Advanced options for Ubuntu>Ubuntu, with Linux 7.3-intel",
+		"Advanced options for Ubuntu>Ubuntu, with Linux rt-7.3-intel",
+	} {
+		if r := run(ok); has(r) {
+			t.Errorf("grubDefault %q must pass, got %+v", ok, r.Violations)
+		}
+	}
+	bad := run("Advanced options for Ubuntu>Ubuntu, with Linux 7.4-intel")
+	if !has(bad) {
+		t.Fatalf("a grubDefault naming an uninstalled kernel must be blocked, got %+v", bad.Violations)
+	}
+	if !bad.Blocked {
+		t.Error("the build must be blocked")
+	}
+}
+
+func TestContainsKernelReleaseNeedsTheWholeRelease(t *testing.T) {
+	t.Parallel()
+	for title, want := range map[string]bool{
+		"Ubuntu, with Linux 7.3-intel":                     true,
+		"Ubuntu, with Linux 7.3-intel (recovery mode)":     true,
+		"Advanced options>Ubuntu, with Linux rt-7.3-intel": false,
+		"Ubuntu, with Linux 7.3-intel-rt":                  false,
+		"Ubuntu, with Linux 17.3-intel":                    false,
+		"Ubuntu, with Linux 7.3-intel2":                    false,
+	} {
+		if got := containsKernelRelease(title, "7.3-intel"); got != want {
+			t.Errorf("containsKernelRelease(%q) = %v, want %v", title, got, want)
+		}
+	}
+	// The real-time image has its own release, and its title names that one.
+	if !containsKernelRelease("Ubuntu, with Linux rt-7.3-intel", "rt-7.3-intel") {
+		t.Error("the real-time release was not found in its own title")
+	}
+	for gd, want := range map[string]bool{"0": false, "1>2": false, ">0": true, "0>": true, "saved": false, "": false, "Ubuntu": true} {
+		if got := grubDefaultIsTitle(gd); got != want {
+			t.Errorf("grubDefaultIsTitle(%q) = %v, want %v", gd, got, want)
+		}
+	}
+}
+
+// TestGrubDefaultKernelReleases_CannotJudge covers the cases that are never blocked.
+func TestGrubDefaultKernelReleases_CannotJudge(t *testing.T) {
+	sets := []ResolvedPackage{{Name: "linux-image-7.3-intel", Version: "1", Arch: "amd64"}}
+	if got := grubDefaultKernelReleases(PackageManagerDNF, "anything", sets); got != nil {
+		t.Errorf("rpm family must not be judged, got %v", got)
+	}
+	other := []ResolvedPackage{{Name: "some-kernel-image-6.1", Version: "1", Arch: "amd64"}}
+	if got := grubDefaultKernelReleases(PackageManagerAPT, "anything", other); got != nil {
+		t.Errorf("a kernel whose release cannot be read must not be judged, got %v", got)
+	}
+	intel := []ResolvedPackage{{Name: "linux-intel-image-7.3.4-mainline+preprod+linux+261118t103453z-amd64", Version: "1", Arch: "amd64"}}
+	if got := grubDefaultKernelReleases(PackageManagerAPT, "Advanced options for Ubuntu>Ubuntu, with Linux 7.3.4-mainline+preprod+linux+261118t103453z-amd64", intel); got != nil {
+		t.Errorf("the NVL-S kernel title must match its package, got %v", got)
+	}
+	if got := grubDefaultKernelReleases(PackageManagerAPT, "Ubuntu, with Linux 7.3.4-mainline+other", intel); len(got) != 1 {
+		t.Errorf("a title for a different Intel kernel must be flagged, got %v", got)
+	}
+	if got := grubDefaultKernelReleases(PackageManagerAPT, "Ubuntu, with Linux 7.3-intel", []ResolvedPackage{{Name: "linux-image-unsigned-7.3-intel", Version: "1", Arch: "amd64"}}); got != nil {
+		t.Errorf("an unsigned kernel package must match its release, got %v", got)
+	}
+}
+
+// Replacing an installed Intel kernel removes the old Intel image and its modules,
+// not only the stock linux-image family.
+func TestEvaluatePreflight_IntelKernelReplacementRemovesTheOldIntelFamily(t *testing.T) {
+	in := twoKernelInput("Advanced options for Ubuntu>Ubuntu, with Linux 7.3.4-amd64", nil)
+	in.Baseline = []BaselinePackage{
+		installedDeb("linux-intel-image-7.0.1-amd64", "7.0.1"),
+		installedDeb("linux-intel-modules-7.0.1-amd64", "7.0.1"),
+	}
+	in.Resolved = in.Resolved[:1]
+	report := EvaluatePreflight(in)
+	if report.Blocked {
+		t.Fatalf("blocked: %+v", report.Violations)
+	}
+	for _, old := range []string{"linux-intel-image-7.0.1-amd64", "linux-intel-modules-7.0.1-amd64"} {
+		if !contains(report.ToRemove, old) {
+			t.Errorf("%s was left in the image; ToRemove = %v", old, report.ToRemove)
+		}
+	}
+}
+
+// A kernel that only arrives as a meta alias has no release to look for in the title.
+func TestGrubDefaultKernelReleases_IgnoresMetaAliases(t *testing.T) {
+	alias := []ResolvedPackage{{Name: "linux-image-virtual", Version: "1", Arch: "amd64"}}
+	title := "Advanced options for Ubuntu>Ubuntu, with Linux 6.8.0-40-generic"
+	if got := grubDefaultKernelReleases(PackageManagerAPT, title, alias); got != nil {
+		t.Errorf("an alias gave the release %v, so a valid title would be blocked", got)
+	}
+	both := append(alias, ResolvedPackage{Name: "linux-image-6.8.0-41-generic", Version: "1", Arch: "amd64"})
+	if got := grubDefaultKernelReleases(PackageManagerAPT, title, both); len(got) != 1 || got[0] != "6.8.0-41-generic" {
+		t.Errorf("releases = %v, want the concrete image's only", got)
+	}
+}
+
+// A real-time title passes only when the real-time image is installed: with only the plain
+// image, rt-7.3-intel names a release that is not there.
+func TestEvaluatePreflight_GrubDefaultRealTimeTitleNeedsTheRealTimeImage(t *testing.T) {
+	run := func(resolved ...ResolvedPackage) *PreflightReport {
+		return EvaluatePreflight(PreflightInput{
+			Family:   PackageManagerAPT,
+			Baseline: []BaselinePackage{installedDeb("linux-image-6.8.0-40-generic", "6.8.0-40")},
+			Resolved: resolved,
+			Policy: config.OverlayPolicy{
+				PackageOperation: config.OverlayPackageOpAdditiveAndUpgrade,
+				AllowUpgrade:     true,
+				GrubDefault:      "Advanced options for Ubuntu>Ubuntu, with Linux rt-7.3-intel",
+				ReplaceKernel:    &config.ReplaceKernel{Package: "linux-image-7.3-intel"},
+			},
+		})
+	}
+	plain := ResolvedPackage{Name: "linux-image-7.3-intel", Version: "261014", Arch: "amd64"}
+	if r := run(plain); !hasRule(r, string(ruleGrubDefaultNoKernel)) {
+		t.Errorf("an RT title with only the plain image installed must be blocked, got %+v", r.Violations)
+	}
+}
+
+// The top-level "Ubuntu" entry names no kernel release: GRUB has it whatever is installed,
+// so it is not judged against the kernels.
+func TestEvaluatePreflight_GrubDefaultWithoutAReleaseIsNotJudged(t *testing.T) {
+	r := EvaluatePreflight(PreflightInput{
+		Family:   PackageManagerAPT,
+		Baseline: []BaselinePackage{installedDeb("linux-image-6.8.0-40-generic", "6.8.0-40")},
+		Resolved: []ResolvedPackage{{Name: "linux-image-7.3-intel", Version: "261014", Arch: "amd64"}},
+		Policy: config.OverlayPolicy{
+			PackageOperation: config.OverlayPackageOpAdditiveAndUpgrade,
+			AllowUpgrade:     true,
+			GrubDefault:      "Ubuntu",
+			ReplaceKernel:    &config.ReplaceKernel{Package: "linux-image-7.3-intel"},
+		},
+	})
+	if hasRule(r, string(ruleGrubDefaultNoKernel)) {
+		t.Errorf("grubDefault Ubuntu was blocked: %+v", r.Violations)
+	}
+}
+
+// replaceKernel.package names the meta alias; a concrete second image is declared in
+// additionalPackages and grubDefault pins a kernel: the alias resolves to the primary
+// image alone, and the replacement is authorized.
+func TestEvaluatePreflight_MetaAliasRequestWithADeclaredExtraKernel(t *testing.T) {
+	in := PreflightInput{
+		Family:   PackageManagerAPT,
+		Baseline: []BaselinePackage{installedDeb("linux-image-6.8.0-40-generic", "6.8.0-40")},
+		Resolved: []ResolvedPackage{
+			{Name: "linux-image-generic", Version: "1", Arch: "amd64"},
+			{Name: "linux-image-7.3-intel", Version: "261014", Arch: "amd64"},
+			{Name: "linux-image-rt-7.3-intel", Version: "261014", Arch: "amd64"},
+		},
+		Policy: config.OverlayPolicy{
+			PackageOperation: config.OverlayPackageOpAdditiveAndUpgrade,
+			AllowUpgrade:     true,
+			GrubDefault:      "Advanced options for Ubuntu>Ubuntu, with Linux 7.3-intel",
+			ReplaceKernel: &config.ReplaceKernel{
+				Package:            "linux-image-generic",
+				AdditionalPackages: []string{"linux-image-rt-7.3-intel"},
+			},
+		},
+	}
+	r := EvaluatePreflight(in)
+	if r.Blocked {
+		t.Fatalf("blocked: %+v", r.Violations)
+	}
+	if len(r.ReplacementKernels) != 1 || r.ReplacementKernels[0] != "linux-image-7.3-intel" {
+		t.Errorf("replacement kernels = %v, want the primary image", r.ReplacementKernels)
+	}
+	if !contains(r.ToRemove, "linux-image-6.8.0-40-generic") {
+		t.Errorf("the baseline kernel was not authorized for removal: %v", r.ToRemove)
+	}
+	// Without the declaration, the second image makes the request ambiguous.
+	in.Policy.ReplaceKernel.AdditionalPackages = nil
+	if r := EvaluatePreflight(in); !r.Blocked {
+		t.Error("two images without a declaration must still be refused")
 	}
 }

@@ -309,9 +309,9 @@ func executeBuild(cmd *cobra.Command, args []string) error {
 	}
 
 	// For ISO builds, validate prerequisites (e.g., live-installer binary)
-	// before starting expensive provider init and package downloads
+	// before starting expensive provider init and package downloads.
 	if template.Target.ImageType == "iso" {
-		if err := isomaker.ValidateISOPrerequisites(template); err != nil {
+		if err := validateISOInputs(template); err != nil {
 			return fmt.Errorf("ISO prerequisites check failed: %w", err)
 		}
 	}
@@ -632,4 +632,15 @@ func InitProvider(os, dist, arch string) (provider.Provider, error) {
 // templateFileCompletion helps with suggesting YAML files for template file argument
 func templateFileCompletion(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	return []string{"*.yml", "*.yaml"}, cobra.ShellCompDirectiveFilterFileExt
+}
+
+// validateISOInputs checks what an ISO build needs before it starts. An ISO overlay
+// reuses the baseline ISO's own installer, so it has no live-installer or initrd to
+// check; the files its template names still have to exist, or they would be dropped
+// with only a warning.
+func validateISOInputs(template *config.ImageTemplate) error {
+	if template.IsISOOverlay() {
+		return isomaker.ValidateAdditionalFiles(template)
+	}
+	return isomaker.ValidateISOPrerequisites(template)
 }
