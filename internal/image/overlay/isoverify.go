@@ -60,7 +60,9 @@ func (b *ISOBuilder) verifyPool() error {
 	if err != nil {
 		return fmt.Errorf("verify the package pool: %w", err)
 	}
-	problem := checkInstallable(root, b.pool.suite, pins, b.plan.ToInstall, packagingArch(b.info.Arch, b.info.PackageManager))
+	// The packages the layer installed are in the root already, at the planned version:
+	// apt does not install them again, and what it does with them is still checked.
+	problem := checkInstallable(root, b.pool.suite, pins, withoutPackages(b.plan.ToInstall, b.layerPackages), packagingArch(b.info.Arch, b.info.PackageManager))
 	if rerr := release(); rerr != nil {
 		return errors.Join(problem, fmt.Errorf("verify the package pool: cleanup: %w", rerr))
 	}
@@ -312,4 +314,24 @@ func aptProblemLines(out string, max int) []string {
 		lines = []string{"apt gave no reason"}
 	}
 	return lines
+}
+
+// withoutPackages returns all without the packages of drop (the same name, version and
+// architecture).
+func withoutPackages(all, drop []ResolvedPackage) []ResolvedPackage {
+	if len(drop) == 0 {
+		return all
+	}
+	type key struct{ name, version, arch string }
+	gone := map[key]bool{}
+	for _, rp := range drop {
+		gone[key{rp.Name, rp.Version, rp.Arch}] = true
+	}
+	out := make([]ResolvedPackage, 0, len(all))
+	for _, rp := range all {
+		if !gone[key{rp.Name, rp.Version, rp.Arch}] {
+			out = append(out, rp)
+		}
+	}
+	return out
 }
