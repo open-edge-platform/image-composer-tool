@@ -29,8 +29,10 @@
   ISO's default source); the output ISO's installer offers only the overlay's own
   source, since the ISO's other sources carry none of the overlay;
   `overlayPolicy.replaceKernel` removes the stock kernel from the installed system.
-  Ubuntu only, validated on 24.04.5, 26.04 and 26.04.1 desktop and live-server (the server installer
-  stays interactive, with the overlay's source preselected). `disk.maxSize` and
+  Ubuntu only, validated on 24.04.5, 26.04 and 26.04.1 desktop and live-server (a baseline that has no `/autoinstall.yaml`
+  gets an interactive server installer with the overlay's source preselected; a baseline
+  that has one, such as an unattended ISO, keeps all its settings and stays unattended,
+  with the overlay's source, kernel and packages set in it). `disk.maxSize` and
   `replaceKernel.enableExtraModules` are rejected for an ISO, and so is
   `systemConfig.dkms.enabled` (DKMS modules are not built in the ISO flow;
   `validate` fails with a message). A `url` ISO baseline requires

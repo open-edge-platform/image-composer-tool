@@ -1,6 +1,7 @@
 package overlay
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -842,17 +843,114 @@ func (b *ISOBuilder) buildLayer() error {
 	if err := writeStaged(b.stage, isoCasperDir+"/install-sources.yaml", catalog); err != nil {
 		return err
 	}
-	autoinstall, err := renderAutoinstall(b.session.source.ID+"-"+layerName, kernel, packages, b.session.source.Variant == isoServerVariant)
+	sourceID := b.session.source.ID + "-" + layerName
+	autoinstall, err := b.autoinstallFile(sourceID, kernel, packages)
 	if err != nil {
 		return err
-	}
-	if _, statErr := resolveInRoot(b.session.isoMount, "/"+isoAutoinstallRel); statErr == nil {
-		log.Warnf("ISO overlay: the ISO already has /%s; the overlay replaces it", isoAutoinstallRel)
 	}
 	if err := writeStaged(b.stage, isoAutoinstallRel, autoinstall); err != nil {
 		return err
 	}
 	return b.writeChecksums()
+}
+
+// autoinstallFile is the /autoinstall.yaml of the output ISO. A baseline that has one keeps
+// its settings (an unattended installer stays unattended) and gets the overlay's source,
+// kernel and packages added; otherwise the overlay writes its own.
+func (b *ISOBuilder) autoinstallFile(sourceID, kernel string, packages []string) ([]byte, error) {
+	base, err := readConfinedFile(b.session.isoMount, isoAutoinstallRel, maxISOAutoinstallFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		// A link to a file that is not there reads as a missing file; the entry itself says
+		// whether the ISO has one.
+		if _, lerr := os.Lstat(filepath.Join(b.session.isoMount, isoAutoinstallRel)); lerr == nil {
+			return nil, fmt.Errorf("read the ISO's /%s: it is a link to a file that is not on the media", isoAutoinstallRel)
+		}
+	}
+	switch {
+	case err == nil && len(bytes.TrimSpace(base)) > 0:
+		log.Infof("ISO overlay: the ISO has /%s; its settings are kept and the overlay's source, kernel and packages are added", isoAutoinstallRel)
+		nativeArch := ""
+		if b.info != nil {
+			nativeArch = packagingArch(b.info.Arch, b.info.PackageManager)
+		}
+		var requested, removed []string
+		if b.plan != nil {
+			requested = requestedIdentities(b.plan, b.baseline)
+		}
+		if b.report != nil {
+			removed = b.report.ApprovedRemovals
+		}
+		return mergeAutoinstall(base, sourceID, kernel, packages, requested, removed, nativeArch)
+	case err == nil || errors.Is(err, fs.ErrNotExist):
+		return renderAutoinstall(sourceID, kernel, packages, b.session.source.Variant == isoServerVariant)
+	default:
+		return nil, fmt.Errorf("read the ISO's /%s: %w", isoAutoinstallRel, err)
+	}
+}
+
+// requestedIdentities are the packages the template requests, as autoinstall entries
+// ("name", or "name:arch" for a package of a foreign architecture that a request names),
+// whether or not the source already has them. It uses all the original requests: the
+// resolver's seed leaves out the ones the source already has. Each request is matched
+// the way the overlay's own packages are (by name or wildcard, else the one package that
+// provides it, else the one dotted variant such as python3.10), against the resolved
+// closure and the source's installed packages. Dependencies are not requests.
+func requestedIdentities(plan *ResolutionPlan, baseline []BaselinePackage) []string {
+	// A package in both the closure and the source is one candidate, not two: the
+	// single-match fallbacks would otherwise refuse it.
+	type nameArch struct{ name, arch string }
+	seen := map[nameArch]bool{}
+	var have []ResolvedPackage
+	add := func(rp ResolvedPackage) {
+		if k := (nameArch{rp.Name, rp.Arch}); !seen[k] {
+			seen[k] = true
+			have = append(have, rp)
+		}
+	}
+	// What the overlay installs is described by the repository's metadata; a package it
+	// leaves as it is, by the source's own (the repository copy can be another version
+	// with other Provides).
+	for _, rp := range plan.ToInstall {
+		add(rp)
+	}
+	for _, bp := range baseline {
+		if bp.Installed {
+			add(ResolvedPackage{Name: bp.Name, Arch: bp.Arch, Provides: bp.Provides})
+		}
+	}
+	for _, rp := range plan.Closure {
+		add(rp)
+	}
+	var out []string
+	for _, token := range plan.Requested {
+		matches := matchRequested(token, have)
+		if len(matches) == 0 {
+			matches = providersOf(token, have)
+		}
+		if len(matches) == 0 {
+			matches = dottedVariants(token, have)
+		}
+		// The request's own name stays too: a baseline entry for the same virtual or
+		// unversioned name must give way to the overlay's concrete pin.
+		base, arch := requestedBaseName(PackageManagerAPT, token), requestedArch(token)
+		if !strings.ContainsAny(base, "*?[") {
+			if arch != "" {
+				out = append(out, base+":"+arch)
+			} else {
+				out = append(out, base)
+			}
+		}
+		// Each match keeps its own architecture; the merge treats the native one and
+		// "all" as the plain name.
+		for _, rp := range matches {
+			if rp.Arch != "" && rp.Arch != "all" {
+				out = append(out, rp.Name+":"+rp.Arch)
+			} else {
+				out = append(out, rp.Name)
+			}
+		}
+	}
+	return out
 }
 
 // writeChecksums brings md5sum.txt up to date for every staged file.

@@ -246,8 +246,12 @@ installer takes what it finds and asks for the rest. For a source whose `variant
 `server`, the generated file therefore also sets `interactive-sections: ["*"]`: the
 installer asks for language, keyboard, network, storage and the user as it would for
 a stock ISO, with the overlay's source preselected, and installs the kernel and
-pins named in the file. A fully unattended server install needs a template that
-provides the rest of `autoinstall.yaml` itself, which the overlay does not offer.
+pins named in the file. This applies when the baseline has no `/autoinstall.yaml`.
+When it has one, the overlay merges into it instead of replacing it: the baseline's
+settings (including its `interactive-sections`) stay, `source.id` becomes the overlay's
+source, a replacement kernel replaces the baseline's `kernel` choice, and the overlay's
+packages are added to its `packages` list. So an unattended baseline stays unattended.
+A template cannot supply the unattended sections for a baseline that has none.
 
 ### Writing the ISO
 
@@ -377,9 +381,11 @@ for an entry that downloads replaces the download with the host file.
 - **`configurations` run in the live layer.** A command that needs a package that
   the overlay adds through the pool cannot see it, because the installer installs
   that package later.
-- **The autoinstall file is partial.** It sets the source, kernel and packages;
-  the installer still asks for the rest (language, user, disk) and waits on its
-  "Ready to install" page.
+- **The autoinstall file is partial when the baseline has none.** It then sets the
+  source, kernel and packages; the installer still asks for the rest (language, user,
+  disk) and waits on its "Ready to install" page. A baseline that already has an
+  `/autoinstall.yaml` (an unattended ISO) keeps all of its settings and stays
+  unattended: the overlay only sets its source, kernel and packages in that file.
 - **SBOMs.** The delta SBOM lists the overlay's packages. A complete SBOM is
   written only when a base SBOM is available (`baseline.source.sbomPath`, or one in
   the ISO), which the stock Ubuntu ISO does not carry. The delta does not list the
