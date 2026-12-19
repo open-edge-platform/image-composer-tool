@@ -1834,6 +1834,18 @@ func (t *ImageTemplate) IsISOOverlay() bool {
 		strings.EqualFold(strings.TrimSpace(t.Baseline.Source.Format), BaselineFormatISO)
 }
 
+// ValidateISOOverlay applies the validation the YAML loader does for an ISO baseline,
+// for a template built in code: the same rules reject the same unsupported options.
+func (t *ImageTemplate) ValidateISOOverlay() error {
+	if t == nil || !t.IsISOOverlay() {
+		return fmt.Errorf("the template does not overlay an ISO (baseline.mode %q with baseline.source.format %q)", BaselineModeOverlay, BaselineFormatISO)
+	}
+	// The whole baseline validation of the loader: the overlay policy and the system
+	// settings that reach the installed system as root (kernelCmdline, grubDefault)
+	// are checked there too.
+	return t.validateBaseline()
+}
+
 // validateISOOverlay checks the rules that tie an installer-ISO baseline to the
 // rest of the template. An ISO baseline emits an ISO and an ISO is only emitted
 // from an ISO baseline: a disk image cannot be turned into an installer here.
@@ -1909,7 +1921,7 @@ func (o *OverlayISO) validate() error {
 	if o.LayerName == "" {
 		o.LayerName = OverlayISODefaultLayerName
 	}
-	if !isoLayerNamePattern.MatchString(o.LayerName) {
+	if !IsValidISOLayerName(o.LayerName) {
 		return fmt.Errorf("overlayPolicy.iso.layerName %q must be 1-32 lowercase letters, digits or hyphens and start with a letter or digit (no dots: the installer reads dots in a layer name as stack levels)",
 			o.LayerName)
 	}
@@ -1929,6 +1941,10 @@ func (t *ImageTemplate) ISOSource() string {
 	}
 	return ""
 }
+
+// IsValidISOLayerName reports whether name can be the delta layer suffix of an ISO
+// overlay: it is joined into file names, so it must be one plain name.
+func IsValidISOLayerName(name string) bool { return isoLayerNamePattern.MatchString(name) }
 
 // ISOLayerName returns the delta layer suffix of an ISO overlay, with the default
 // applied when the template sets none.

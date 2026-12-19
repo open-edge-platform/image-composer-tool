@@ -85,6 +85,34 @@ func parseBootRecipe(report string) ([]string, error) {
 	return args, nil
 }
 
+// isoBootFilesFn is the seam over reading which files of the ISO xorriso writes itself.
+var isoBootFilesFn = isoBootFiles
+
+// isoBootFiles returns the files of the ISO at isoPath that repacking regenerates.
+func isoBootFiles(isoPath string) ([]string, error) {
+	recipe, err := isoBootRecipe(isoPath)
+	if err != nil {
+		return nil, err
+	}
+	return bootFilesOf(recipe), nil
+}
+
+// bootFilesOf returns the paths, relative to the ISO's root, of the boot catalog (-c)
+// and the boot images (-b) a recipe names: xorriso writes the catalog and patches the
+// images (-boot-info-table) while it repacks, so their content is not the original's.
+func bootFilesOf(recipe []string) []string {
+	var files []string
+	for i := 0; i+1 < len(recipe); i++ {
+		switch recipe[i] {
+		case "-b", "-c", "-eltorito-boot", "-eltorito-catalog":
+			if name := strings.TrimLeft(recipe[i+1], "/"); name != "" && !strings.HasPrefix(name, "-") {
+				files = append(files, name)
+			}
+		}
+	}
+	return files
+}
+
 // repackISO writes the ISO out from the tree at treeDir, with the boot setup of
 // the ISO at origISO.
 func repackISO(origISO, treeDir, out string) error {

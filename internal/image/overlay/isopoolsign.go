@@ -16,6 +16,18 @@ import (
 
 const poolSigningKeyUID = "ICT overlay ISO signing key <iso-overlay@image-composer-tool.invalid>"
 
+// poolSignerAPI is what the builder needs of the signing key; the builder's tests
+// replace it so they do not need gpg.
+type poolSignerAPI interface {
+	signDetached(file, sig string) error
+	publicKey() (string, error)
+	discard() error
+	close()
+}
+
+// newPoolSignerFn creates the signing key; a seam for the builder's tests.
+var newPoolSignerFn = func() (poolSignerAPI, error) { return newPoolSigner() }
+
 // poolSigner signs with a throwaway key in a private gpg home.
 type poolSigner struct {
 	home string
@@ -62,16 +74,25 @@ func (s *poolSigner) publicKey() (string, error) {
 	return out, nil
 }
 
-// close stops the key's agent and deletes the key.
-func (s *poolSigner) close() {
+// discard stops the key's agent and deletes the key. It reports a key that could not
+// be deleted, and keeps the directory so that a later call tries again.
+func (s *poolSigner) discard() error {
 	if s.home == "" {
-		return
+		return nil
 	}
 	if _, err := shell.ExecCmd("gpgconf --homedir "+shell.QuoteArg(s.home)+" --kill gpg-agent", false, shell.HostPath, nil); err != nil {
 		log.Debugf("ISO overlay: stopping the signing agent: %v", err)
 	}
 	if err := os.RemoveAll(s.home); err != nil {
-		log.Warnf("ISO overlay: remove the signing key directory %s: %v", s.home, err)
+		return fmt.Errorf("delete the pool signing key in %s: %w", s.home, err)
 	}
 	s.home = ""
+	return nil
+}
+
+// close discards the key, for a build that ends before it did.
+func (s *poolSigner) close() {
+	if err := s.discard(); err != nil {
+		log.Warnf("ISO overlay: %v", err)
+	}
 }

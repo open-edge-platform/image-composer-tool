@@ -16,6 +16,7 @@ const (
 	maxISOCatalogSize  = 8 << 20
 	maxISORelease      = 16 << 20
 	maxISOChecksumFile = 64 << 20
+	maxISOSourcesFile  = 1 << 20
 )
 
 // readConfinedFile reads the regular file rel of the tree at root, resolving links
