@@ -1636,6 +1636,32 @@ func TestPreflight_ReplaceKernelRejectedOnNonGrub2(t *testing.T) {
 	}
 }
 
+// The ISO builder does not regenerate the baseline's GRUB configuration, so replaceKernel does
+// not need a GRUB2 baseline there: the squashfs stack of an installer ISO that boots through
+// GRUB has no GRUB directory of its own. The package checks still run.
+func TestPreflightISO_ReplaceKernelDoesNotNeedGrub2(t *testing.T) {
+	plan := &ResolutionPlan{ToInstall: []ResolvedPackage{{Name: "linux-image-6.11.0-1004-oem", Version: "6.11.0-1004", Arch: "amd64"}}}
+	policy := &config.OverlayPolicy{
+		PackageOperation: config.OverlayPackageOpAdditiveAndUpgrade,
+		ReplaceKernel:    &config.ReplaceKernel{Package: "linux-image-6.11.0-1004-oem"},
+	}
+	for _, bootloader := range []string{"unknown", "uki", "systemd-boot", ""} {
+		t.Run(bootloader, func(t *testing.T) {
+			info := &BaselineInfo{OS: "ubuntu", Arch: "amd64", PackageManager: PackageManagerAPT, Bootloader: bootloader}
+			if _, err := PreflightISO(info, nil, plan, policy); err != nil {
+				t.Errorf("PreflightISO on bootloader %q = %v, want the kernel replacement accepted", bootloader, err)
+			}
+			if _, err := Preflight(info, nil, plan, policy); err == nil {
+				t.Errorf("Preflight on bootloader %q accepted replaceKernel, want the GRUB2 gate to stay for disk overlays", bootloader)
+			}
+		})
+	}
+	// The package checks are not skipped: a nil plan is still refused.
+	if _, err := PreflightISO(&BaselineInfo{PackageManager: PackageManagerAPT}, nil, nil, policy); err == nil {
+		t.Error("PreflightISO accepted a nil plan")
+	}
+}
+
 func twoKernelInput(grubDefault string, additional []string) PreflightInput {
 	return PreflightInput{
 		Family:   PackageManagerAPT,

@@ -387,7 +387,7 @@ func (b *ISOBuilder) resolve() error {
 			return err
 		}},
 		{"Preflight", func() (err error) {
-			b.report, err = builderPreflightFn(b.info, b.baseline, b.plan, b.template.OverlayPolicy)
+			b.report, err = isoPreflightFn(b.info, b.baseline, b.plan, b.template.OverlayPolicy)
 			return err
 		}},
 	}
