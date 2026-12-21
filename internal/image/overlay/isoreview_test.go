@@ -40,6 +40,10 @@ func TestIsoPoolReadsTheIndexOfTheTargetArchitecture(t *testing.T) {
 		t.Fatal("an amd64 pool must not be found on an arm64 ISO")
 	}
 	pool.arch = "arm64"
+	debControlFn = func(string) (string, error) {
+		return "Package: hello\nVersion: 1.0\nArchitecture: arm64\n", nil
+	}
+	deb.pkg.Arch = "arm64"
 	if _, _, err := pool.add([]poolDeb{deb}); err != nil {
 		t.Fatalf("arm64 pool: %v", err)
 	}

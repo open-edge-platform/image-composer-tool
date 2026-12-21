@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -167,9 +168,13 @@ func fakeDebControl(t *testing.T) {
 	t.Helper()
 	orig := debControlFn
 	t.Cleanup(func() { debControlFn = orig })
+	// The control file says what the file name does: name_version_architecture.deb.
 	debControlFn = func(path string) (string, error) {
-		name := strings.SplitN(filepath.Base(path), "_", 2)[0]
-		return "Package: " + name + "\nVersion: 1.0\nArchitecture: amd64\nDescription: test\n", nil
+		parts := strings.SplitN(strings.TrimSuffix(filepath.Base(path), ".deb"), "_", 3)
+		if len(parts) != 3 {
+			return "", fmt.Errorf("fake deb %q is not named name_version_architecture.deb", path)
+		}
+		return "Package: " + parts[0] + "\nVersion: " + parts[1] + "\nArchitecture: " + parts[2] + "\nDescription: test\n", nil
 	}
 }
 
@@ -244,6 +249,9 @@ func TestIsoPoolAdd(t *testing.T) {
 // the very name of the media's file, and must not take its place.
 func TestIsoPoolAddDoesNotReplaceAFileOfTheMedia(t *testing.T) {
 	fakeDebControl(t)
+	debControlFn = func(string) (string, error) {
+		return "Package: bzip2\nVersion: 1:1.0.8-6build2\nArchitecture: amd64\n", nil
+	}
 	pool, debDir := poolFixture(t)
 	bzip := filepath.Join(debDir, "bzip2_1.0.8-6build2_amd64.deb")
 	if err := os.WriteFile(bzip, []byte("another build"), 0o644); err != nil {
@@ -1420,5 +1428,57 @@ func TestIsoPoolAddRewritesAReleaseLinkedThroughCdrom(t *testing.T) {
 	written, _, err := pool.add([]poolDeb{d})
 	if err != nil || len(written) == 0 {
 		t.Fatalf("written = %v, err = %v", written, err)
+	}
+}
+
+func TestCheckDebMatchesPlan(t *testing.T) {
+	pkg := ResolvedPackage{Name: "hello", Version: "1:2.10-1", Arch: "amd64"}
+	tests := []struct {
+		name    string
+		control string
+		pkg     ResolvedPackage
+		pool    string
+		want    string // part of the error; empty for none
+	}{
+		{"matching", "Package: hello\nVersion: 1:2.10-1\nArchitecture: amd64\n", pkg, "amd64", ""},
+		{"field names are not case sensitive", "package: hello\nversion: 1:2.10-1\narchitecture: amd64\n", pkg, "amd64", ""},
+		{"a field of a continuation line is not a field", "Description: x\n Package: other\nPackage: hello\nVersion: 1:2.10-1\nArchitecture: amd64\n", pkg, "amd64", ""},
+		{"architecture all", "Package: hello\nVersion: 1:2.10-1\nArchitecture: all\n", ResolvedPackage{Name: "hello", Version: "1:2.10-1", Arch: "all"}, "amd64", ""},
+		{"no planned architecture", "Package: hello\nVersion: 1:2.10-1\nArchitecture: amd64\n", ResolvedPackage{Name: "hello", Version: "1:2.10-1"}, "amd64", ""},
+		{"another name", "Package: goodbye\nVersion: 1:2.10-1\nArchitecture: amd64\n", pkg, "amd64", "package"},
+		{"another version", "Package: hello\nVersion: 2.10-1\nArchitecture: amd64\n", pkg, "amd64", "version"},
+		{"another architecture", "Package: hello\nVersion: 1:2.10-1\nArchitecture: arm64\n", pkg, "amd64", "architecture"},
+		{"no planned architecture, foreign deb", "Package: hello\nVersion: 1:2.10-1\nArchitecture: arm64\n", ResolvedPackage{Name: "hello", Version: "1:2.10-1"}, "amd64", "pool serves"},
+		{"no fields", "", pkg, "amd64", "package"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := checkDebMatchesPlan(tt.control, tt.pkg, tt.pool)
+			if tt.want == "" {
+				if err != nil {
+					t.Fatalf("err = %v, want none", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %v, want one about the %s", err, tt.want)
+			}
+		})
+	}
+}
+
+// An archive that is not the planned package is refused before anything is staged, so the
+// index never offers metadata the installer's request does not match.
+func TestIsoPoolAddRefusesAnArchiveThatIsNotThePlannedPackage(t *testing.T) {
+	fakeDebControl(t)
+	pool, debDir := poolFixture(t)
+	d := writeDeb(t, debDir, "hello", "1.0", "deb hello")
+	d.pkg.Version = "2.0" // the plan asks for another version than the archive has
+	_, _, err := pool.add([]poolDeb{d})
+	if err == nil || !strings.Contains(err.Error(), "version") {
+		t.Fatalf("add = %v, want the version mismatch to be refused", err)
+	}
+	if _, serr := os.Stat(filepath.Join(pool.stage, "pool")); !os.IsNotExist(serr) {
+		t.Errorf("a package was staged: %v", serr)
 	}
 }
