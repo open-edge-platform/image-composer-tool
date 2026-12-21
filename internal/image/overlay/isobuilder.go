@@ -14,6 +14,7 @@ import (
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/display"
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/runctx"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/shell"
 )
 
@@ -83,7 +84,10 @@ type ISOBuilder struct {
 	preprocessed    bool
 	built           bool
 	emittedArtifact string
-	timings         []StageTiming
+	// emitStarted is set when the ISO has been written once: Postprocess then only retries
+	// the cleanup, and never builds or publishes a second time.
+	emitStarted bool
+	timings     []StageTiming
 }
 
 // poolOutcome records what the pool stage did, for the layer and autoinstall stages.
@@ -168,7 +172,7 @@ func (b *ISOBuilder) Preprocess() (err error) {
 	// Finish that first: a new attempt would mount over it, and unmounting the new ISO
 	// before the repack would follow.
 	if b.unlock != nil {
-		if rerr := b.release(); rerr != nil {
+		if rerr := b.release(nil); rerr != nil {
 			return fmt.Errorf("overlay preprocess: the cleanup of the earlier attempt is not finished; call Postprocess or fix: %w", rerr)
 		}
 	}
@@ -186,7 +190,7 @@ func (b *ISOBuilder) Preprocess() (err error) {
 	}
 	defer func() {
 		if err != nil {
-			if rerr := b.release(); rerr != nil {
+			if rerr := b.release(nil); rerr != nil {
 				log.Warnf("ISO overlay: release after a failed Preprocess: %v", rerr)
 			}
 		}
@@ -747,14 +751,39 @@ func (b *ISOBuilder) writeBootSettings() error {
 }
 
 // Postprocess writes the ISO when the build succeeded, and always releases the
-// mounts and the signing key.
+// mounts and the signing key. The ISO and its sidecars are written beside their final
+// names first and published only once the teardown has succeeded, so a failed teardown
+// leaves the output directory, and the previous build in it, as it was. It builds once:
+// a second call only retries the cleanup.
 func (b *ISOBuilder) Postprocess(buildErr error) (err error) {
+	var staged *stagedOutputs
+	published, publishRan := false, false
 	defer func() {
-		cerr := b.release()
-		// A build that reports a failure must leave no ISO behind, whether the failure
-		// is the emit or the teardown after it.
-		if (err != nil || cerr != nil) && b.emittedArtifact != "" {
-			removeEmittedArtifacts(b.emittedArtifact, b.template)
+		// The ISO is published inside the release, under the workspace lock, once the
+		// mounts are gone; a release that fails first publishes nothing.
+		var pubErr error
+		cerr := b.release(func() error {
+			if staged == nil || err != nil {
+				return nil
+			}
+			publishRan = true
+			if pubErr = staged.publish(); pubErr == nil {
+				published = true
+			}
+			return nil
+		})
+		// A publication that ran has removed what it left, under the lock.
+		if staged != nil && !publishRan {
+			staged.discard()
+		}
+		if staged != nil {
+			staged.finish()
+		}
+		if pubErr != nil && err == nil {
+			err = fmt.Errorf("overlay postprocess: failed to emit the ISO: %w", pubErr)
+		}
+		if published && cerr == nil {
+			b.emittedArtifact = staged.final
 		}
 		switch {
 		case cerr == nil:
@@ -765,22 +794,23 @@ func (b *ISOBuilder) Postprocess(buildErr error) (err error) {
 		default:
 			err = fmt.Errorf("overlay postprocess: cleanup failed: %w", cerr)
 		}
-		// The ISO is reported once the mounts are released: a teardown that fails
-		// removes it again, and a summary of files that are gone would mislead.
-		if err == nil && cerr == nil && b.emittedArtifact != "" {
+		// The ISO is reported once it is published, after the mounts are released.
+		if err == nil && published && cerr == nil {
 			log.Infof("Overlay build complete: emitted %s", b.emittedArtifact)
 			display.PrintImageDirectorySummary(filepath.Dir(b.emittedArtifact), "ISO")
 		}
 	}()
-	if buildErr != nil || !b.built {
+	if buildErr != nil || !b.built || b.emitStarted {
 		return nil
 	}
-	return b.emit()
+	b.emitStarted = true
+	staged, err = b.emit()
+	return err
 }
 
 // emit builds the layer, the catalog, the autoinstall file and the ISO, and places
 // the ISO and its SBOMs in the build directory.
-func (b *ISOBuilder) emit() error {
+func (b *ISOBuilder) emit() (*stagedOutputs, error) {
 	if b.template.InspectEnabled {
 		log.Warnf("ISO overlay: --inspect is not supported for an ISO; no inspection report is written")
 	}
@@ -794,26 +824,28 @@ func (b *ISOBuilder) emit() error {
 		sbom, serr = b.keepSBOMs(staged)
 		return serr
 	}); err != nil {
-		return fmt.Errorf("overlay postprocess: SBOM generation failed: %w", err)
+		return nil, fmt.Errorf("overlay postprocess: SBOM generation failed: %w", err)
 	}
 	if err := b.timeStage("Build Overlay Layer", b.buildLayer); err != nil {
-		return fmt.Errorf("overlay postprocess: %w", err)
+		return nil, fmt.Errorf("overlay postprocess: %w", err)
 	}
 	if err := b.timeStage("Verify Package Pool", func() error { return poolVerifyFn(b) }); err != nil {
-		return fmt.Errorf("overlay postprocess: %w", err)
+		return nil, fmt.Errorf("overlay postprocess: %w", err)
 	}
 	out := filepath.Join(b.outDir(), "overlay.iso")
 	if err := b.timeStage("Write ISO", func() error { return b.writeISO(out) }); err != nil {
-		return fmt.Errorf("overlay postprocess: %w", err)
+		return nil, fmt.Errorf("overlay postprocess: %w", err)
 	}
-	return b.timeStage("Emit Artifact", func() error {
-		final, err := b.placeISO(out, sbom)
-		if err != nil {
-			return fmt.Errorf("overlay postprocess: failed to emit the ISO: %w", err)
+	var staged *stagedOutputs
+	err := b.timeStage("Emit Artifact", func() error {
+		var serr error
+		staged, serr = b.stageOutputs(out, sbom)
+		if serr != nil {
+			return fmt.Errorf("overlay postprocess: failed to emit the ISO: %w", serr)
 		}
-		b.emittedArtifact = final
 		return nil
 	})
+	return staged, err
 }
 
 // buildLayer turns the overlay's changes into a squashfs layer and stages it with
@@ -1041,32 +1073,305 @@ func (b *ISOBuilder) writeISO(out string) error {
 	return isoRepackFn(b.session.isoPath, tree, out)
 }
 
-// placeISO moves the ISO into the build directory and writes the SBOM sidecars.
-func (b *ISOBuilder) placeISO(out string, sbom *overlaySBOMArtifacts) (string, error) {
+// stagedOutputs are the ISO and its SBOM sidecars, written in a staging directory of this
+// build inside the build directory, until they are published.
+type stagedOutputs struct {
+	buildDir, base, dir, final string
+	sidecars                   []string // suffixes written
+	clearComplete              bool     // no complete sidecar: an earlier build's is stale
+	unlockOutput               func()   // lets go of the output directory's lock
+}
+
+// outputLockName is the lock file of an output directory. It is taken on the directory's
+// real path, so that two system configs whose build directories are links to one directory
+// still exclude each other from reclaiming, staging and publishing in it.
+const outputLockName = ".ict-output.lock"
+
+// finish lets go of the output directory's lock, once; it is the last thing a build does
+// with its staged files.
+func (s *stagedOutputs) finish() {
+	if s.unlockOutput != nil {
+		s.unlockOutput()
+		s.unlockOutput = nil
+	}
+}
+
+// stageOutputs moves the ISO into the build directory and writes the SBOM sidecars,
+// under temporary names. Nothing at the final names changes until publish.
+func (b *ISOBuilder) stageOutputs(out string, sbom *overlaySBOMArtifacts) (*stagedOutputs, error) {
 	buildDir, err := overlayImageBuildDir(b.template)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if err := os.MkdirAll(buildDir, 0o700); err != nil {
-		return "", fmt.Errorf("create the image build directory %s: %w", buildDir, err)
+		return nil, fmt.Errorf("create the image build directory %s: %w", buildDir, err)
 	}
+	// The workspace lock is per system config, and a build directory can be reached by
+	// more than one name, so the output directory has a lock of its own, kept until the
+	// outputs are published or dropped.
+	realDir, err := filepath.EvalSymlinks(buildDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the image build directory %s: %w", buildDir, err)
+	}
+	unlock, err := lockFileIn(runctx.Context(), realDir, outputLockName)
+	if err != nil {
+		return nil, err
+	}
+	st, err := b.stageIn(buildDir, out, sbom)
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	st.unlockOutput = unlock
+	return st, nil
+}
+
+// stageIn does the work of stageOutputs under the output directory's lock.
+func (b *ISOBuilder) stageIn(buildDir, out string, sbom *overlaySBOMArtifacts) (*stagedOutputs, error) {
 	base := fmt.Sprintf("%s-%s", b.template.GetImageName(), overlayImageVersion(b.template, b.info))
 	// The version can come from the ISO's os-release, so it must not carry a path.
 	if base == "." || base == ".." || strings.ContainsAny(base, "/\\\x00") {
-		return "", fmt.Errorf("the ISO's file name %q is not one file name: set image.version in the template", base)
+		return nil, fmt.Errorf("the ISO's file name %q is not one file name: set image.version in the template", base)
 	}
 	final := filepath.Join(buildDir, base+".iso")
 	if err := b.checkOutputsAreNotBaseline(final, filepath.Join(buildDir, base+overlayDeltaSBOMSuffix), filepath.Join(buildDir, base+overlayCompleteSBOMSuffix)); err != nil {
-		return "", err
+		return nil, err
 	}
-	if err := moveFile(out, final); err != nil {
-		return "", fmt.Errorf("move %s to %s: %w", out, final, err)
+	protected := []string{b.session.isoPath, b.originalISO}
+	if ext := baselineExternalSBOMPath(b.template); ext != "" {
+		protected = append(protected, ext)
 	}
-	if err := emitOverlaySBOMs(buildDir, base, final, sbom); err != nil {
-		return "", err
+	reclaimStaging(buildDir, protected...)
+	// The staged files and the set-aside copies live in a directory made for this build
+	// alone, beside the outputs (one file system, so the renames are atomic). No other
+	// build, and no output of another image, can share a name with them.
+	dir, err := os.MkdirTemp(buildDir, ".ict-stage-")
+	if err != nil {
+		return nil, fmt.Errorf("create a staging directory in %s: %w", buildDir, err)
 	}
-	return final, nil
+	st := &stagedOutputs{buildDir: buildDir, base: base, dir: dir, final: final}
+	if err := os.WriteFile(filepath.Join(dir, stagingOwnerMarker), []byte("staging directory of an ISO overlay build\n"), 0o600); err != nil {
+		st.discard()
+		return nil, fmt.Errorf("mark the staging directory %s: %w", dir, err)
+	}
+	tmpISO := filepath.Join(dir, "new.iso")
+	if err := moveFile(out, tmpISO); err != nil {
+		st.discard()
+		return nil, fmt.Errorf("move %s to %s: %w", out, tmpISO, err)
+	}
+	if err := emitOverlaySBOMs(dir, "new", tmpISO, sbom); err != nil {
+		st.discard()
+		return nil, err
+	}
+	if sbom != nil {
+		st.sidecars = append(st.sidecars, overlayDeltaSBOMSuffix)
+		if sbom.completeIsDeltaOnly {
+			st.clearComplete = true
+		} else {
+			st.sidecars = append(st.sidecars, overlayCompleteSBOMSuffix)
+		}
+	}
+	return st, nil
 }
+
+// stagingKeepMarker marks a staging directory that must not be reclaimed: a publication
+// has begun in it, so it may hold the only copy of a previous build's file.
+const stagingKeepMarker = "KEEP"
+
+// stagingOwnerMarker is written when the build creates its staging directory. Only a
+// directory that carries it, and holds nothing but the files the build writes there, is the
+// build's to delete.
+const stagingOwnerMarker = "OWNER"
+
+// stagingOwns reports whether dir is a staging directory of this build: the owner marker is
+// a regular file and every entry is a regular file the build writes there.
+func stagingOwns(dir string) bool {
+	if fi, err := os.Lstat(filepath.Join(dir, stagingOwnerMarker)); err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	allowed := map[string]bool{stagingOwnerMarker: true, stagingKeepMarker: true}
+	for _, prefix := range []string{"new", "old"} {
+		for _, suffix := range []string{".iso", overlayDeltaSBOMSuffix, overlayCompleteSBOMSuffix} {
+			allowed[prefix+suffix] = true
+		}
+	}
+	for _, e := range entries {
+		switch {
+		case allowed[e.Name()] && e.Type().IsRegular():
+		case e.Name() == moveLockName && e.Type().IsRegular():
+			// What moveFile leaves when the ISO crosses file systems: its lock and, after a
+			// kill in the middle of the copy, its scratch directory.
+		case strings.HasPrefix(e.Name(), ".ict-move-") && e.IsDir() && isMoveScratch(filepath.Join(dir, e.Name())):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// isMoveScratch reports whether dir holds only the files moveFile writes in its scratch
+// directory.
+func isMoveScratch(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if (e.Name() != moveScratchMarker && e.Name() != "file") || !e.Type().IsRegular() {
+			return false
+		}
+	}
+	return true
+}
+
+// reclaimStaging removes the staging directories that earlier builds left in the build
+// directory (a build killed after staging). It runs under the workspace lock, which every
+// build of this output directory holds while it stages and publishes, so none of them is in
+// use. A directory marked to be kept stays, and so does anything the build cannot show is
+// its own: a name that merely looks like a staging directory is never deleted. A directory
+// that holds a file this build reads (the baseline ISO or its SBOM, named directly or
+// through a link) stays too: an earlier build's new.iso can be the baseline of this one.
+func reclaimStaging(buildDir string, inputs ...string) {
+	entries, err := os.ReadDir(buildDir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), ".ict-stage-") {
+			continue
+		}
+		dir := filepath.Join(buildDir, e.Name())
+		if !stagingOwns(dir) {
+			continue
+		}
+		if holdsInput(dir, inputs) {
+			log.Warnf("ISO overlay: %s holds a file this build reads; it is kept", dir)
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(dir, stagingKeepMarker)); err == nil {
+			log.Warnf("ISO overlay: %s holds files of a previous build that a publication did not finish with; it is kept", dir)
+			continue
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			log.Warnf("ISO overlay: could not remove the abandoned staging directory %s: %v", dir, err)
+		}
+	}
+}
+
+// holdsInput reports whether any of the input paths, at any link on the way to it or at
+// the file it finally names, lies inside dir (itself or as the directory's real path).
+func holdsInput(dir string, inputs []string) bool {
+	roots := []string{dir}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		roots = append(roots, real)
+	}
+	for _, in := range inputs {
+		if in == "" {
+			continue
+		}
+		// EvalSymlinks keeps a relative path relative, and the roots are absolute.
+		abs, err := filepath.Abs(in)
+		if err != nil {
+			abs = in
+		}
+		paths := symlinkHops(abs)
+		if real, err := filepath.EvalSymlinks(abs); err == nil {
+			paths = append(paths, real)
+		}
+		for _, p := range paths {
+			for _, r := range roots {
+				if p == r || strings.HasPrefix(p, r+string(filepath.Separator)) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// publish renames the staged files to their final names, the ISO last, as one step: a
+// file already at a final name is set aside first and put back if a later rename fails,
+// so a failure leaves the previous build whole. It refuses to start when the build was
+// cancelled, and when a final name is something other than a regular file.
+func (s *stagedOutputs) publish() error {
+	if err := runctx.Context().Err(); err != nil {
+		s.discard()
+		return fmt.Errorf("publish %s: %w", s.final, err)
+	}
+	// The ISO is the last file to change: a build stopped before it leaves the previous ISO
+	// with its own sidecars, never a new ISO beside an old inventory.
+	suffixes := append([]string(nil), s.sidecars...)
+	if s.clearComplete {
+		suffixes = append(suffixes, overlayCompleteSBOMSuffix)
+	}
+	suffixes = append(suffixes, ".iso")
+	for _, suffix := range suffixes {
+		if fi, err := os.Lstat(filepath.Join(s.buildDir, s.base+suffix)); err == nil && !fi.Mode().IsRegular() {
+			s.discard()
+			return fmt.Errorf("%s is not a regular file; remove it or choose another image name", filepath.Join(s.buildDir, s.base+suffix))
+		}
+	}
+	// From here a file of the previous build may be moved into the staging directory, so a
+	// kill before the end must not let a later build reclaim it.
+	if err := os.WriteFile(filepath.Join(s.dir, stagingKeepMarker), []byte("a publication began here; the previous build's files may be in this directory as old.*\n"), 0o600); err != nil {
+		s.discard()
+		return fmt.Errorf("mark the staging directory %s: %w", s.dir, err)
+	}
+	type step struct {
+		final, backup string
+		hadOld        bool
+	}
+	var done []step
+	// undo puts the files that were replaced back. When that fails the staging directory,
+	// which then holds the only copy of a previous file, is kept and named.
+	undo := func(cause error) error {
+		var rerrs []error
+		for i := len(done) - 1; i >= 0; i-- {
+			st := done[i]
+			var err error
+			if st.hadOld {
+				err = renameFn(st.backup, st.final)
+			} else {
+				err = os.Remove(st.final)
+			}
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				rerrs = append(rerrs, err)
+			}
+		}
+		if len(rerrs) == 0 {
+			s.discard()
+			return cause
+		}
+		return errors.Join(cause, fmt.Errorf("the previous build could not be restored; its files are kept in %s: %w", s.dir, errors.Join(rerrs...)))
+	}
+	for _, suffix := range suffixes {
+		st := step{final: filepath.Join(s.buildDir, s.base+suffix), backup: filepath.Join(s.dir, "old"+suffix)}
+		if err := renameFn(st.final, st.backup); err == nil {
+			st.hadOld = true
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return undo(err)
+		}
+		done = append(done, st)
+		if suffix == overlayCompleteSBOMSuffix && s.clearComplete {
+			// A rebuild that now has no base SBOM must not leave an earlier build's complete
+			// sidecar claiming a full inventory: it only moves aside.
+			continue
+		}
+		if err := renameFn(filepath.Join(s.dir, "new"+suffix), st.final); err != nil {
+			return undo(err)
+		}
+	}
+	s.discard() // the set-aside copies, and whatever is left of the staged files
+	return nil
+}
+
+// discard removes the staging directory: the staged files not yet published and the
+// copies set aside. It is the build's own directory, so nothing else is touched.
+func (s *stagedOutputs) discard() { _ = os.RemoveAll(s.dir) }
 
 // checkOutputsAreNotBaseline refuses an output path (the ISO or one of its SBOM
 // sidecars) that is the baseline ISO, also through a link: publishing there would
@@ -1133,7 +1438,7 @@ func checkOutputsNotOnPathTo(input string, outputs []string) error {
 // the lock (another build is running in the workspace) owns nothing, and removing
 // the directories would delete the other build's files. The lock is kept when the
 // cleanup fails, so that a later call, with the same ownership, can finish it.
-func (b *ISOBuilder) release() error {
+func (b *ISOBuilder) release(beforeUnlock func() error) error {
 	// The key is deleted first, and kept when that fails so that a later call tries again;
 	// the failure is returned with any other cleanup error, not only logged.
 	var keyErr error
@@ -1144,11 +1449,13 @@ func (b *ISOBuilder) release() error {
 			b.signer = nil
 		}
 	}
-	return errors.Join(keyErr, b.releaseWorkspace())
+	return errors.Join(keyErr, b.releaseWorkspace(beforeUnlock))
 }
 
 // releaseWorkspace unmounts the session and clears the workspace, as release describes.
-func (b *ISOBuilder) releaseWorkspace() error {
+// beforeUnlock, when set, runs once that has succeeded and still under the lock: the
+// ISO is published there, so that no other build can touch the output meanwhile.
+func (b *ISOBuilder) releaseWorkspace(beforeUnlock func() error) error {
 	if b.unlock == nil {
 		return nil
 	}
@@ -1156,9 +1463,7 @@ func (b *ISOBuilder) releaseWorkspace() error {
 		return err
 	}
 	if config.IsDebugMode() || !b.cleanupArmed {
-		b.unlock()
-		b.unlock = nil
-		return nil
+		return b.unlockAfter(beforeUnlock)
 	}
 	dirs := b.managedDirs()
 	// A mount this session did not make (left by a killed build, and not removed
@@ -1177,9 +1482,18 @@ func (b *ISOBuilder) releaseWorkspace() error {
 	}
 	// The lock is let go last, once the mounts are gone and the workspace is removed:
 	// until then another build must not start in it.
+	return b.unlockAfter(beforeUnlock)
+}
+
+// unlockAfter runs the hook, then lets go of the workspace lock whatever the hook returned.
+func (b *ISOBuilder) unlockAfter(beforeUnlock func() error) error {
+	var err error
+	if beforeUnlock != nil {
+		err = beforeUnlock()
+	}
 	b.unlock()
 	b.unlock = nil
-	return nil
+	return err
 }
 
 // geteuidFn is the seam over the effective user id.

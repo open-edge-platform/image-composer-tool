@@ -1,16 +1,20 @@
 package overlay
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/runctx"
 )
 
 // isoBuilderRig wires an ISOBuilder to fakes for everything that needs root or a
@@ -549,7 +553,31 @@ func TestISOBuilderRefusesAWorkspaceAnotherBuildHolds(t *testing.T) {
 	again()
 }
 
-func TestISOBuilderRemovesTheISOWhenTheTeardownAfterItFails(t *testing.T) {
+// previousBuild writes an earlier build's ISO and delta sidecar at the names this build
+// publishes to, and returns their paths.
+func previousBuild(t *testing.T, b *ISOBuilder) (isoPath, sidecar string) {
+	t.Helper()
+	buildDir, err := overlayImageBuildDir(b.template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(buildDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	base := fmt.Sprintf("%s-%s", b.template.GetImageName(), overlayImageVersion(b.template, b.info))
+	isoPath = filepath.Join(buildDir, base+".iso")
+	sidecar = filepath.Join(buildDir, base+overlayDeltaSBOMSuffix)
+	for _, f := range []string{isoPath, sidecar} {
+		if err := os.WriteFile(f, []byte("previous build"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return isoPath, sidecar
+}
+
+// A teardown that fails after the ISO is written publishes nothing: the previous build of
+// the same name and version stays as it was, and no temporary file is left.
+func TestISOBuilderKeepsThePreviousBuildWhenTheTeardownFails(t *testing.T) {
 	r := newISOBuilderRig(t)
 	b := r.b
 	if err := b.Preprocess(); err != nil {
@@ -558,18 +586,92 @@ func TestISOBuilderRemovesTheISOWhenTheTeardownAfterItFails(t *testing.T) {
 	if err := b.Build(); err != nil {
 		t.Fatal(err)
 	}
+	isoPath, sidecar := previousBuild(t, b)
 	r.mounts.failUmnt = "/iso" // the ISO mount stays up through the emit and fails at the end
 	err := b.Postprocess(nil)
 	if err == nil || !strings.Contains(err.Error(), "cleanup failed") {
 		t.Fatalf("err = %v, want the teardown failure", err)
 	}
-	if b.emittedArtifact == "" {
-		t.Fatal("the build never emitted: the test does not reach the case")
+	if b.emittedArtifact != "" {
+		t.Errorf("reported %q as emitted although the build failed", b.emittedArtifact)
 	}
-	for _, p := range []string{b.emittedArtifact, strings.TrimSuffix(b.emittedArtifact, ".iso") + overlayDeltaSBOMSuffix} {
-		if _, statErr := os.Stat(p); !os.IsNotExist(statErr) {
-			t.Errorf("%s was left published although the build reported a failure (%v)", p, statErr)
+	for _, p := range []string{isoPath, sidecar} {
+		if got, rerr := os.ReadFile(p); rerr != nil || string(got) != "previous build" {
+			t.Errorf("%s = %q, %v; the previous build must stay as it was", p, got, rerr)
 		}
+	}
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(isoPath), ".ict-stage-*"))
+	if len(left) != 0 {
+		t.Errorf("staging directories left: %v", left)
+	}
+}
+
+// A good teardown replaces the previous build, and a second call neither builds nor
+// publishes again and leaves the published files alone.
+func TestISOBuilderPublishesAfterTheTeardownAndOnlyOnce(t *testing.T) {
+	r := newISOBuilderRig(t)
+	b := r.b
+	if err := b.Preprocess(); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Build(); err != nil {
+		t.Fatal(err)
+	}
+	isoPath, sidecar := previousBuild(t, b)
+	if err := b.Postprocess(nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(isoPath); string(got) == "previous build" || b.emittedArtifact != isoPath {
+		t.Fatalf("the ISO was not replaced (emitted %q, content %q)", b.emittedArtifact, got)
+	}
+	if got, _ := os.ReadFile(sidecar); string(got) == "previous build" {
+		t.Error("the sidecar was not replaced")
+	}
+	repacks := 0
+	for _, c := range r.calls {
+		if c == "repack" {
+			repacks++
+		}
+	}
+	before, _ := os.ReadFile(isoPath)
+	if err := b.Postprocess(nil); err != nil {
+		t.Fatalf("a second Postprocess = %v, want it to do nothing", err)
+	}
+	after, rerr := os.ReadFile(isoPath)
+	if rerr != nil || !bytes.Equal(before, after) {
+		t.Errorf("the second call changed the published ISO (%v)", rerr)
+	}
+	again := 0
+	for _, c := range r.calls {
+		if c == "repack" {
+			again++
+		}
+	}
+	if again != repacks {
+		t.Errorf("the ISO was written again (%d repacks, was %d)", again, repacks)
+	}
+}
+
+// A call that retries the cleanup after a failed one does not build the ISO again.
+func TestISOBuilderRetryAfterAFailedTeardownDoesNotEmitAgain(t *testing.T) {
+	r := newISOBuilderRig(t)
+	b := r.b
+	if err := b.Preprocess(); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Build(); err != nil {
+		t.Fatal(err)
+	}
+	r.mounts.failUmnt = "/iso"
+	if err := b.Postprocess(nil); err == nil {
+		t.Fatal("want the teardown failure")
+	}
+	r.mounts.failUmnt = ""
+	if err := b.Postprocess(nil); err != nil {
+		t.Fatalf("the retry = %v, want the cleanup to finish", err)
+	}
+	if b.emittedArtifact != "" {
+		t.Errorf("the retry published %q", b.emittedArtifact)
 	}
 }
 
@@ -2085,5 +2187,482 @@ func TestISOBuilderDropsMD5EntriesThatAreAliasesOfBootFiles(t *testing.T) {
 	}
 	if err := r.b.Postprocess(nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The build stages in a directory of its own: an earlier file that happens to carry what
+// used to be a temporary name (here from another image) is neither overwritten nor
+// removed, whether the build succeeds or fails.
+func TestISOBuilderStagingDoesNotTouchFilesWithSimilarNames(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		r := newISOBuilderRig(t)
+		buildDir, err := overlayImageBuildDir(r.b.template)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(buildDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		other := []string{".ict-new-nvl-iso-1.0.iso", ".ict-old-nvl-iso-1.0.iso", ".ict-old-nvl-iso-1.0" + overlayDeltaSBOMSuffix}
+		for _, n := range other {
+			if err := os.WriteFile(filepath.Join(buildDir, n), []byte("other image"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := r.b.Preprocess(); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.b.Build(); err != nil {
+			t.Fatal(err)
+		}
+		if fail {
+			r.mounts.failUmnt = "/iso"
+		}
+		if err := r.b.Postprocess(nil); (err != nil) != fail {
+			t.Fatalf("fail=%v: Postprocess = %v", fail, err)
+		}
+		for _, n := range other {
+			if data, _ := os.ReadFile(filepath.Join(buildDir, n)); string(data) != "other image" {
+				t.Errorf("fail=%v: %s = %q, want it left as it was", fail, n, data)
+			}
+		}
+	}
+}
+
+// The files are published under the workspace lock: another build cannot start in the
+// workspace, and write the same temporary names, until they are in place.
+func TestISOBuilderPublishesUnderTheWorkspaceLock(t *testing.T) {
+	r := newISOBuilderRig(t)
+	if err := r.b.Preprocess(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.b.Build(); err != nil {
+		t.Fatal(err)
+	}
+	orig := renameFn
+	t.Cleanup(func() { renameFn = orig })
+	var published, lockedWhile int
+	renameFn = func(a, b string) error {
+		if strings.Contains(a, ".ict-stage-") {
+			published++
+			if unlock, err := lockWorkspace(r.b.workDir); err != nil {
+				lockedWhile++
+			} else {
+				unlock()
+			}
+		}
+		return orig(a, b)
+	}
+	if err := r.b.Postprocess(nil); err != nil {
+		t.Fatal(err)
+	}
+	if published == 0 || lockedWhile != published {
+		t.Errorf("%d of %d renames ran under the lock", lockedWhile, published)
+	}
+	again, err := lockWorkspace(r.b.workDir)
+	if err != nil {
+		t.Fatalf("the lock must be free after the build: %v", err)
+	}
+	again()
+}
+
+// stagedFixture writes a previous build in a directory and a staged one in its staging
+// directory.
+func stagedFixture(t *testing.T) (*stagedOutputs, string) {
+	t.Helper()
+	dir := t.TempDir()
+	stage := filepath.Join(dir, ".ict-stage-x")
+	if err := os.Mkdir(stage, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stage, stagingOwnerMarker), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := &stagedOutputs{buildDir: dir, base: "img-1", dir: stage,
+		final: filepath.Join(dir, "img-1.iso"), sidecars: []string{overlayDeltaSBOMSuffix}}
+	for path, content := range map[string]string{
+		filepath.Join(dir, "img-1.iso"):                    "old iso",
+		filepath.Join(dir, "img-1"+overlayDeltaSBOMSuffix): "old delta",
+		filepath.Join(stage, "new.iso"):                    "new iso",
+		filepath.Join(stage, "new"+overlayDeltaSBOMSuffix): "new delta",
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return st, dir
+}
+
+func readAll(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, e := range entries {
+		data, _ := os.ReadFile(filepath.Join(dir, e.Name()))
+		out[e.Name()] = string(data)
+	}
+	return out
+}
+
+// A rename that fails part way puts the earlier files back: the previous build is whole.
+func TestPublishRestoresThePreviousBuildWhenARenameFails(t *testing.T) {
+	st, dir := stagedFixture(t)
+	orig := renameFn
+	t.Cleanup(func() { renameFn = orig })
+	renameFn = func(a, b string) error {
+		if filepath.Base(a) == "new.iso" { // the last step, after the sidecar was replaced
+			return errors.New("disk full")
+		}
+		return orig(a, b)
+	}
+	if err := st.publish(); err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Fatalf("err = %v, want the rename failure", err)
+	}
+	got := readAll(t, dir)
+	if len(got) != 2 || got["img-1.iso"] != "old iso" || got["img-1"+overlayDeltaSBOMSuffix] != "old delta" {
+		t.Errorf("directory = %v, want only the previous build", got)
+	}
+}
+
+// A final name that is not a regular file stops the publication before anything changes.
+func TestPublishRefusesAFinalNameThatIsNotAFile(t *testing.T) {
+	st, dir := stagedFixture(t)
+	if err := os.Remove(filepath.Join(dir, "img-1"+overlayDeltaSBOMSuffix)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "img-1"+overlayDeltaSBOMSuffix), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.publish(); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("err = %v, want the directory refused", err)
+	}
+	if got := readAll(t, dir); got["img-1.iso"] != "old iso" || len(got) != 2 {
+		t.Errorf("directory = %v, want the previous ISO untouched and the staged files removed", got)
+	}
+}
+
+// A build cancelled after the ISO was staged publishes nothing.
+func TestPublishStopsWhenTheBuildIsCancelled(t *testing.T) {
+	st, dir := stagedFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	defer runctx.SetContext(ctx)()
+	if err := st.publish(); err == nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want the cancellation", err)
+	}
+	if got := readAll(t, dir); len(got) != 2 || got["img-1.iso"] != "old iso" {
+		t.Errorf("directory = %v, want the previous build and no staged file", got)
+	}
+}
+
+// A successful publication replaces the previous build and leaves no backup.
+func TestPublishReplacesThePreviousBuild(t *testing.T) {
+	st, dir := stagedFixture(t)
+	if err := st.publish(); err != nil {
+		t.Fatal(err)
+	}
+	got := readAll(t, dir)
+	if len(got) != 2 || got["img-1.iso"] != "new iso" || got["img-1"+overlayDeltaSBOMSuffix] != "new delta" {
+		t.Errorf("directory = %v", got)
+	}
+}
+
+// When the previous build cannot be put back, the staging directory that holds its files is
+// kept and named, and a later build leaves it alone.
+func TestPublishKeepsTheBackupsWhenTheRestoreFails(t *testing.T) {
+	st, dir := stagedFixture(t)
+	orig := renameFn
+	t.Cleanup(func() { renameFn = orig })
+	renameFn = func(a, b string) error {
+		switch filepath.Base(a) {
+		case "new.iso", "old.iso":
+			return errors.New("io error")
+		}
+		return orig(a, b)
+	}
+	err := st.publish()
+	if err == nil || !strings.Contains(err.Error(), "could not be restored") || !strings.Contains(err.Error(), st.dir) {
+		t.Fatalf("err = %v, want the failed restore and the kept directory named", err)
+	}
+	if data, rerr := os.ReadFile(filepath.Join(st.dir, "old.iso")); rerr != nil || string(data) != "old iso" {
+		t.Errorf("the previous ISO is gone from the kept directory: %q, %v", data, rerr)
+	}
+	reclaimStaging(dir)
+	if _, serr := os.Stat(st.dir); serr != nil {
+		t.Errorf("a directory marked to be kept was reclaimed: %v", serr)
+	}
+}
+
+// A staging directory left by a killed build is removed by the next build; a file or link
+// with a similar name is not.
+func TestReclaimStagingRemovesAbandonedDirectories(t *testing.T) {
+	dir := t.TempDir()
+	for _, d := range []string{".ict-stage-a", ".ict-stage-b"} {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{"new.iso", stagingOwnerMarker} {
+			if err := os.WriteFile(filepath.Join(dir, d, f), []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".ict-stage-b", stagingKeepMarker), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".ict-stage-file"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reclaimStaging(dir)
+	got := readAll(t, dir)
+	if _, ok := got[".ict-stage-a"]; ok {
+		t.Error("an abandoned staging directory was kept")
+	}
+	if _, ok := got[".ict-stage-b"]; !ok {
+		t.Error("a directory marked to be kept was removed")
+	}
+	if _, ok := got[".ict-stage-file"]; !ok {
+		t.Error("a plain file was removed")
+	}
+}
+
+// The directory is marked before the first file of the previous build is moved, so that a
+// build killed in the middle of a publication leaves it for recovery.
+func TestPublishMarksTheDirectoryBeforeMovingAnything(t *testing.T) {
+	st, dir := stagedFixture(t)
+	orig := renameFn
+	t.Cleanup(func() { renameFn = orig })
+	var marked, renames int
+	renameFn = func(a, b string) error {
+		renames++
+		if _, err := os.Lstat(filepath.Join(st.dir, stagingKeepMarker)); err == nil {
+			marked++
+		}
+		return orig(a, b)
+	}
+	if err := st.publish(); err != nil {
+		t.Fatal(err)
+	}
+	if renames == 0 || marked != renames {
+		t.Errorf("%d of %d renames ran with the marker in place", marked, renames)
+	}
+	if got := readAll(t, dir); len(got) != 2 {
+		t.Errorf("directory = %v, want the staging directory gone after a good publication", got)
+	}
+}
+
+// A rebuild without a base SBOM removes the stale complete sidecar before it replaces the
+// ISO, so the ISO is always the last file to change.
+func TestPublishReplacesTheISOLast(t *testing.T) {
+	st, _ := stagedFixture(t)
+	st.clearComplete = true
+	orig := renameFn
+	t.Cleanup(func() { renameFn = orig })
+	var order []string
+	renameFn = func(a, b string) error {
+		if filepath.Base(a) == "new.iso" {
+			order = append(order, "iso")
+		}
+		if strings.HasSuffix(filepath.Base(a), overlayCompleteSBOMSuffix) {
+			order = append(order, "complete")
+		}
+		return orig(a, b)
+	}
+	if err := st.publish(); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(order); n < 2 || order[n-1] != "iso" {
+		t.Errorf("order = %v, want the ISO last", order)
+	}
+}
+
+// A directory that only has a staging name is not the build's: one without the owner marker,
+// or with a file the build never writes there (a baseline ISO or its SBOM, say), is left alone.
+func TestReclaimStagingLeavesDirectoriesItDoesNotOwn(t *testing.T) {
+	dir := t.TempDir()
+	mk := func(d string, files ...string) {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files {
+			if err := os.WriteFile(filepath.Join(dir, d, f), []byte("keep me"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	mk(".ict-stage-saved", "input.iso")                       // no owner marker
+	mk(".ict-stage-mixed", stagingOwnerMarker, "archive.iso") // a file the build never writes
+	mk(".ict-stage-mine", stagingOwnerMarker, "new.iso")      // the build's own
+	reclaimStaging(dir)
+	got := readAll(t, dir)
+	if _, ok := got[".ict-stage-saved"]; !ok {
+		t.Error("a directory without the owner marker was removed")
+	}
+	if _, ok := got[".ict-stage-mixed"]; !ok {
+		t.Error("a directory with a foreign file was removed")
+	}
+	if _, ok := got[".ict-stage-mine"]; ok {
+		t.Error("the build's own abandoned directory was kept")
+	}
+}
+
+// An earlier build's new.iso can be the baseline of this one. Its directory looks abandoned
+// and owned, but the build reads the ISO, so it stays, whether the template names the file
+// directly or through a link.
+func TestReclaimStagingKeepsTheDirectoryOfTheBaseline(t *testing.T) {
+	dir := t.TempDir()
+	mk := func(d string) string {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{stagingOwnerMarker, "new.iso"} {
+			if err := os.WriteFile(filepath.Join(dir, d, f), []byte("baseline"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return filepath.Join(dir, d, "new.iso")
+	}
+	direct := mk(".ict-stage-direct")
+	linked := mk(".ict-stage-linked")
+	mk(".ict-stage-other")
+	link := filepath.Join(t.TempDir(), "baseline.iso")
+	if err := os.Symlink(linked, link); err != nil {
+		t.Fatal(err)
+	}
+	reclaimStaging(dir, direct, link)
+	got := readAll(t, dir)
+	for _, d := range []string{".ict-stage-direct", ".ict-stage-linked"} {
+		if _, ok := got[d]; !ok {
+			t.Errorf("%s holds the baseline and was removed", d)
+		}
+	}
+	if _, ok := got[".ict-stage-other"]; ok {
+		t.Error("an abandoned directory that holds no input was kept")
+	}
+}
+
+// A second system config whose build directory is a link to this one has a workspace lock of
+// its own, so the output directory is locked as well: until the files are published it cannot
+// reclaim, stage or publish there.
+func TestISOBuilderLocksTheOutputDirectoryThroughALink(t *testing.T) {
+	r := newISOBuilderRig(t)
+	buildDir, err := overlayImageBuildDir(r.b.template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(buildDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "other-config")
+	if err := os.Symlink(buildDir, alias); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.b.Preprocess(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.b.Build(); err != nil {
+		t.Fatal(err)
+	}
+	orig := renameFn
+	t.Cleanup(func() { renameFn = orig })
+	var published, blocked int
+	renameFn = func(a, b string) error {
+		if strings.Contains(a, ".ict-stage-") {
+			published++
+			real, err := filepath.EvalSymlinks(alias)
+			if err != nil {
+				t.Error(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+			defer cancel()
+			if unlock, err := lockFileIn(ctx, real, outputLockName); err != nil {
+				blocked++
+			} else {
+				unlock()
+			}
+		}
+		return orig(a, b)
+	}
+	if err := r.b.Postprocess(nil); err != nil {
+		t.Fatal(err)
+	}
+	if published == 0 || blocked != published {
+		t.Errorf("published %d files, another config was kept out for %d of them", published, blocked)
+	}
+	// Once the build is over the directory can be locked again.
+	unlock, err := lockFileIn(context.Background(), buildDir, outputLockName)
+	if err != nil {
+		t.Fatalf("the output lock was not released: %v", err)
+	}
+	unlock()
+}
+
+// The baseline's SBOM can be named by a relative path through a relative link; the
+// directory it leads to is still found.
+func TestReclaimStagingKeepsTheDirectoryOfARelativeInput(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "out")
+	stage := filepath.Join(dir, ".ict-stage-dead")
+	if err := os.MkdirAll(stage, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{stagingOwnerMarker, "new.delta.spdx.json"} {
+		if err := os.WriteFile(filepath.Join(stage, f), []byte("sbom"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join("out", ".ict-stage-dead"), filepath.Join(root, "saved")); err != nil {
+		t.Fatal(err)
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+	reclaimStaging(dir, filepath.Join("saved", "new.delta.spdx.json"))
+	if _, err := os.Stat(filepath.Join(stage, "new.delta.spdx.json")); err != nil {
+		t.Errorf("the SBOM the build reads was removed: %v", err)
+	}
+}
+
+// What a move across file systems leaves in the staging directory (its lock, and the scratch
+// directory of a copy that was cut short) does not make the directory foreign.
+func TestReclaimStagingRemovesWhatAnInterruptedMoveLeft(t *testing.T) {
+	dir := t.TempDir()
+	stage := filepath.Join(dir, ".ict-stage-x")
+	scratch := filepath.Join(stage, ".ict-move-0123456789abcdef")
+	if err := os.MkdirAll(scratch, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{
+		filepath.Join(stage, stagingOwnerMarker), filepath.Join(stage, moveLockName),
+		filepath.Join(scratch, moveScratchMarker), filepath.Join(scratch, "file"),
+	} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reclaimStaging(dir)
+	if _, err := os.Stat(stage); !os.IsNotExist(err) {
+		t.Errorf("the abandoned directory with a move's leftovers was kept: %v", err)
+	}
+	// A foreign file in the scratch directory still makes the directory foreign.
+	if err := os.MkdirAll(scratch, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{filepath.Join(stage, stagingOwnerMarker), filepath.Join(scratch, "mine.iso")} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reclaimStaging(dir)
+	if _, err := os.Stat(filepath.Join(scratch, "mine.iso")); err != nil {
+		t.Errorf("a foreign file in the scratch directory was deleted: %v", err)
 	}
 }
