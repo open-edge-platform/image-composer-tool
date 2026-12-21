@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -393,21 +395,16 @@ func TestPickSBOMFileNameFromFS_PrefersSPDXManifest(t *testing.T) {
 	if err := os.Mkdir(dirPath, 0755); err != nil {
 		t.Fatalf("create subdir: %v", err)
 	}
-
-	spdxInfo, err := os.Stat(spdxFile)
-	if err != nil {
-		t.Fatalf("stat spdx file: %v", err)
+	// A link that sorts before the regular manifest must not be chosen.
+	if err := os.Symlink("spdx_manifest_pkg.json", filepath.Join(tmp, "spdx_manifest_a.json")); err != nil {
+		t.Fatalf("create link: %v", err)
 	}
-	fallbackInfo, err := os.Stat(fallbackFile)
+	entries, err := os.ReadDir(tmp)
 	if err != nil {
-		t.Fatalf("stat fallback file: %v", err)
-	}
-	dirInfo, err := os.Stat(dirPath)
-	if err != nil {
-		t.Fatalf("stat subdir: %v", err)
+		t.Fatalf("read dir: %v", err)
 	}
 
-	got, ok := pickSBOMFileNameFromFS([]os.FileInfo{dirInfo, fallbackInfo, spdxInfo})
+	got, ok := pickSBOMFileNameFromFS(entries)
 	if !ok {
 		t.Fatalf("expected sbom file from fs")
 	}
@@ -462,33 +459,102 @@ func TestRankRootPartitionCandidates_TieBreakBySizeThenIndex(t *testing.T) {
 	}
 }
 
-func TestCollectJSONFilesFromDir_RecursiveAndSorted(t *testing.T) {
+func TestCollectJSONFilesFromDir_OnlyRegularFilesDirectlyInTheDirectory(t *testing.T) {
 	tmp := t.TempDir()
 	nested := filepath.Join(tmp, "nested")
 	if err := os.Mkdir(nested, 0755); err != nil {
 		t.Fatalf("create nested dir: %v", err)
 	}
-
-	jsonA := filepath.Join(tmp, "b.json")
-	jsonB := filepath.Join(nested, "a.json")
-	txt := filepath.Join(tmp, "ignore.txt")
-
-	for _, filePath := range []string{jsonA, jsonB, txt} {
+	for _, filePath := range []string{filepath.Join(tmp, "b.json"), filepath.Join(tmp, "a.json"), filepath.Join(nested, "c.json"), filepath.Join(tmp, "ignore.txt")} {
 		if err := os.WriteFile(filePath, []byte("x"), 0644); err != nil {
 			t.Fatalf("write test file %s: %v", filePath, err)
 		}
 	}
+	// A link, also a dangling one, is not a candidate.
+	if err := os.Symlink("a.json", filepath.Join(tmp, "0link.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing.json", filepath.Join(tmp, "1dangling.json")); err != nil {
+		t.Fatal(err)
+	}
 
 	got := collectJSONFilesFromDir(tmp)
-	if len(got) != 2 {
-		t.Fatalf("unexpected json file count: got %d, want %d", len(got), 2)
+	want := []string{filepath.Join(tmp, "a.json"), filepath.Join(tmp, "b.json")}
+	if !slices.Equal(got, want) {
+		t.Fatalf("collectJSONFilesFromDir = %v, want %v", got, want)
 	}
-	seen := map[string]bool{}
-	for _, filePath := range got {
-		seen[filepath.Base(filePath)] = true
+	if got := collectJSONFilesFromDir(filepath.Join(tmp, "absent")); got != nil {
+		t.Fatalf("collectJSONFilesFromDir of a missing directory = %v, want none", got)
 	}
-	if !seen["a.json"] || !seen["b.json"] {
-		t.Fatalf("unexpected json files: %v", got)
+}
+
+// One rule decides which names count, for every reader of the inspector and for the overlay
+// build, which names the merged SBOM after the manifest it replaces.
+func TestIsSBOMFileName(t *testing.T) {
+	for name, want := range map[string]bool{
+		"spdx_manifest.json":        true,
+		"SPDX_Manifest-1.2.JSON":    true,
+		"a.json":                    true,
+		"spdx_manifest build.json":  false, // a space
+		" a.json":                   false, // not trimmed: it is not the name of the file
+		"a.json ":                   false,
+		"a.txt":                     false,
+		".json":                     false,
+		"spdx\nmanifest.json":       false,
+		"spdx_manifest;rm.json":     false,
+		"spdx_manifest_\xff.json":   false,
+		"spdx_manifest_\u00e9.json": false,
+	} {
+		if got := IsSBOMFileName(name); got != want {
+			t.Errorf("IsSBOMFileName(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestPickSBOMFileNameFromFAT_AppliesTheSharedNameRule(t *testing.T) {
+	entries := []fatDirEntry{{name: "spdx_manifest build.json"}, {name: "dir.json", isDir: true}, {name: "z.json"}}
+	if got, ok := pickSBOMFileNameFromFAT(entries); !ok || got != "z.json" {
+		t.Fatalf("pickSBOMFileNameFromFAT = %q, %v, want z.json", got, ok)
+	}
+	if _, ok := pickSBOMFileNameFromFAT(entries[:2]); ok {
+		t.Fatal("a name with a space or a directory must not be chosen")
+	}
+}
+
+// debugfs rdump preserves links and puts the directory under its base name: a link that sorts
+// first must not hide the regular manifest, and a file in a subdirectory is not a candidate.
+func TestFindSBOMFileInExtPartitionImage_SkipsLinksAndSubdirectories(t *testing.T) {
+	for _, tool := range []string{"mke2fs", "debugfs"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed", tool)
+		}
+	}
+	tmp := t.TempDir()
+	dir := filepath.Join(tmp, "src", "usr", "share", "sbom")
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"spdx_manifest_z.json": "{}", "sub/spdx_manifest_0.json": "{}"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("spdx_manifest_z.json", filepath.Join(dir, "spdx_manifest_a.json")); err != nil {
+		t.Fatal(err)
+	}
+	img := filepath.Join(tmp, "part.img")
+	if err := os.WriteFile(img, make([]byte, 8<<20), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("mke2fs", "-q", "-t", "ext4", "-d", filepath.Join(tmp, "src"), img).CombinedOutput(); err != nil {
+		t.Skipf("mke2fs -d is not usable here: %v: %s", err, out)
+	}
+	name, p, err := findSBOMFileInExtPartitionImage(img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "spdx_manifest_z.json" || p != "/usr/share/sbom/spdx_manifest_z.json" {
+		t.Fatalf("findSBOMFileInExtPartitionImage = %q, %q, want the regular manifest", name, p)
 	}
 }
 
@@ -774,5 +840,22 @@ func TestCanonicalSPDXSHA256_InvalidJSON(t *testing.T) {
 	_, _, err := canonicalSPDXSHA256([]byte("not-json"))
 	if err == nil {
 		t.Fatalf("expected canonicalization error for invalid json")
+	}
+}
+
+func TestCollectJSONFilesFromDir_RefusesADirectoryThatIsALink(t *testing.T) {
+	// A regular JSON file in a directory outside the extraction directory, reached only through a link.
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "host.json"), []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	dump := t.TempDir()
+	link := filepath.Join(dump, "sbom")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := collectJSONFilesFromDir(link); got != nil {
+		t.Fatalf("collectJSONFilesFromDir of a link to a directory = %v, want none", got)
 	}
 }

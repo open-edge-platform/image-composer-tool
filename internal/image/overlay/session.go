@@ -12,8 +12,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 
@@ -1203,10 +1201,10 @@ func readExternalBaseSBOM(path string) ([]byte, bool) {
 // with its name and no bytes, so that the new inventory replaces it in place.
 //
 // Only regular files are candidates: symlinks, named pipes, sockets and devices, and
-// names with a non-printable character or invalid UTF-8, are skipped before ranking, so one of them cannot hide a regular SBOM. Among the regular files an
-// "spdx_manifest*" JSON is preferred, otherwise the first JSON file. This differs from the
-// disk inspector's picker (imageinspect), which still lists symlinks in the extracted
-// directory; the two are not meant to be kept identical here.
+// names the disk inspector does not accept (imageinspect.IsSBOMFileName), are skipped
+// before ranking, so one of them cannot hide a regular SBOM. Among the candidates an
+// "spdx_manifest*" JSON is preferred, otherwise the first JSON file. The disk inspector
+// ranks the same way, so the manifest that is replaced in place is the one it reads.
 //
 // The SBOM lives inside a mounted, potentially untrusted baseline image and the build often
 // runs under sudo. The directories on the way are checked for links first, and the file is
@@ -1321,13 +1319,10 @@ func pickBaselineSBOMName(entries []os.DirEntry) (string, bool) {
 	for _, entry := range entries {
 		name := entry.Name()
 		lower := strings.ToLower(name)
-		if !strings.HasSuffix(lower, ".json") {
-			continue
-		}
-		// The name is used in paths, logs and errors all the way to the copy, so a name with a
-		// control character (a newline, an escape sequence) is not taken at all.
-		// A name that is not valid UTF-8 is not taken either: its bytes would be printed as they are.
-		if !utf8.ValidString(name) || strings.IndexFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		// The disk inspector's rule for a name (a ".json" name of safe characters, so never
+		// one with a control character or invalid UTF-8): a manifest it would not accept
+		// could not be found by it after the overlay replaces the manifest in place.
+		if !imageinspect.IsSBOMFileName(name) {
 			continue
 		}
 		isPreferred := strings.HasPrefix(lower, "spdx_manifest")
