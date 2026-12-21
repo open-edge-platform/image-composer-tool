@@ -1,8 +1,10 @@
 package overlay
 
 import (
+	"bytes"
 	"crypto/md5"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -486,6 +488,179 @@ func renderAutoinstall(sourceID, kernelPkg string, packages []string, interactiv
 		return nil, fmt.Errorf("encode autoinstall.yaml: %w", err)
 	}
 	return out, nil
+}
+
+// mergeAutoinstall sets the overlay's source, kernel and packages in the /autoinstall.yaml
+// the baseline ISO carries and keeps everything else in it (identity, storage,
+// late-commands, interactive-sections, comments), so an unattended baseline stays
+// unattended. The overlay's source id replaces the baseline's (its other source settings
+// stay); a kernel package replaces the baseline's kernel choice (the installer takes a
+// package or a flavour, not both); the overlay's packages are added to the baseline's list,
+// replacing an entry of the same package, and so is an entry for any other package the overlay
+// requested (requested, which also holds the ones the source already has). A baseline entry
+// for a package the replacement removes (removed) is dropped, so it cannot bring it back. Settings nested under a top-level "autoinstall"
+// mapping are merged inside it.
+func mergeAutoinstall(base []byte, sourceID, kernelPkg string, packages, requested, removed []string, nativeArch string) ([]byte, error) {
+	var doc yaml.Node
+	dec := yaml.NewDecoder(bytes.NewReader(base))
+	if err := dec.Decode(&doc); err != nil {
+		return nil, fmt.Errorf("read the ISO's autoinstall.yaml: %w", err)
+	}
+	var second yaml.Node
+	if err := dec.Decode(&second); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("the ISO's autoinstall.yaml must hold exactly one YAML document")
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("the ISO's autoinstall.yaml is not a mapping of settings")
+	}
+	// With a repeated key, an alias or a merge key the installer could read another value
+	// than the node the overlay edits, so such a file is refused.
+	if err := rejectDuplicateKeys(&doc, "the ISO's autoinstall.yaml"); err != nil {
+		return nil, err
+	}
+	if err := rejectAliasesAndMergeKeys(&doc); err != nil {
+		return nil, err
+	}
+	root := doc.Content[0]
+	// Ubuntu 24.04 and later also accept the settings under a top-level "autoinstall" key.
+	if inner := autoinstallKey(root, "autoinstall"); inner != nil {
+		if inner.Kind != yaml.MappingNode {
+			return nil, fmt.Errorf("the ISO's autoinstall.yaml has an \"autoinstall\" value (line %d) that is not a mapping of settings", inner.Line)
+		}
+		root = inner
+	}
+	if autoinstallKey(root, "version") == nil {
+		autoinstallSet(root, "version", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: "1"})
+	}
+	source := autoinstallMapping(root, "source")
+	autoinstallSet(source, "id", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: sourceID})
+	if kernelPkg != "" {
+		kernel := autoinstallMapping(root, "kernel")
+		autoinstallDelete(kernel, "flavor")
+		autoinstallSet(kernel, "package", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: kernelPkg})
+	}
+	// The kernel is installed separately, so a baseline entry for the kernel package is
+	// dropped like one for an overlay package.
+	list := autoinstallKey(root, "packages")
+	if list != nil && list.Kind != yaml.SequenceNode {
+		return nil, fmt.Errorf("the ISO's autoinstall.yaml has packages that are not a list")
+	}
+	if len(packages) > 0 || ((kernelPkg != "" || len(requested) > 0 || len(removed) > 0) && list != nil) {
+		if list == nil {
+			list = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+			autoinstallSet(root, "packages", list)
+		}
+		added := map[string]bool{}
+		for _, pkg := range packages {
+			added[autoinstallPackageIdentity(pkg, nativeArch)] = true
+		}
+		if kernelPkg != "" {
+			added[autoinstallPackageIdentity(kernelPkg, nativeArch)] = true
+		}
+		for _, name := range requested {
+			added[autoinstallPackageIdentity(name, nativeArch)] = true
+		}
+		gone := map[string]bool{}
+		for _, name := range removed {
+			gone[name] = true
+		}
+		kept := list.Content[:0:0]
+		for _, entry := range list.Content {
+			identity := autoinstallPackageIdentity(entry.Value, nativeArch)
+			if entry.Kind == yaml.ScalarNode && (added[identity] || gone[strings.SplitN(identity, ":", 2)[0]]) {
+				continue
+			}
+			kept = append(kept, entry)
+		}
+		for _, pkg := range packages {
+			kept = append(kept, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: pkg})
+		}
+		list.Content = kept
+	}
+	var out strings.Builder
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return nil, fmt.Errorf("encode autoinstall.yaml: %w", err)
+	}
+	if err := enc.Close(); err != nil {
+		return nil, fmt.Errorf("encode autoinstall.yaml: %w", err)
+	}
+	return []byte(out.String()), nil
+}
+
+// autoinstallPackageIdentity is the package an entry ("name", "name=version",
+// "name:arch=version", "name/release") names: "hello", "hello:amd64" and "hello/resolute"
+// are one package on an amd64 ISO, and so is "hello:all" for an architecture-independent one.
+func autoinstallPackageIdentity(entry, nativeArch string) string {
+	name, _, _ := strings.Cut(entry, "=")
+	name, _, _ = strings.Cut(name, "/")
+	base, arch, hasArch := strings.Cut(name, ":")
+	if !hasArch || arch == nativeArch || arch == "all" {
+		return base
+	}
+	return name
+}
+
+// rejectAliasesAndMergeKeys fails when the tree uses a YAML alias or a merge key.
+func rejectAliasesAndMergeKeys(n *yaml.Node) error {
+	if n.Kind == yaml.AliasNode {
+		return fmt.Errorf("the ISO's autoinstall.yaml uses a YAML alias (line %d); the overlay cannot edit it safely. Write the values out in the file", n.Line)
+	}
+	if n.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if n.Content[i].Tag == "!!merge" {
+				return fmt.Errorf("the ISO's autoinstall.yaml uses a YAML merge key (line %d); the overlay cannot edit it safely. Write the values out in the file", n.Content[i].Line)
+			}
+		}
+	}
+	for _, c := range n.Content {
+		if err := rejectAliasesAndMergeKeys(c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// autoinstallKey returns the value of key in the mapping m, or nil.
+func autoinstallKey(m *yaml.Node, key string) *yaml.Node {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return m.Content[i+1]
+		}
+	}
+	return nil
+}
+
+// autoinstallSet sets key in the mapping m to val.
+func autoinstallSet(m *yaml.Node, key string, val *yaml.Node) {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			m.Content[i+1] = val
+			return
+		}
+	}
+	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, val)
+}
+
+// autoinstallDelete removes key from the mapping m.
+func autoinstallDelete(m *yaml.Node, key string) {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			m.Content = append(m.Content[:i], m.Content[i+2:]...)
+			return
+		}
+	}
+}
+
+// autoinstallMapping returns the mapping under key in m, creating it when needed.
+func autoinstallMapping(m *yaml.Node, key string) *yaml.Node {
+	if v := autoinstallKey(m, key); v != nil && v.Kind == yaml.MappingNode {
+		return v
+	}
+	v := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	autoinstallSet(m, key, v)
+	return v
 }
 
 // poolInstallSet works out what the installer installs from the pool. kernel is

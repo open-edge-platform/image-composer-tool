@@ -401,7 +401,20 @@ What an ISO overlay does differently from a disk-image overlay:
 - **Not carried over:** the original's other language layers and its enhanced
   secure-boot variations. The overlay's installer source is one variation on the
   English layer (or `no-languages`).
-- **The installer still asks** for what `autoinstall.yaml` does not set (language,
+- **A baseline that already has `/autoinstall.yaml` stays as it is.** An unattended
+  baseline ISO stays unattended: the build keeps every setting in the file (identity,
+  storage, network, locale, `late-commands`, `interactive-sections`) and only sets the
+  overlay's source, kernel and packages in it. The baseline's `source.id` is replaced
+  by the overlay's source (its other source settings stay), a replacement kernel
+  replaces the baseline's `kernel` choice, and the overlay's packages are added to the
+  baseline's `packages` list (an overlay entry replaces a baseline entry of the same
+  package name, also when the source already has the package; a baseline request for a
+  package the kernel replacement removes, such as `linux-generic`, is dropped). The baseline's own `packages` are installed from the media's pool too,
+  so they must be in it. A file that nests its settings under a top-level `autoinstall:`
+  mapping is merged inside that mapping. A file the build cannot read or merge fails the build:
+  a link to a file that is not on the media, repeated keys, YAML aliases and merge keys.
+- **Without a baseline `autoinstall.yaml`**, the installer asks for what the overlay's
+  file does not set (language,
   user, disk) and waits on "Ready to install". On the **live-server** ISO the build
   marks every section interactive (`interactive-sections: ["*"]`), because the
   server installer otherwise treats the file as a complete unattended config and
