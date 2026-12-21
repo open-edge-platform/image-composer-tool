@@ -6,6 +6,49 @@
 
 **New**:
 
+- **Added**: when `overlayPolicy.replaceKernel` is set, overlay preflight fails when
+  `overlayPolicy.grubDefault` is a menu entry
+  title that carries a kernel release but mentions none of the kernels the build installs,
+  instead of building an image whose GRUB silently ignores it. Numeric values, `saved`
+  and titles without a release (such as `Ubuntu`) are not checked, nor are builds whose
+  installed kernel packages have no readable release in their names, nor rpm-based
+  images.
+- **Added**: overlay mode can start from an **Ubuntu installer ISO** and write an
+  ISO. Set `baseline.source.format: iso` (with `target.imageType: iso`) and give the
+  ISO as `path` or `url`; `sha256` is required for a `url` and optional for a `path`,
+  and is always verified when given. The
+  ISO's root filesystem layers are mounted read-only, the usual overlay steps run on
+  them, and what they change becomes one more squashfs layer. The requested packages
+  and their dependencies are added to the ISO's package pool, which the build signs
+  with a one-time key, and `install-sources.yaml`, `autoinstall.yaml` and
+  `md5sum.txt` are updated so the installer installs the kernel and packages offline
+  from the media. The output ISO keeps the original's hybrid boot setup (CD and USB)
+  and is written to `<image.name>-<version>.iso`, with the SBOM sidecars beside it.
+  `overlayPolicy.iso.layerName` names the added layer (default `ict`);
+  `overlayPolicy.iso.source` picks the installer source to build on (default: the
+  ISO's default source); the output ISO's installer offers only the overlay's own
+  source, since the ISO's other sources carry none of the overlay;
+  `overlayPolicy.replaceKernel` removes the stock kernel from the installed system.
+  Ubuntu only, validated on 24.04.5, 26.04 and 26.04.1 desktop and live-server (the server installer
+  stays interactive, with the overlay's source preselected). `disk.maxSize` and
+  `replaceKernel.enableExtraModules` are rejected for an ISO, and so is
+  `systemConfig.dkms.enabled` (DKMS modules are not built in the ISO flow;
+  `validate` fails with a message). A `url` ISO baseline requires
+  `baseline.source.sha256`, because the build runs the ISO's own programs as root
+  and a downloaded ISO must be authenticated first. `allowDowngrade` is
+  supported: the downgraded packages are installed in the overlay layer, because
+  the installer cannot downgrade. The downgraded packages are not held, so a later
+  `apt upgrade` on an installed system with a network repository can undo the
+  downgrade; hold them yourself (`apt-mark hold`) if that matters. Before the ISO is written, a **Verify Package Pool**
+  stage simulates the installer's offline install of the pins in a scratch root, so a
+  package set that cannot be installed fails the build and names the packages. The
+  stage also compares the packages and versions apt would install with the approved
+  plan, and fails the build if apt would install an unplanned package or another
+  version, or remove a package.
+  `--inspect` is ignored with a warning. The build needs root and
+  `xorriso`, `mksquashfs`, `gpg` and `dpkg-deb`. See the
+  [ISO baselines](architecture/image-composer-tool-templates.md#iso-baselines) and
+  the [ADR](../architecture-decision-record/adr-overlay-iso.md).
 - **Added**: `packageRepositories[].downloads` supplies developmental packages that
   are in no apt repository. Each entry is an https `.deb` (or an archive of `.deb`
   files) with a required `sha256`, and optionally `tokenEnv` (a bearer token read from
@@ -21,7 +64,11 @@
   build. The destination follows the image's own symlinks (`/lib` on Ubuntu) without
   leaving the image root; local overlay `additionalFiles` entries now resolve their
   destination the same way, so a template that writes to `/lib/...` works in overlay
-  mode as it does in raw mode. Create-mode builds reject `download`.
+  mode as it does in raw mode. Create-mode builds reject `download`. A download is cut off at 8 GiB, an archive
+  may expand to 8 GiB in all, and Ctrl-C stops it. Header values and URL queries are
+  hidden in `resolve` output and are not written into the template of an ISO.
+  `--replace-additional-file` for such an entry uses the host file instead of the
+  download.
 - **Removed**: the Web UI and its `serve` command are no longer part of this repository. The UI now lives in its own repository, which builds against this one. Build images with the CLI (`image-composer-tool build`), or in a container with `scripts/build-in-container.sh` (see the [CLI Quick Start (Docker)](./get-started/cli-docker-quick-start.md)).
 - **Changed**: the unattended ISO templates under `image-templates/` (Ubuntu 24.04 and 26.04 EdgePack, EdgePack Server, EdgePack standard-only and minimal) now set `disk.selectionPolicy.requireEmpty: false`. The installer also considers disks that already have partitions, so a machine that already has an OS can be reinstalled without wiping the disk first. It still picks the largest non-removable disk, and **everything on the selected disk is erased without confirmation**. Set `requireEmpty: true` in your template to install only onto blank disks. The `image.version` of each of these templates is bumped.
 - **Changed**: the Ubuntu 24.04 and 26.04 Edge Pack ISO templates (`*-edgepack-unattended-iso.yml`, `*-edgepack-server-unattended-iso.yml`) now install the Intel Edge Pack 2026.3 packages from the public repository `https://apt.repos.intel.com/edgepack` (`stable` component, pinned at priority 1001, signed with the Intel Software Development Products key `E9BF0AFC46D6E8B7DA5882F1BAC6F0C353D04109`), add the Intel graphics PPA snapshot, pin the kernel to 7.0.0-42, and install the live installer from new `initrd/` templates with the same kernel. They also add `libc6-dev`, `intel-edge-tsn`, `intel-edge-ipu`, `thermald` and `upower`, and force NetworkManager as the netplan renderer. The four Edge Pack raw templates (`*-edgepack-raw.yml`, `*-edgepack-server-raw.yml`) get the same repository pin, PPA snapshot, kernel and packages. The Ubuntu 24.04 standard-only ISO template moves to the same PPA snapshot. The unused `intel-edge-base-realtime` comments are removed from every Edge Pack template.

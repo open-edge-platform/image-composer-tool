@@ -24,6 +24,7 @@ For a conceptual overview of how templates fit into the build pipeline, see
     - [WSL-Compatible Images](#wsl-compatible-images)
     - [`baseline`](#baseline)
       - [`baseline.source`](#baselinesource)
+        - [ISO baselines](#iso-baselines)
         - [SBOM generation (overlay mode)](#sbom-generation-overlay-mode)
     - [`overlayPolicy`](#overlaypolicy)
     - [`disk`](#disk)
@@ -273,7 +274,8 @@ place**.
 |-------|------|----------|-------------|
 | `path` | string | one of `path`/`url` | Local filesystem path to the baseline image (no URI scheme) |
 | `url` | string | one of `path`/`url` | `https://` URL of the baseline image; downloaded over TLS before the overlay runs (plain `http` is rejected) |
-| `format` | string | No | Baseline image format: `raw`, `qcow2`, `vhd` or `vhdx` (default `raw`). Non-raw formats are converted to RAW before the overlay runs |
+| `format` | string | No | Baseline format: `raw`, `qcow2`, `vhd`, `vhdx` or `iso` (default `raw`). `qcow2`, `vhd` and `vhdx` are converted to RAW before the overlay runs. `iso` overlays an Ubuntu installer ISO and writes an ISO; see [ISO baselines](#iso-baselines) |
+| `sha256` | string | `iso` with `url` | `iso` only: the expected SHA-256 of the ISO (64 hex digits), checked after a download and before a local file is used. A build fails when it differs. **Required when `url` is set** (the template fails validation without it); optional for a local `path` |
 | `sbomPath` | string | No | Local filesystem path (no URI scheme) to an externally-supplied SPDX SBOM (JSON) describing the baseline image. Defaults to unset. See [SBOM generation](#sbom-generation-overlay-mode) below |
 
 ```yaml
@@ -287,6 +289,155 @@ baseline:
     sbomPath: /path/to/ubuntu-24.04-base.spdx.json
 ```
 
+##### ISO baselines
+
+`baseline.source.format: iso` overlays an Ubuntu installer ISO and writes an ISO. It
+requires `target.imageType: iso` and `target.os: ubuntu`; an ISO output in turn
+requires an ISO baseline. The ISO is never modified: a local file is read in place
+(when it carries a `sha256`, it is copied into the workspace and checked there, so what
+is built is what was checked), and a downloaded one is kept in the workspace and reused
+while its `sha256` matches.
+
+> **Trust the ISO.** The build runs programs from the ISO as root in a plain chroot,
+> which isolates paths but is not a sandbox, so only overlay media you trust. A
+> downloaded ISO therefore **must** carry `baseline.source.sha256`: the template
+> fails `validate` and `build` without it. Take the value from the vendor (for
+> Ubuntu, the `SHA256SUMS` file next to the ISO). For a local `path` the image
+> owner is responsible for where the file came from; a `sha256` is still checked
+> when it is set. Build in a disposable VM or CI runner, not on a shared host.
+
+```yaml
+target:
+  os: ubuntu
+  dist: ubuntu26
+  arch: x86_64
+  imageType: iso
+
+baseline:
+  mode: overlay
+  source:
+    url: https://releases.ubuntu.com/26.04.1/ubuntu-26.04.1-desktop-amd64.iso
+    sha256: <sha256 of the ISO>
+    format: iso
+
+image:
+  name: ubuntu26-iso-overlay
+  version: "26.04.1"
+
+systemConfig:
+  packages:
+    - hello
+
+overlayPolicy:
+  packageOperation: additive-and-upgrade
+  iso:
+    packageMode: pool
+    layerName: ict
+```
+
+To replace the stock kernel as well, add `overlayPolicy.replaceKernel` and the
+`packageRepositories` entry of the repository that publishes the kernel package: the
+Ubuntu archives alone do not carry a kernel such as `linux-image-7.3-intel`.
+
+How it works, in short: the ISO's root filesystem layers are mounted read-only
+under an overlayfs, the usual overlay steps run on that root, and what they change
+becomes one more squashfs layer. The packages the template asks for (and their
+dependencies) are **not installed into that root**: they are added to the ISO's
+package pool, a signed apt repository on the media, and the installer installs them
+from there, offline, when it runs. A new default installer source and an
+`autoinstall.yaml` select the layer, the kernel and the packages. See
+[the ADR](../../architecture-decision-record/adr-overlay-iso.md) for the design.
+
+What an ISO overlay does differently from a disk-image overlay:
+
+- **Packages** reach the installed system through the pool, pinned by exact
+  version in `autoinstall.yaml`. `systemConfig.configurations` run in the live
+  layer and cannot see packages that the installer installs later.
+- **`replaceKernel`** removes the stock kernel family from the installed system and
+  makes the replacement the installer's kernel. The stock kernel's files remain on
+  the media in the base layers. `replaceKernel.enableExtraModules` is rejected: the
+  installer builds the installed system's initramfs.
+- **`kernelCmdline` and `grubDefault`** are written as a GRUB drop-in,
+  `/etc/default/grub.d/99-ict-overlay.cfg`, that the installed system reads. The
+  live session's boot entries are unchanged, and so is its kernel.
+- **Rejected for an ISO:** `disk.maxSize` (there is no disk), any `format` other
+  than `iso` with `imageType: iso`, `systemConfig.dkms.enabled: true`
+  (see **No DKMS support** below), and `systemConfig.configurations` entries with
+  `stage: post-bootloader` (the installer creates the bootloader on the target). `image-composer-tool validate` and `build` stop
+  with an error that names the setting.
+- **No DKMS support.** The overlay ISO flow does not build DKMS kernel modules.
+  `systemConfig.dkms` runs only for RAW builds, and an ISO build rejects it instead
+  of ignoring it. A DKMS source package listed in `packages` would be built by the
+  installer on the target, in a chroot that reports the live session's kernel, not
+  the new one, and nothing would check the result at build time. If a platform needs
+  an out-of-tree module with an overlay ISO, supply it as a prebuilt kernel module
+  package for the exact kernel in the overlay (for example through
+  `packageRepositories[].downloads`). Building and signing modules at build time
+  is a possible later extension; see the ADR.
+- **Downgrades:** `overlayPolicy.allowDowngrade` works as for other overlays (exact
+  `name_version` pins). Because the installer cannot downgrade, those packages and the
+  new packages they need are installed in the overlay layer; they are also staged in the
+  pool, which carries the whole plan.
+  The packages are **not held**: on a system with a network repository, a later
+  `apt upgrade` installs the distribution's newer version again and undoes the
+  downgrade. To keep the older version, run `apt-mark hold <package>` (or add an
+  apt pin) in the image's own post-install or first-boot step.
+- **Checked at build time:** before the ISO is written, the build simulates the
+  installer's offline `apt-get install` of the kernel and every package pin in a
+  scratch copy of the installer's root (stage **Verify Package Pool**). A package
+  whose dependencies are not in the pool or the ISO, or that conflicts with another,
+  fails the build and the error names it, instead of failing on the target machine.
+  The check then compares the packages and versions apt would install with the plan
+  the preflight approved. Only the packages you request are pinned to an exact
+  version; apt chooses their dependencies from the pool, which also holds the ISO's
+  own packages. If apt would install a package the plan does not have, install a
+  version other than the planned one, or remove a package, the build fails and the
+  error lists them. Request such a package with an exact version in the template, or
+  drop the packages that need it. Nothing is installed by this check.
+- **Only the overlay's source is offered.** The installer's "Choose the type of
+  installation" screen lists just the overlay's source (for example "Ubuntu Server
+  (ict)"), not the ISO's other sources, which have no overlay layer. See
+  [Choosing the base source](#choosing-the-base-source).
+- **Not carried over:** the original's other language layers and its enhanced
+  secure-boot variations. The overlay's installer source is one variation on the
+  English layer (or `no-languages`).
+- **The installer still asks** for what `autoinstall.yaml` does not set (language,
+  user, disk) and waits on "Ready to install". On the **live-server** ISO the build
+  marks every section interactive (`interactive-sections: ["*"]`), because the
+  server installer otherwise treats the file as a complete unattended config and
+  stops with "neither identity nor user-data provided". The overlay's source is
+  preselected on the installer's source screen ("Ubuntu Server (ict)").
+- **Validated on** Ubuntu 24.04.5, 26.04 and 26.04.1 desktop and live-server (24.04.5
+  and later; the 24.04 desktop run used the 24.04.5.1 ISO); any Ubuntu ISO whose
+  default installer source is `fsimage-layered` should work. Official flavours are
+  not tested. The ISO can be a local `path` or an https `url`.
+- **Output:** `<image.name>-<version>.iso` in the build directory, with
+  `.delta.spdx.json` beside it (and `.complete.spdx.json` when a base SBOM exists).
+  `version` is `image.version`, else the ISO's `VERSION_ID`.
+
+###### Choosing the base source
+
+An installer ISO offers several ready-made systems ("sources") on its first screen:
+for example **Ubuntu Desktop (minimized)** and **Ubuntu Desktop**, or **Ubuntu
+Server** and **Ubuntu Server (minimized)**. The overlay is built on one of them. By
+default that is the ISO's default source. To build on another one, set its id:
+
+```yaml
+overlayPolicy:
+  iso:
+    source: ubuntu-desktop    # the full desktop, instead of ubuntu-desktop-minimal
+```
+
+The ids are the `id:` fields in the ISO's `casper/install-sources.yaml`; if the id is
+wrong, the build fails and lists the ones the ISO offers. The source must be of type
+`fsimage-layered`: a plain `fsimage` source (the server ISO's "minimized" one) cannot
+be a base. The output ISO lists only the overlay's own source. Build one ISO per base
+source.
+
+The build needs root and these host tools: `xorriso`, `mksquashfs` (package
+`squashfs-tools`), `gpg` and `dpkg-deb`. Run it as `sudo -E` when a download
+needs a token from the environment.
+
 ##### SBOM generation (overlay mode)
 
 An overlay build emits SPDX SBOM sidecar files into the build output directory,
@@ -296,6 +447,11 @@ alongside the emitted image (`<image-name>-<version>.raw`):
 |----------|------|----------|
 | **Delta SBOM** | `<image-name>-<version>.delta.spdx.json` | Always emitted. Only the overlay-induced package changes — the packages the overlay added and, in `additive-and-upgrade` mode, upgraded. |
 | **Complete SBOM** | `<image-name>-<version>.complete.spdx.json` | Emitted only when a base SBOM is available (see below). The full final image inventory — the baseline packages plus the overlay result. When no base SBOM exists the complete document would be identical to the delta, so this sidecar is skipped. |
+
+An ISO overlay writes the same sidecar names next to the ISO. The names carry no
+image format, so a disk image and an ISO built with the same image name and version
+share them and the later build replaces the earlier one's; give them different
+names or versions.
 
 Both are SPDX 2.3 JSON, the same format the standalone SBOM/inspect tooling uses.
 The **complete** SBOM is also embedded inside the image at `/usr/share/sbom`
@@ -466,6 +622,7 @@ top-level peer of `baseline` and may **only** be set when `baseline.mode` is
 | `grubDefault` | string | No | — | Optional `GRUB_DEFAULT` override (pins the default boot menu entry, e.g. the Ubuntu submenu path `Advanced options for Ubuntu>Ubuntu, with Linux <ver>`). Only applied on a GRUB2 baseline. Same character restrictions as `kernelCmdline` |
 | `allowPackageRemoval` | boolean | No | `false` (default), `true` | Permit removing a baseline package that a to-install package conflicts with (e.g. installing `dracut`, which conflicts with `initramfs-tools`). When `false` (the default) such a conflict fails the build; when `true`, the conflicting baseline package is removed before install. **Only valid with `packageOperation: additive-and-upgrade`** — removal is more invasive than an in-place upgrade, so it is rejected under the default `additive-only`. Bootloader and bootable-kernel packages are never removed regardless of this flag (to swap the kernel, use `replaceKernel`) |
 | `replaceKernel` | object | No | `{ package: <name>, additionalPackages: [...], enableExtraModules: <string>, version: <string> }` | Replace the baseline kernel: install the named kernel package (plus any `additionalPackages`, e.g. the matching headers) and remove the baseline kernel family (image + meta + modules + headers) so the image ships **only** the new kernel, then regenerate the GRUB menu to default to it. The ESP and bootloader binary are never touched (no `grub-install`, no Secure Boot re-signing). **Only valid with `packageOperation: additive-and-upgrade`**; does **not** require `allowPackageRemoval` (it self-authorizes its own kernel-family removals). See the note below |
+| `iso` | object | No | `{ packageMode: pool, layerName: <name>, source: <id> }` | Only with an [ISO baseline](#iso-baselines). `packageMode` is `pool` (the default and only mode). `layerName` (default `ict`; lower-case letters, digits and `-`, no dots) is the suffix of the delta layer the overlay adds to the installer's layer stack. `source` is the id of the installer source to build on, as listed in the ISO's `casper/install-sources.yaml` (default: the ISO's default source; see [Choosing the base source](#choosing-the-base-source)) |
 
 > **`additive-and-upgrade` scope.** Upgrades apply only to the package set: a
 > package already installed in the baseline may be replaced by a newer version
@@ -608,7 +765,13 @@ plus `allowPackageRemoval: true`) to it.
 >    authorized only by a valid explicit kernel replacement;
 > 4. the GRUB config is regenerated so the removed kernel's menu entry is dropped
 >    and `GRUB_DEFAULT` points at the new kernel (auto-pinned to `"0"` when you do
->    not set `grubDefault` explicitly).
+>    not set `grubDefault` explicitly). On Ubuntu and Debian, a `grubDefault` that is a
+>    menu entry title that contains a kernel release (a version such as `7.3-intel`)
+>    must mention the release of a kernel the build installs (for example `7.3-intel`
+>    for `linux-image-7.3-intel`); otherwise GRUB would ignore it and boot its own
+>    default, so preflight fails. Numeric values, `saved` and titles without a
+>    release (such as `Ubuntu`) are not checked, and neither is a build whose
+>    installed kernel packages do not carry a readable release in their names.
 >
 > `enableExtraModules` (space-separated driver modules, e.g. `"intel_vpu uas"`)
 > mirrors `systemConfig.kernel.enableExtraModules` but is scoped to the
@@ -1354,8 +1517,10 @@ rejected when the template is loaded.
 - Commands of one stage run in the order they are listed.
 - `post-bootloader` is rejected with the `systemd-boot` bootloader (its initramfs and EFI bootloader
   are built later, in the UKI step) and in rootfs and initrd builds (they install no bootloader).
-- Overlay builds run `post-bootloader` commands after the GRUB configuration is regenerated and the
-  additional files are copied.
+- Overlay builds of a disk image run `post-bootloader` commands after the GRUB configuration is
+  regenerated and the additional files are copied. An ISO overlay (`baseline.source.format: iso`)
+  rejects `post-bootloader`, because the installer creates the bootloader later, on the target;
+  run the command in the default stage instead.
 - `configurations[].stage` is a different key from `additionalFiles[].stage` (`pre-initramfs`).
 
 ```yaml
