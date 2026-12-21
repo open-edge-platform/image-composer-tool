@@ -162,6 +162,7 @@ var commandMap = map[string][]string{
 	"dkms":               {"/usr/sbin/dkms", "/usr/bin/dkms"},
 	"dnf":                {"/usr/bin/dnf"},
 	"dpkg":               {"/usr/bin/dpkg"},
+	"dpkg-deb":           {"/usr/bin/dpkg-deb"},
 	"dpkg-divert":        {"/usr/bin/dpkg-divert"},
 	"dpkg-scanpackages":  {"/usr/bin/dpkg-scanpackages"},
 	"echo":               {"/bin/echo", "/usr/bin/echo"},
