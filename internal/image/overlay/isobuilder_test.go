@@ -246,6 +246,30 @@ func (r *isoBuilderRig) captureStage() {
 	}
 }
 
+// A layer file name that the baseline already has is refused, not written over.
+func TestISOBuilderRefusesALayerNameTheBaselineAlreadyHas(t *testing.T) {
+	r := newISOBuilderRig(t)
+	// The default layer name on the media, for either layer stack the catalog can pick.
+	for _, f := range []string{"minimal.ict.squashfs", "minimal.en.ict.squashfs"} {
+		r.mounts.files[f] = []byte("a layer of the baseline")
+	}
+	if err := r.b.Preprocess(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.b.Build(); err != nil {
+		t.Fatal(err)
+	}
+	err := r.b.Postprocess(nil)
+	if err == nil || !strings.Contains(err.Error(), "overlayPolicy.iso.layerName") {
+		t.Fatalf("Postprocess = %v, want the layer name to be refused", err)
+	}
+	for _, c := range r.calls {
+		if strings.HasPrefix(c, "squash:") {
+			t.Errorf("the layer was written over the baseline's file (%s)", c)
+		}
+	}
+}
+
 func TestISOBuilderBuildsAnISO(t *testing.T) {
 	r := newISOBuilderRig(t)
 	b := r.b

@@ -864,6 +864,11 @@ func (b *ISOBuilder) buildLayer() error {
 
 	layerName := b.template.ISOLayerName()
 	layerFile := overlayLayerFile(b.session.stackBase, layerName)
+	// The catalog tells layers apart by source id, not by file name: a name already on the
+	// media would be replaced by the repack, and the installer may still use that layer.
+	if _, err := os.Lstat(filepath.Join(b.session.isoMount, isoCasperDir, layerFile)); err == nil {
+		return fmt.Errorf("the baseline ISO already has %s/%s; set another overlayPolicy.iso.layerName", isoCasperDir, layerFile)
+	}
 	if err := isoSquashFn(b.session.upperDir, filepath.Join(b.stage, isoCasperDir, layerFile), top.Mode().Perm()); err != nil {
 		return err
 	}
