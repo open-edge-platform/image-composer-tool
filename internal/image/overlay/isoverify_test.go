@@ -520,3 +520,22 @@ func TestOfflineSourcesKeepsOnlyTheMedia(t *testing.T) {
 		t.Error("a network-only file must leave no source")
 	}
 }
+
+// A package the layer installed is in the root already: apt does not install it again, so
+// the completeness check does not ask for it.
+func TestCheckInstallableDoesNotExpectPackagesTheLayerInstalled(t *testing.T) {
+	f := &fakeApt{okOut: "Inst hello (2.10-5build1 Ubuntu:26.04/resolute [amd64])\n"}
+	installFakeApt(t, f)
+	plan := []ResolvedPackage{
+		{Name: "hello", Version: "2.10-5build1", Arch: "amd64"},
+		{Name: "gst-bad", Version: "1.28-ppa", Arch: "amd64"},
+	}
+	pins := []string{"hello=2.10-5build1"}
+	if err := checkInstallable(rootWithCdromSources(t), "resolute", pins, plan, ""); err == nil {
+		t.Fatal("with the plan as it is, gst-bad is expected from apt")
+	}
+	layer := []ResolvedPackage{{Name: "gst-bad", Version: "1.28-ppa", Arch: "amd64"}}
+	if err := checkInstallable(rootWithCdromSources(t), "resolute", pins, withoutPackages(plan, layer), ""); err != nil {
+		t.Fatalf("a package the layer installed was expected from apt: %v", err)
+	}
+}

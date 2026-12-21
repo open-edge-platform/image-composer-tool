@@ -45,6 +45,19 @@ type ArtifactDependency struct {
 // is non-fatal (the preflight simply loses this one safety net). Tests override
 // it to inject synthetic dependency edges without real artifacts.
 var readOverlayArtifactDependencies = func(family PackageManager, plan *ResolutionPlan) ([]ArtifactDependency, error) {
+	return readArtifactDependencies(family, plan, false)
+}
+
+// readLayerDependencies reads the same edges for the selection of the packages that are
+// installed in the overlay layer. There a package whose metadata cannot be read is an
+// error: leaving its edges out would leave out the packages it needs.
+var readLayerDependencies = func(family PackageManager, plan *ResolutionPlan) ([]ArtifactDependency, error) {
+	return readArtifactDependencies(family, plan, true)
+}
+
+// readArtifactDependencies reads the dependency edges of every plan.ToInstall artifact.
+// An artifact that cannot be read is skipped with a warning, or fails the read when strict.
+func readArtifactDependencies(family PackageManager, plan *ResolutionPlan, strict bool) ([]ArtifactDependency, error) {
 	if plan == nil || len(plan.ToInstall) == 0 {
 		return nil, nil
 	}
@@ -68,6 +81,9 @@ var readOverlayArtifactDependencies = func(family PackageManager, plan *Resoluti
 			edges, err = readDebArtifactDependencies(rp.Name, hostPath)
 		}
 		if err != nil {
+			if strict {
+				return nil, fmt.Errorf("read the dependencies of %q from %s: %w", rp.Name, hostPath, err)
+			}
 			// Best-effort: a single unreadable artifact must not fail the preflight;
 			// the two-slice model and the remaining artifacts still gate the build.
 			log.Warnf("Overlay dependency check: failed to read dependencies of %q from %s (continuing): %v", rp.Name, hostPath, err)
@@ -146,6 +162,16 @@ type ArtifactConflict struct {
 // preflight simply loses this one net and the install would instead fail loudly
 // at unpack time. Tests override it to inject synthetic conflicts.
 var readOverlayArtifactConflicts = func(family PackageManager, plan *ResolutionPlan) ([]ArtifactConflict, error) {
+	return readArtifactConflicts(family, plan, false)
+}
+
+// readLayerConflicts is readOverlayArtifactConflicts for the layer selection, where an
+// artifact whose metadata cannot be read is an error.
+var readLayerConflicts = func(family PackageManager, plan *ResolutionPlan) ([]ArtifactConflict, error) {
+	return readArtifactConflicts(family, plan, true)
+}
+
+func readArtifactConflicts(family PackageManager, plan *ResolutionPlan, strict bool) ([]ArtifactConflict, error) {
 	if plan == nil || len(plan.ToInstall) == 0 {
 		return nil, nil
 	}
@@ -169,6 +195,9 @@ var readOverlayArtifactConflicts = func(family PackageManager, plan *ResolutionP
 			edges, err = readDebArtifactConflicts(rp.Name, hostPath)
 		}
 		if err != nil {
+			if strict {
+				return nil, fmt.Errorf("read the conflicts of %q from %s: %w", rp.Name, hostPath, err)
+			}
 			// Best-effort: a single unreadable artifact must not fail the preflight;
 			// the two-slice model and the remaining artifacts still gate the build.
 			log.Warnf("Overlay conflict check: failed to read conflicts of %q from %s (continuing): %v", rp.Name, hostPath, err)

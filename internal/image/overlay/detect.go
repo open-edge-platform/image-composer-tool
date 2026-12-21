@@ -77,8 +77,10 @@ type BaselinePackage struct {
 	Installed bool
 	// Dependencies are the canonical names of packages this package depends on,
 	// with version constraints and alternatives reduced to package names.
-	Dependencies      []string
-	Requirements      []ArtifactDependency
+	Dependencies []string
+	Requirements []ArtifactDependency
+	// Conflicts are the package's Conflicts and Breaks.
+	Conflicts         []ArtifactConflict
 	ProvidedRelations []DependencyAlternative
 	// Provides are the virtual capabilities/names this package provides.
 	Provides []string
@@ -640,6 +642,7 @@ func parseDpkgStatus(statusPath string) ([]BaselinePackage, error) {
 			Installed:         isDpkgInstalled(fields["Status"]),
 			Dependencies:      dedupeStrings(deps),
 			Requirements:      requirements,
+			Conflicts:         append(parseDebConflictsField(name, fields["Conflicts"]), parseDebConflictsField(name, fields["Breaks"])...),
 			ProvidedRelations: parseDebProvidedRelations(fields["Provides"]),
 			Provides:          parseDebProvides(fields["Provides"]),
 		})

@@ -60,6 +60,9 @@ type ISOBuilder struct {
 	plan     *ResolutionPlan
 	report   *PreflightReport
 	pool     poolOutcome
+	// layerPackages are the plan packages installed in the overlay layer (the approved
+	// downgrades and what they need); the installer finds them installed already.
+	layerPackages []ResolvedPackage
 
 	unlock func() // releases the workspace lock; nil when it is not held
 
@@ -459,12 +462,22 @@ func (b *ISOBuilder) Build() error {
 }
 
 // removeBaselinePackages removes the packages the preflight approved for removal
-// (the replaced kernel family) from the root. The packages of the plan are not
-// installed here: they reach the system through the pool.
+// (the replaced kernel family) from the root. Approved downgrades, with the new
+// packages they need, are installed here too, because the installer cannot
+// downgrade (see isodowngrade.go). The rest of the plan reaches the system through
+// the pool.
 func (b *ISOBuilder) removeBaselinePackages() error {
+	set, err := downgradeInstallSet(b.plan, b.report, b.baseline, packagingArch(b.info.Arch, b.info.PackageManager))
+	if err != nil {
+		return err
+	}
+	if len(set) > 0 {
+		log.Infof("ISO overlay: installing %d package(s) in the overlay layer because the installer cannot downgrade", len(set))
+	}
+	b.layerPackages = set
 	layerPlan := *b.plan
-	layerPlan.ToInstall = nil
-	_, err := builderInstallFn(b.info, b.root(), &layerPlan, b.report)
+	layerPlan.ToInstall = set
+	_, err = builderInstallFn(b.info, b.root(), &layerPlan, b.report)
 	return err
 }
 
