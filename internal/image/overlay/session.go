@@ -1199,7 +1199,8 @@ func readExternalBaseSBOM(path string) ([]byte, bool) {
 
 // readBaselineSBOM finds and reads the SBOM the overlay image inherited from the
 // baseline under <rootMount>/usr/share/sbom. It returns the file's base name, its
-// bytes, and whether a usable SBOM was found.
+// bytes, and whether a usable SBOM was found; a manifest over the size limit comes back
+// with its name and no bytes, so that the new inventory replaces it in place.
 //
 // Only regular files are candidates: symlinks, named pipes, sockets and devices, and
 // names with a non-printable character or invalid UTF-8, are skipped before ranking, so one of them cannot hide a regular SBOM. Among the regular files an
@@ -1233,10 +1234,14 @@ func readBaselineSBOM(rootMount string) (string, []byte, bool) {
 		return "", nil, false
 	}
 
-	data, err := readRegularFileNoFollow(filepath.Join(sbomDir, name))
+	data, err := readRegularFileNoFollow(filepath.Join(sbomDir, name), maxBaselineSBOMFile)
 	if err != nil {
 		// The name comes from the baseline, and the error repeats the path: both are quoted.
 		log.Warnf("Overlay SBOM: not using the baseline's %q: %q", name, err.Error())
+		if errors.Is(err, errBaselineFileSize) {
+			// The name is still the inherited manifest's, so the new inventory replaces it in place.
+			return name, nil, false
+		}
 		return "", nil, false
 	}
 	return name, data, true
@@ -1251,7 +1256,7 @@ func readBaselineSBOM(rootMount string) (string, []byte, bool) {
 // O_NOFOLLOW applies to the last component of p only. The caller must already have checked
 // the directories on the way to p (readBaselineSBOM does, with assertNoSymlinkInChrootPath);
 // this is not path confinement.
-func readRegularFileNoFollow(p string) ([]byte, error) {
+func readRegularFileNoFollow(p string, limit int64) ([]byte, error) {
 	pathFd, err := unix.Open(p, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
@@ -1264,13 +1269,48 @@ func readRegularFileNoFollow(p string) ([]byte, error) {
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return nil, fmt.Errorf("%s is not a regular file", p)
 	}
+	if st.Size > limit {
+		return nil, fmt.Errorf("%s: %w (%d bytes, limit %d)", p, errBaselineFileSize, st.Size, limit)
+	}
 	f, err := os.OpenFile(fmt.Sprintf("/proc/self/fd/%d", pathFd), os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	return io.ReadAll(f)
+	return readExactSize(f, st.Size, p)
 }
+
+// readExactSize reads exactly size bytes from r, the size that was checked on the open file.
+// A file that grew or shrank meanwhile is refused as a size change, so a short read is never
+// taken as a whole inventory and the buffer is not grown while it is filled.
+func readExactSize(r io.Reader, size int64, p string) ([]byte, error) {
+	buf := make([]byte, size)
+	if _, err := io.ReadFull(r, buf); err != nil {
+		if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+			return nil, fmt.Errorf("%s: %w (it shrank while it was read)", p, errBaselineFileSize)
+		}
+		return nil, err
+	}
+	// ReadFull keeps reading past a (0, nil) result, so the prefix is accepted only at EOF.
+	var extra [1]byte
+	if _, err := io.ReadFull(r, extra[:]); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return nil, fmt.Errorf("%s: %w (it grew while it was read)", p, errBaselineFileSize)
+		}
+		return nil, err
+	}
+	return buf, nil
+}
+
+// errBaselineFileSize is the error of a baseline file that is not used because of its size: over
+// the limit, or changing size while it is read. The wrapping error says which.
+var errBaselineFileSize = errors.New("not used because of its size")
+
+// maxBaselineSBOMFile bounds the SBOM read from the baseline (a variable for the tests). A
+// larger one is not used as the inherited inventory, rather than exhausting memory: the
+// complete SBOM is then built on a valid baseline.source.sbomPath; when there is none, only
+// the delta is embedded and no complete sidecar is published.
+var maxBaselineSBOMFile int64 = 256 << 20
 
 // pickBaselineSBOMName selects the SBOM file among directory entries, preferring
 // a name starting with "spdx_manifest" and falling back to any ".json" file. Both
