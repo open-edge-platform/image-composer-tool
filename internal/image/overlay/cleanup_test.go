@@ -188,7 +188,7 @@ func TestBuilder_PanicInStageIsRecoveredAndCleansUp(t *testing.T) {
 
 	// Panic inside the SBOM stage (the first Postprocess finalization stage), after
 	// the mount lifecycle is open, to prove the deferred cleanup recovers and unwinds.
-	builderSBOMFn = func(*config.ImageTemplate, *BaselineInfo, string, *ResolutionPlan, *PreflightReport) (*overlaySBOMArtifacts, error) {
+	builderSBOMFn = func(*config.ImageTemplate, *BaselineInfo, string, *ResolutionPlan, *PreflightReport, string) (*overlaySBOMArtifacts, error) {
 		r.note("sbom")
 		panic("boom in sbom stage")
 	}

@@ -259,7 +259,7 @@ func (b *ISOBuilder) Preprocess() (err error) {
 // outDir is where the new ISO is written before it is moved to the build directory.
 func (b *ISOBuilder) outDir() string { return filepath.Join(b.workDir, "iso-out") }
 
-// sbomDir holds the build's own copy of the SBOM documents.
+// sbomDir is where the SBOM documents of this build are staged, in the locked workspace.
 func (b *ISOBuilder) sbomDir() string { return filepath.Join(b.workDir, "iso-sbom") }
 
 // debsDir holds the build's own copy of the package archives it adds to the pool.
@@ -399,35 +399,6 @@ func (b *ISOBuilder) resolve() error {
 	builderPrintPlanFn(ComputePackageStats(b.baseline, b.plan, b.report))
 	b.preprocessed = true
 	return nil
-}
-
-// keepSBOMs copies the SBOM documents the shared generator staged under fixed names
-// in the temp directory into the build's own workspace. Two builds with the same
-// baseline SBOM name would otherwise overwrite each other's files while one of them
-// is still building its ISO.
-func (b *ISOBuilder) keepSBOMs(staged *overlaySBOMArtifacts) (*overlaySBOMArtifacts, error) {
-	if staged == nil {
-		return nil, nil
-	}
-	if err := os.MkdirAll(b.sbomDir(), 0o700); err != nil {
-		return nil, fmt.Errorf("create %s: %w", b.sbomDir(), err)
-	}
-	kept := *staged
-	for _, p := range []*string{&kept.deltaPath, &kept.completePath} {
-		if strings.TrimSpace(*p) == "" {
-			continue
-		}
-		data, err := os.ReadFile(*p)
-		if err != nil {
-			return nil, fmt.Errorf("read the staged SBOM %s: %w", *p, err)
-		}
-		dst := filepath.Join(b.sbomDir(), filepath.Base(*p))
-		if err := os.WriteFile(dst, data, 0o600); err != nil {
-			return nil, fmt.Errorf("keep the staged SBOM %s: %w", dst, err)
-		}
-		*p = dst
-	}
-	return &kept, nil
 }
 
 // Build applies the overlay to the ISO's root filesystem and stages the packages
@@ -816,16 +787,14 @@ func (b *ISOBuilder) emit() (*stagedOutputs, error) {
 	}
 	var sbom *overlaySBOMArtifacts
 	if err := b.timeStage("Generate SBOM", func() (serr error) {
-		var staged *overlaySBOMArtifacts
-		staged, serr = builderSBOMFn(b.template, b.info, b.root(), b.plan, b.report)
-		if serr != nil {
-			return serr
-		}
-		sbom, serr = b.keepSBOMs(staged)
+		sbom, serr = builderSBOMFn(b.template, b.info, b.root(), b.plan, b.report, b.sbomDir())
 		return serr
 	}); err != nil {
 		return nil, fmt.Errorf("overlay postprocess: SBOM generation failed: %w", err)
 	}
+	// The staged documents are private to this build; they are placed with the outputs below
+	// and not needed after that, on success or on failure.
+	defer sbom.release()
 	if err := b.timeStage("Build Overlay Layer", b.buildLayer); err != nil {
 		return nil, fmt.Errorf("overlay postprocess: %w", err)
 	}

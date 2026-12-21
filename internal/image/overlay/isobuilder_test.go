@@ -199,7 +199,7 @@ func (r *isoBuilderRig) installSeams(sandbox string) {
 		t.Error("the ISO overlay has no disk to resize")
 		return nil
 	}
-	builderSBOMFn = func(*config.ImageTemplate, *BaselineInfo, string, *ResolutionPlan, *PreflightReport) (*overlaySBOMArtifacts, error) {
+	builderSBOMFn = func(*config.ImageTemplate, *BaselineInfo, string, *ResolutionPlan, *PreflightReport, string) (*overlaySBOMArtifacts, error) {
 		r.note("sbom")
 		delta := filepath.Join(sandbox, "delta.json")
 		if err := os.WriteFile(delta, []byte("{}"), 0o644); err != nil {
@@ -1006,27 +1006,67 @@ func TestISOBuilderDownloadsIntoItsOwnDirectory(t *testing.T) {
 	}
 }
 
-func TestISOBuilderKeepsItsOwnCopyOfTheSBOMs(t *testing.T) {
-	r := newISOBuilderRig(t)
-	staged := filepath.Join(t.TempDir(), "spdx.delta.json")
-	if err := os.WriteFile(staged, []byte(`{"a":1}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got, err := r.b.keepSBOMs(&overlaySBOMArtifacts{deltaPath: staged, completeIsDeltaOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if filepath.Dir(got.deltaPath) != r.b.sbomDir() || got.completePath != "" || !got.completeIsDeltaOnly {
-		t.Fatalf("artifacts = %+v", got)
-	}
-	if err := os.WriteFile(staged, []byte(`{"b":2}`), 0o644); err != nil { // another build reuses the name
-		t.Fatal(err)
-	}
-	if data, _ := os.ReadFile(got.deltaPath); string(data) != `{"a":1}` {
-		t.Errorf("the kept copy changed with the shared file: %q", data)
-	}
-	if none, err := r.b.keepSBOMs(nil); none != nil || err != nil {
-		t.Errorf("keepSBOMs(nil) = %v, %v", none, err)
+// The SBOM documents are staged in the build's own workspace, published beside the ISO with
+// their contents, and removed when the build is done with them, whether it succeeds or fails.
+func TestISOBuilderStagesAndRemovesTheSBOMs(t *testing.T) {
+	for name, failAt := range map[string]string{"success": "", "failure": "verifyPool"} {
+		t.Run(name, func(t *testing.T) {
+			r := newISOBuilderRig(t)
+			// In debug mode the workspace is kept, so what the build itself removes is what is tested.
+			prev := config.Global()
+			debug := *prev
+			debug.Logging.Level = "debug"
+			config.SetGlobal(&debug)
+			t.Cleanup(func() { config.SetGlobal(prev) })
+			var stageDir string
+			builderSBOMFn = func(_ *config.ImageTemplate, _ *BaselineInfo, _ string, _ *ResolutionPlan, _ *PreflightReport, parent string) (*overlaySBOMArtifacts, error) {
+				if parent != r.b.sbomDir() {
+					return nil, fmt.Errorf("staging parent = %q, want the build's workspace directory %q", parent, r.b.sbomDir())
+				}
+				stageDir = filepath.Join(parent, "overlay-sbom-x")
+				if err := os.MkdirAll(stageDir, 0o700); err != nil {
+					return nil, err
+				}
+				delta := filepath.Join(stageDir, overlayStagedDeltaName)
+				complete := filepath.Join(stageDir, overlayStagedCompleteName)
+				if err := os.WriteFile(delta, []byte(`{"delta":1}`), 0o644); err != nil {
+					return nil, err
+				}
+				if err := os.WriteFile(complete, []byte(`{"complete":2}`), 0o644); err != nil {
+					return nil, err
+				}
+				return &overlaySBOMArtifacts{deltaPath: delta, completePath: complete, stageDir: stageDir}, nil
+			}
+			r.failAt = failAt
+			if err := r.b.Preprocess(); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.b.Build(); err != nil {
+				t.Fatal(err)
+			}
+			err := r.b.Postprocess(nil)
+			if (err != nil) != (failAt != "") || (failAt != "" && !strings.Contains(err.Error(), failAt+" failed")) {
+				t.Fatalf("Postprocess = %v, want the failure of %q (none when empty)", err, failAt)
+			}
+			if stageDir == "" {
+				t.Fatal("the SBOMs were never staged, so the removal proves nothing")
+			}
+			if filepath.Dir(stageDir) != r.b.sbomDir() {
+				t.Errorf("staged in %s, want a directory of the build's workspace %s", stageDir, r.b.sbomDir())
+			}
+			if _, serr := os.Stat(stageDir); !os.IsNotExist(serr) {
+				t.Errorf("the staged SBOMs were not removed: %v", serr)
+			}
+			if failAt != "" {
+				return
+			}
+			base := strings.TrimSuffix(r.b.emittedArtifact, ".iso")
+			for suffix, want := range map[string]string{overlayDeltaSBOMSuffix: `{"delta":1}`, overlayCompleteSBOMSuffix: `{"complete":2}`} {
+				if data, rerr := os.ReadFile(base + suffix); rerr != nil || string(data) != want {
+					t.Errorf("published %s = %q, %v; want %q", suffix, data, rerr, want)
+				}
+			}
+		})
 	}
 }
 
