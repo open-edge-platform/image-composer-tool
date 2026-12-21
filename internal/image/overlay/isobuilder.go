@@ -470,6 +470,9 @@ func (b *ISOBuilder) stagePool() error {
 	if err := checkPoolRequests(b.plan); err != nil {
 		return err
 	}
+	if err := checkPoolArchitectures(b.plan, packagingArch(b.info.Arch, b.info.PackageManager)); err != nil {
+		return err
+	}
 	debs, err := poolDebsFromPlan(b.plan)
 	if err != nil {
 		return err
