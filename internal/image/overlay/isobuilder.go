@@ -785,6 +785,9 @@ func (b *ISOBuilder) emit() error {
 	if err := b.timeStage("Build Overlay Layer", b.buildLayer); err != nil {
 		return fmt.Errorf("overlay postprocess: %w", err)
 	}
+	if err := b.timeStage("Verify Package Pool", func() error { return poolVerifyFn(b) }); err != nil {
+		return fmt.Errorf("overlay postprocess: %w", err)
+	}
 	out := filepath.Join(b.outDir(), "overlay.iso")
 	if err := b.timeStage("Write ISO", func() error { return b.writeISO(out) }); err != nil {
 		return fmt.Errorf("overlay postprocess: %w", err)
