@@ -282,6 +282,41 @@ func TestVerifyPoolMountsTheInstallersRootAndReleasesIt(t *testing.T) {
 	}
 }
 
+// With nothing requested the installer installs nothing from the pool, which is right only when
+// the layer installed every approved package already: another one is in the SBOM and not in the
+// image.
+func TestVerifyPoolRefusesAnEmptyTransactionThatLeavesApprovedPackagesOut(t *testing.T) {
+	r := newISOBuilderRig(t)
+	poolVerifyFn = (*ISOBuilder).verifyPool
+	b := r.b
+	if err := b.Preprocess(); err != nil {
+		t.Fatal(err)
+	}
+	planned := []ResolvedPackage{
+		{Name: "python3.10", Version: "3.10.1-1", Arch: "amd64"},
+		{Name: "python3.11", Version: "3.11.2-1", Arch: "amd64"},
+	}
+	b.plan = &ResolutionPlan{ToInstall: planned, Seed: []string{"no-such-package"}}
+	b.layerPackages = nil
+	err := b.verifyPool()
+	if err == nil || !strings.Contains(err.Error(), "asks the installer for none") ||
+		!strings.Contains(err.Error(), "python3.10 3.10.1-1") || !strings.Contains(err.Error(), "python3.11 3.11.2-1") {
+		t.Fatalf("verifyPool = %v, want the approved packages no request installs", err)
+	}
+
+	// The layer installed them: nothing is left for the installer.
+	b.layerPackages = planned
+	if err := b.verifyPool(); err != nil {
+		t.Fatalf("verifyPool with every package in the layer = %v, want success", err)
+	}
+	// An empty plan has nothing to install.
+	b.plan = &ResolutionPlan{}
+	b.layerPackages = nil
+	if err := b.verifyPool(); err != nil {
+		t.Fatalf("verifyPool with an empty plan = %v, want success", err)
+	}
+}
+
 func TestVerifyPoolFailureStopsTheBuildBeforeTheISOIsWritten(t *testing.T) {
 	r := newISOBuilderRig(t)
 	r.failAt = "verifyPool"
