@@ -2153,6 +2153,12 @@ systemConfig:
 		{"unknown stage fails", `stage: post-boot`, true},
 		{"typo'd stage key fails", `stgae: post-bootloader`, true},
 		{"unrelated unknown key fails", `timeout: 30`, true},
+		{"name and description pass", "name: ROS 2 setup\n      description: Source ROS 2 in every shell", false},
+		{"empty name fails", `name: ""`, true},
+		{"two-line name fails", `name: "ROS 2\nsetup"`, true},
+		{"65-character name fails", "name: " + strings.Repeat("a", 65), true},
+		{"501-character description fails", "description: " + strings.Repeat("a", 501), true},
+		{"title key fails", `title: ROS 2 setup`, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -142,6 +142,25 @@ func TestRunOverlayConfigurations_UnmountsOnCommandFailure(t *testing.T) {
 	}
 }
 
+func TestRunOverlayConfigurations_ErrorNamesCommand(t *testing.T) {
+	origMount, origUmount := mountSysfs, umountSysfs
+	origExec := configExecFn
+	defer func() {
+		mountSysfs, umountSysfs = origMount, origUmount
+		configExecFn = origExec
+	}()
+	mountSysfs = func(string) error { return nil }
+	umountSysfs = func(string) error { return nil }
+	configExecFn = func(string, bool, string, []string) (string, error) { return "", errCommandFailedForTest }
+
+	tmpl := overlayConfigTemplate("false")
+	tmpl.SystemConfig.Configurations[0].Name = "ROS 2 setup"
+	err := RunOverlayConfigurations(tmpl, "/wd/mnt/root")
+	if err == nil || !strings.Contains(err.Error(), `configuration "ROS 2 setup"`) || !strings.Contains(err.Error(), `"false"`) {
+		t.Errorf("error = %v, want the command's name and the command", err)
+	}
+}
+
 var errCommandFailedForTest = &configTestError{"command failed"}
 
 type configTestError struct{ msg string }
