@@ -2721,3 +2721,48 @@ func TestParseDebFileName_DecodesEpoch(t *testing.T) {
 		}
 	}
 }
+
+// Two runs that share the temp directory must not share the metadata directory of their
+// local repositories, and a run removes its own when it is done.
+func TestLocalUserPackagesGivesEachRunItsOwnMetadataDirectory(t *testing.T) {
+	origUserRepo := UserRepo
+	origArch := Architecture
+	origLocalUserRepoCfgs := LocalUserRepoCfgs
+	origExecutor := shell.Default
+	t.Cleanup(func() {
+		UserRepo = origUserRepo
+		Architecture = origArch
+		LocalUserRepoCfgs = origLocalUserRepoCfgs
+		shell.Default = origExecutor
+	})
+	repoDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repoDir, "package1_1.0_amd64.deb"), []byte("fake deb content"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	shell.Default = &scanpackagesExecutor{}
+	UserRepo = []config.PackageRepository{{Path: repoDir}}
+	Architecture = "amd64"
+
+	var paths [2]string
+	var cleanups [2]func()
+	for i := range paths {
+		_, cleanup, err := LocalUserPackages()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanups[i] = cleanup
+		paths[i] = LocalUserRepoCfgs[0].BuildPath
+	}
+	if paths[0] == paths[1] {
+		t.Fatalf("both runs use %s", paths[0])
+	}
+	for i := range paths {
+		if _, err := os.Stat(paths[i]); err != nil {
+			t.Errorf("the metadata directory of run %d is missing: %v", i, err)
+		}
+		cleanups[i]()
+		if _, err := os.Stat(paths[i]); !os.IsNotExist(err) {
+			t.Errorf("the metadata directory of run %d stays after cleanup: %v", i, err)
+		}
+	}
+}

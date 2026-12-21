@@ -849,7 +849,19 @@ func LocalUserPackages() ([]ospackage.PackageInfo, func(), error) {
 		component := "main"
 		pkggz := fmt.Sprintf("%s/dists/stable/%s/binary-%s/Packages.gz", tempURL, component, Architecture)
 		releaseFile := fmt.Sprintf("%s/dists/stable/Release", tempURL)
-		buildPath := filepath.Join(config.TempDir(), "builds", fmt.Sprintf("%s_%s_%s", repoName, Architecture, component))
+		// The metadata of this repository goes to a directory of this run alone: two builds
+		// that share the temp directory would otherwise replace each other's Release and
+		// Packages.gz while one of them is reading them.
+		if err := os.MkdirAll(filepath.Join(config.TempDir(), "builds"), 0o755); err != nil {
+			combinedCleanup()
+			return nil, nil, fmt.Errorf("failed to create the metadata directory for %s: %w", repoName, err)
+		}
+		buildPath, err := os.MkdirTemp(filepath.Join(config.TempDir(), "builds"), fmt.Sprintf("%s_%s_%s-*", repoName, Architecture, component))
+		if err != nil {
+			combinedCleanup()
+			return nil, nil, fmt.Errorf("failed to create the metadata directory for %s: %w", repoName, err)
+		}
+		cleanups = append(cleanups, func() { os.RemoveAll(buildPath) })
 		priority := repo.Priority
 		if priority == 0 {
 			priority = 500

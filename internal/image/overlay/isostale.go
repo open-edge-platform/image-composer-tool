@@ -54,6 +54,11 @@ func unmountStale(dirs ...string) error {
 	// would never match. A directory that does not exist holds no mount.
 	var real []string
 	for _, d := range dirs {
+		// A link in place of a directory of the workspace would lead the unmount, which
+		// runs as root, to mounts that are not the build's.
+		if fi, err := os.Lstat(d); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symbolic link; remove it and build again", d)
+		}
 		// The mount table holds absolute paths, and EvalSymlinks keeps a relative
 		// path relative.
 		abs, err := filepath.Abs(d)

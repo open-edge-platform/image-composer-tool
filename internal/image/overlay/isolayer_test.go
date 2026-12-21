@@ -40,7 +40,10 @@ Signed-By:
 
 func TestCdromSourcesWithKeyReplacesOnlyTheKey(t *testing.T) {
 	t.Parallel()
-	got := cdromSourcesWithKey(canonicalCdromSources, testArmoredKey)
+	got, err := cdromSourcesWithKey(canonicalCdromSources, testArmoredKey, "resolute", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, keep := range []string{"Types: deb\n", "URIs: file:///cdrom\n", "Suites: resolute\n", "Components: main restricted\n", "Check-Date: no\n"} {
 		if !strings.Contains(got, keep) {
 			t.Errorf("field %q was lost:\n%s", keep, got)
@@ -65,8 +68,11 @@ func TestCdromSourcesWithKeyReplacesOnlyTheKey(t *testing.T) {
 
 func TestCdromSourcesWithKeyKeepsFieldsAfterTheKey(t *testing.T) {
 	t.Parallel()
-	existing := "Types: deb\nSigned-By:\n -----BEGIN-----\n old\n -----END-----\nURIs: file:///cdrom\n"
-	got := cdromSourcesWithKey(existing, testArmoredKey)
+	existing := "Types: deb\nSigned-By:\n -----BEGIN-----\n old\n -----END-----\nURIs: file:///cdrom\nSuites: resolute\n"
+	got, err := cdromSourcesWithKey(existing, testArmoredKey, "resolute", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(got, "URIs: file:///cdrom\n") || strings.Contains(got, " old\n") {
 		t.Fatalf("got:\n%s", got)
 	}
@@ -75,10 +81,10 @@ func TestCdromSourcesWithKeyKeepsFieldsAfterTheKey(t *testing.T) {
 func TestPoolSuite(t *testing.T) {
 	t.Parallel()
 	iso := t.TempDir()
-	if got, err := poolSuite(iso, canonicalCdromSources); err != nil || got != "resolute" {
+	if got, err := poolSuite(iso, canonicalCdromSources, ""); err != nil || got != "resolute" {
 		t.Fatalf("from cdrom.sources: %q, %v", got, err)
 	}
-	if _, err := poolSuite(iso, ""); err == nil {
+	if _, err := poolSuite(iso, "", ""); err == nil {
 		t.Fatal("no cdrom.sources and no dists must be an error")
 	}
 	for _, s := range []string{"noble"} {
@@ -89,7 +95,7 @@ func TestPoolSuite(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, err := poolSuite(iso, ""); err != nil || got != "noble" {
+	if got, err := poolSuite(iso, "", ""); err != nil || got != "noble" {
 		t.Fatalf("from dists: %q, %v", got, err)
 	}
 	if err := os.MkdirAll(filepath.Join(iso, "dists", "resolute"), 0o755); err != nil {
@@ -98,7 +104,7 @@ func TestPoolSuite(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(iso, "dists", "resolute", "Release"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := poolSuite(iso, ""); err == nil {
+	if _, err := poolSuite(iso, "", ""); err == nil {
 		t.Fatal("two suites and no cdrom.sources is ambiguous and must be an error")
 	}
 }
@@ -118,7 +124,7 @@ func TestPoolSuiteIgnoresTheStableAndUnstableLinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, err := poolSuite(iso, ""); err != nil || got != "resolute" {
+	if got, err := poolSuite(iso, "", ""); err != nil || got != "resolute" {
 		t.Fatalf("poolSuite = %q, %v; the links are not extra suites", got, err)
 	}
 }
@@ -403,16 +409,22 @@ func TestPoolInstallSetKeepsEachArchitectureOfAPackage(t *testing.T) {
 	}
 }
 
-// With several stanzas the blank line between them has to survive, and each stanza
-// gets the build's key.
+// With several stanzas the blank line between them has to survive. Only the pool's
+// stanza gets the build's key: another source has its own signature.
 func TestCdromSourcesWithKeyKeepsEveryStanza(t *testing.T) {
 	t.Parallel()
 	in := "Types: deb\nURIs: cdrom:[x]/\nSuites: resolute\nSigned-By:\n OLD\n KEY\n\n# another source\n\nTypes: deb\nURIs: file:///other\nSuites: other\nsigned-by: /usr/share/keyrings/x.gpg\n"
-	got := cdromSourcesWithKey(in, "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nNEW\n-----END PGP PUBLIC KEY BLOCK-----\n")
-	if strings.Contains(got, "OLD") || strings.Contains(got, "x.gpg") {
-		t.Errorf("an old Signed-By was kept:\n%s", got)
+	got, err := cdromSourcesWithKey(in, "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nNEW\n-----END PGP PUBLIC KEY BLOCK-----\n", "resolute", nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if n := strings.Count(got, "Signed-By:"); n != 2 {
+	if strings.Contains(got, "OLD") {
+		t.Errorf("the pool's old Signed-By was kept:\n%s", got)
+	}
+	if !strings.Contains(got, "signed-by: /usr/share/keyrings/x.gpg") {
+		t.Errorf("the other source's Signed-By was replaced:\n%s", got)
+	}
+	if n := strings.Count(strings.ToLower(got), "signed-by:"); n != 2 {
 		t.Errorf("Signed-By appears %d times, want once per stanza:\n%s", n, got)
 	}
 	if !strings.Contains(got, "Suites: resolute\nSigned-By:") || !strings.Contains(got, "\n\n# another source\n\nTypes: deb\nURIs: file:///other") {
@@ -471,12 +483,15 @@ func TestPoolInstallSetPinsTheReplacementKernelToTheVersionThePlanChose(t *testi
 
 func TestCdromSourcesWithKeyIgnoresCommentsInsideTheKey(t *testing.T) {
 	t.Parallel()
-	in := "Types: deb\nSigned-By:\n -----BEGIN PGP PUBLIC KEY BLOCK-----\n# a comment apt ignores\n OLDKEYLINE\n -----END PGP PUBLIC KEY BLOCK-----\nSuites: resolute\n"
-	got := cdromSourcesWithKey(in, "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nNEW\n-----END PGP PUBLIC KEY BLOCK-----\n")
+	in := "Types: deb\nURIs: file:///cdrom\nSigned-By:\n -----BEGIN PGP PUBLIC KEY BLOCK-----\n# a comment apt ignores\n OLDKEYLINE\n -----END PGP PUBLIC KEY BLOCK-----\nSuites: resolute\n"
+	got, err := cdromSourcesWithKey(in, "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nNEW\n-----END PGP PUBLIC KEY BLOCK-----\n", "resolute", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if strings.Contains(got, "OLDKEYLINE") || strings.Contains(got, "a comment apt ignores") {
 		t.Fatalf("part of the old key survived:\n%s", got)
 	}
-	if !strings.Contains(got, "Types: deb\nSuites: resolute\n") || !strings.Contains(got, "NEW") {
+	if !strings.Contains(got, "Types: deb\nURIs: file:///cdrom\nSuites: resolute\n") || !strings.Contains(got, "NEW") {
 		t.Fatalf("the other fields or the new key are missing:\n%s", got)
 	}
 }
@@ -646,6 +661,332 @@ func TestOverlayFilePathsStayInsideTheTree(t *testing.T) {
 	for _, rel := range []string{isoCdromSourcesRel, isoTrustedKeyRel, isoGrubDropInRel, isoAutoinstallRel, isoMD5SumsRel} {
 		if !filepath.IsLocal(rel) || path.Clean(rel) != rel {
 			t.Errorf("%q is not a clean path inside the tree", rel)
+		}
+	}
+}
+
+// The suite is the media source's, also when a network source comes first.
+func TestSuiteFromCdromSourcesPrefersTheMediaSource(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nURIs: https://archive.example.com/ubuntu\nSuites: noble\n\nTypes: deb\nURIs: file:///cdrom\nSuites: resolute\n"
+	if got := suiteFromCdromSources(in); got != "resolute" {
+		t.Errorf("suite = %q, want the media's", got)
+	}
+	disabled := "Types: deb\nURIs: file:///cdrom\nSuites: old\nEnabled: no\n\nTypes: deb\nURIs: file:///cdrom\nSuites: resolute\n"
+	if got := suiteFromCdromSources(disabled); got != "resolute" {
+		t.Errorf("suite = %q, want the enabled media source's", got)
+	}
+}
+
+// Signed-By is per stanza: a media stanza that lists more suites is split, so the
+// suites that are not re-signed keep their key.
+func TestCdromSourcesWithKeySplitsAStanzaOfSeveralSuites(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nURIs: file:///cdrom\nSuites: resolute resolute-updates\nComponents: main\nSigned-By: /usr/share/keyrings/ubuntu.gpg\n"
+	got, err := cdromSourcesWithKey(in, "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nNEW\n-----END PGP PUBLIC KEY BLOCK-----\n", "resolute", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stanzas := splitDeb822(got)
+	if len(stanzas) != 2 {
+		t.Fatalf("want two stanzas:\n%s", got)
+	}
+	if s := deb822Field(stanzas[0], "Suites"); len(s) != 1 || s[0] != "resolute" || !strings.Contains(strings.Join(stanzas[0], "\n"), "NEW") {
+		t.Errorf("first stanza = %q, want resolute with the new key", stanzas[0])
+	}
+	if s := deb822Field(stanzas[1], "Suites"); len(s) != 1 || s[0] != "resolute-updates" || !strings.Contains(strings.Join(stanzas[1], "\n"), "Signed-By: /usr/share/keyrings/ubuntu.gpg") {
+		t.Errorf("second stanza = %q, want resolute-updates with its own key", stanzas[1])
+	}
+	if strings.Count(got, "Components: main") != 2 {
+		t.Errorf("a field was lost in the split:\n%s", got)
+	}
+}
+
+func TestCdromSourcesWithKeyRefusesAStanzaThatMixesTheMediaWithANetworkSource(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nURIs: file:///cdrom https://archive.example.com/ubuntu\nSuites: resolute resolute-updates\n"
+	if _, err := cdromSourcesWithKey(in, testArmoredKey, "resolute", nil); err == nil {
+		t.Fatal("a stanza that mixes the media and a network source was accepted")
+	}
+}
+
+// Another local repository is not the media: it is not the pool's source and its key stays.
+func TestCdromSourcesWithKeyOnlyScopesTheInstallerMedia(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nURIs: file:///srv/local-repo\nSuites: resolute\nSigned-By: /usr/share/keyrings/local.gpg\n\nTypes: deb\nURIs: file:///cdrom\nSuites: resolute\nSigned-By: /usr/share/keyrings/ubuntu.gpg\n"
+	if got := suiteFromCdromSources(in); got != "resolute" {
+		t.Fatalf("suite = %q", got)
+	}
+	got, err := cdromSourcesWithKey(in, "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nNEW\n-----END PGP PUBLIC KEY BLOCK-----\n", "resolute", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "Signed-By: /usr/share/keyrings/local.gpg") || strings.Contains(got, "ubuntu.gpg") || !strings.Contains(got, "NEW") {
+		t.Errorf("only the media's key should have changed:\n%s", got)
+	}
+	// A local repository listed first does not decide the suite either.
+	first := "Types: deb\nURIs: file:///srv/local-repo\nSuites: other\n\nTypes: deb\nURIs: file:///cdrom\nSuites: resolute\n"
+	if got := suiteFromCdromSources(first); got != "resolute" {
+		t.Errorf("suite = %q, want the media's", got)
+	}
+}
+
+func TestCdromSourcesWithKeyErrorDoesNotPrintTheURI(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nURIs: file:///cdrom https://user:s3cret@archive.example.com/ubuntu?token=abc\nSuites: resolute\n"
+	_, err := cdromSourcesWithKey(in, testArmoredKey, "resolute", nil)
+	if err == nil {
+		t.Fatal("a mixed stanza was accepted")
+	}
+	if strings.Contains(err.Error(), "s3cret") || strings.Contains(err.Error(), "token=") || strings.Contains(err.Error(), "archive.example.com") {
+		t.Errorf("the error prints the URI: %v", err)
+	}
+}
+
+// A repository below the media's root has its own dists/ and its own signature.
+func TestCdromSourcesWithKeyDoesNotTreatASubdirectoryAsThePool(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nURIs: file:///cdrom/vendor\nSuites: resolute\nSigned-By: /usr/share/keyrings/vendor.gpg\n\nTypes: deb\nURIs: file:///cdrom\nSuites: resolute\n"
+	got, err := cdromSourcesWithKey(in, "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nNEW\n-----END PGP PUBLIC KEY BLOCK-----\n", "resolute", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "Signed-By: /usr/share/keyrings/vendor.gpg") || !strings.Contains(got, "NEW") {
+		t.Errorf("only the root's key should have changed:\n%s", got)
+	}
+	// With nothing that is the media's root there is nothing to scope the key to.
+	if _, err := cdromSourcesWithKey("Types: deb\nURIs: file:///cdrom/vendor\nSuites: resolute\n", testArmoredKey, "resolute", nil); err == nil {
+		t.Fatal("a file with no media source was rewritten")
+	}
+}
+
+func TestIsMediaURIOnlyAcceptsTheRootOfTheDisc(t *testing.T) {
+	t.Parallel()
+	for u, want := range map[string]bool{
+		"file:///cdrom":                     true,
+		"file:///cdrom/":                    true,
+		"cdrom:[Ubuntu 26.04]/":             true,
+		"cdrom:[Ubuntu 26.04]":              true,
+		"cdrom:[Ubuntu 26.04]/vendor/":      false,
+		"cdrom:[Ubuntu 26.04]/vendor":       false,
+		"file:///cdrom/vendor":              false,
+		"file:///srv/repo":                  false,
+		"https://archive.ubuntu.com/ubuntu": false,
+	} {
+		if got := isMediaURI(u); got != want {
+			t.Errorf("isMediaURI(%q) = %v, want %v", u, got, want)
+		}
+	}
+}
+
+// A source-only stanza has no binary index, so it cannot decide the suite packages go to.
+func TestSuiteFromCdromSourcesNeedsABinarySource(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb-src\nURIs: file:///cdrom\nSuites: sources-only\n\nTypes: deb\nURIs: file:///cdrom\nSuites: resolute\n"
+	if got := suiteFromCdromSources(in); got != "resolute" {
+		t.Errorf("suite = %q, want the binary source's", got)
+	}
+}
+
+func TestIsMediaURIAcceptsTheSingleSlashForm(t *testing.T) {
+	t.Parallel()
+	for u, want := range map[string]bool{"file:/cdrom": true, "file:/cdrom/": true, "file:/cdrom/vendor": false, "file:/srv/repo": false} {
+		if got := isMediaURI(u); got != want {
+			t.Errorf("isMediaURI(%q) = %v, want %v", u, got, want)
+		}
+	}
+}
+
+// A suite name that leads to the same Release file is re-signed with the suite, so it
+// takes the new key too and is not split off.
+func TestCdromSourcesWithKeyKeepsAnAliasWithTheResignedSuite(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nURIs: file:///cdrom\nSuites: resolute stable resolute-updates\nSigned-By: /usr/share/keyrings/ubuntu.gpg\n"
+	got, err := cdromSourcesWithKey(in, "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nNEW\n-----END PGP PUBLIC KEY BLOCK-----\n", "resolute", func(s string) bool { return s == "stable" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	stanzas := splitDeb822(got)
+	if len(stanzas) != 2 {
+		t.Fatalf("want two stanzas:\n%s", got)
+	}
+	if s := deb822Field(stanzas[0], "Suites"); strings.Join(s, " ") != "resolute stable" || !strings.Contains(strings.Join(stanzas[0], "\n"), "NEW") {
+		t.Errorf("first stanza = %q, want resolute and its alias with the new key", stanzas[0])
+	}
+	if s := deb822Field(stanzas[1], "Suites"); strings.Join(s, " ") != "resolute-updates" || !strings.Contains(strings.Join(stanzas[1], "\n"), "ubuntu.gpg") {
+		t.Errorf("second stanza = %q, want resolute-updates with its own key", stanzas[1])
+	}
+}
+
+func TestMediaComponents(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nURIs: file:///cdrom\nSuites: resolute\nComponents: restricted\n\nTypes: deb-src\nURIs: file:///cdrom\nSuites: resolute\nComponents: main\n"
+	got, found, all := mediaComponents(in, "resolute", "amd64", nil)
+	if !found || all || strings.Join(got, " ") != "restricted" {
+		t.Errorf("components = %v found = %v all = %v; want only restricted, from the binary source", got, found, all)
+	}
+	if _, found, _ := mediaComponents(in, "other", "amd64", nil); found {
+		t.Error("a source for another suite was found")
+	}
+	if _, _, all := mediaComponents("Types: deb\nURIs: file:///cdrom\nSuites: resolute/\n", "resolute/", "amd64", nil); !all {
+		t.Error("a source with no Components lists them all")
+	}
+}
+
+func TestMediaComponentsHonoursTheArchitectures(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nURIs: file:///cdrom\nSuites: resolute\nComponents: main\nArchitectures: arm64\n\n" +
+		"Types: deb\nURIs: file:///cdrom\nSuites: resolute\nComponents: restricted\n"
+	got, found, _ := mediaComponents(in, "resolute", "amd64", nil)
+	if !found || strings.Join(got, " ") != "restricted" {
+		t.Errorf("amd64 components = %v, want only restricted: the stanza for arm64 does not count", got)
+	}
+	if got, _, _ := mediaComponents(in, "resolute", "arm64", nil); strings.Join(got, " ") != "main restricted" {
+		t.Errorf("arm64 components = %v", got)
+	}
+	// Architectures-Add and -Remove change the list.
+	add := "Types: deb\nURIs: file:///cdrom\nSuites: resolute\nComponents: main\nArchitectures: arm64\nArchitectures-Add: amd64\n"
+	if _, found, _ := mediaComponents(add, "resolute", "amd64", nil); !found {
+		t.Error("Architectures-Add did not enable amd64")
+	}
+	remove := "Types: deb\nURIs: file:///cdrom\nSuites: resolute\nComponents: main\nArchitectures-Remove: amd64\n"
+	if _, found, _ := mediaComponents(remove, "resolute", "amd64", nil); found {
+		t.Error("Architectures-Remove did not disable amd64")
+	}
+	// A media source that excludes the target is no source for it.
+	if _, found, _ := mediaComponents("Types: deb\nURIs: file:///cdrom\nSuites: resolute\nComponents: main\nArchitectures: arm64\n", "resolute", "amd64", nil); found {
+		t.Error("a source for another architecture was found")
+	}
+}
+
+// An alias in a stanza of its own is read from the re-signed Release too.
+func TestCdromSourcesWithKeyRewritesAnAliasInItsOwnStanza(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nURIs: file:///cdrom\nSuites: resolute\nSigned-By: /a.gpg\n\nTypes: deb\nURIs: file:///cdrom\nSuites: stable\nSigned-By: /b.gpg\n"
+	got, err := cdromSourcesWithKey(in, "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nNEW\n-----END PGP PUBLIC KEY BLOCK-----\n", "resolute", func(s string) bool { return s == "stable" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got, "/a.gpg") || strings.Contains(got, "/b.gpg") || strings.Count(got, "NEW") != 2 {
+		t.Errorf("both stanzas should carry the new key:\n%s", got)
+	}
+}
+
+func TestMediaSuiteSkipsASourceOfAnotherArchitecture(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nURIs: file:///cdrom\nSuites: noble\nArchitectures: arm64\n\nTypes: deb\nURIs: file:///cdrom\nSuites: resolute\n"
+	if got, other := mediaSuite(in, "amd64"); got != "resolute" || other {
+		t.Errorf("mediaSuite = %q, %v", got, other)
+	}
+	only := "Types: deb\nURIs: file:///cdrom\nSuites: noble\nArchitectures: arm64\n"
+	if got, other := mediaSuite(only, "amd64"); got != "" || !other {
+		t.Errorf("mediaSuite = %q, %v; want none and the other architecture reported", got, other)
+	}
+	if got, _ := mediaSuite(only, ""); got != "noble" {
+		t.Errorf("any architecture: %q", got)
+	}
+}
+
+func TestMediaComponentsCountsAnAliasOfTheSuite(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nURIs: file:///cdrom\nSuites: resolute\nComponents: restricted\n\nTypes: deb\nURIs: file:///cdrom\nSuites: stable\nComponents: main\n"
+	got, found, _ := mediaComponents(in, "resolute", "amd64", func(s string) bool { return s == "stable" })
+	if !found || strings.Join(got, " ") != "restricted main" {
+		t.Errorf("components = %v", got)
+	}
+}
+
+func TestBootFilesOfNamesTheCatalogAndTheImages(t *testing.T) {
+	t.Parallel()
+	recipe := []string{"-V", "Ubuntu", "-b", "/isolinux/isolinux.bin", "-c", "/isolinux/boot.cat", "-no-emul-boot", "-boot-info-table",
+		"-eltorito-alt-boot", "-e", "/boot/grub/efi.img", "-no-emul-boot"}
+	if got := strings.Join(bootFilesOf(recipe), " "); got != "isolinux/isolinux.bin isolinux/boot.cat" {
+		t.Errorf("bootFilesOf = %q", got)
+	}
+}
+
+func TestDropMD5EntriesRemovesTheNamedFiles(t *testing.T) {
+	t.Parallel()
+	in := "aaa  ./isolinux/boot.cat\nbbb  ./casper/vmlinuz\nccc *./isolinux/isolinux.bin\n"
+	got := string(dropMD5Entries([]byte(in), []string{"isolinux/boot.cat", "isolinux/isolinux.bin"}))
+	if got != "bbb  ./casper/vmlinuz\n" {
+		t.Errorf("sums = %q", got)
+	}
+}
+
+func TestISOBuilderDropsTheBootFilesFromTheChecksums(t *testing.T) {
+	r := newISOBuilderRig(t)
+	if err := r.b.Preprocess(); err != nil {
+		t.Fatal(err)
+	}
+	md5 := filepath.Join(r.b.session.isoMount, isoMD5SumsRel)
+	if err := os.WriteFile(md5, []byte("aaa  ./isolinux/boot.cat\nbbb  ./casper/vmlinuz\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.b.Build(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.b.writeChecksums(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(r.b.stage, isoMD5SumsRel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(got), "boot.cat") || !strings.Contains(string(got), "casper/vmlinuz") {
+		t.Errorf("md5sum.txt:\n%s", got)
+	}
+	if err := r.b.Postprocess(nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A stanza for an exact repository path keeps its own key: it is not the suite's.
+func TestCdromSourcesWithKeyLeavesAnExactPathAlone(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nURIs: file:///cdrom\nSuites: resolute\nComponents: main\nSigned-By: /a.gpg\n\nTypes: deb\nURIs: file:///cdrom\nSuites: resolute/\nSigned-By: /b.gpg\n"
+	got, err := cdromSourcesWithKey(in, "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nNEW\n-----END PGP PUBLIC KEY BLOCK-----\n", "resolute", func(string) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "/b.gpg") || strings.Contains(got, "/a.gpg") || strings.Count(got, "NEW") != 1 {
+		t.Errorf("only the named suite takes the key:\n%s", got)
+	}
+}
+
+func TestMediaComponentsDoesNotCountAnExactPathAsAnAlias(t *testing.T) {
+	t.Parallel()
+	in := "Types: deb\nURIs: file:///cdrom\nSuites: resolute\nComponents: restricted\n\nTypes: deb\nURIs: file:///cdrom\nSuites: resolute/\nComponents: main\n"
+	got, _, _ := mediaComponents(in, "resolute", "amd64", func(string) bool { return true })
+	if strings.Join(got, " ") != "restricted" {
+		t.Errorf("components = %v, want the exact path ignored", got)
+	}
+}
+
+// An exact-path source (vendor/) is not the pool to extend: the named suite is, whichever
+// comes first.
+func TestMediaSuiteSkipsAnExactPathSource(t *testing.T) {
+	t.Parallel()
+	exact := "Types: deb\nURIs: file:///cdrom\nSuites: vendor/\n"
+	named := "Types: deb\nURIs: file:///cdrom\nSuites: resolute\nComponents: main\n"
+	for _, in := range []string{exact + "\n" + named, named + "\n" + exact} {
+		if got, other := mediaSuite(in, "amd64"); got != "resolute" || other {
+			t.Errorf("mediaSuite(%q) = %q, %v; want resolute", in, got, other)
+		}
+	}
+}
+
+// apt reads Enabled: off and Enabled: 0 as false too.
+func TestIsMediaSourceHonoursEveryFalseValueOfEnabled(t *testing.T) {
+	t.Parallel()
+	for _, v := range []string{"no", "No", "false", "FALSE", "0", "off", "Off"} {
+		if isMediaSource([]string{"URIs: file:///cdrom", "Enabled: " + v}) {
+			t.Errorf("Enabled: %s was taken for an enabled source", v)
+		}
+	}
+	for _, v := range []string{"yes", "true", "1", "on"} {
+		if !isMediaSource([]string{"URIs: file:///cdrom", "Enabled: " + v}) {
+			t.Errorf("Enabled: %s was taken for a disabled source", v)
 		}
 	}
 }

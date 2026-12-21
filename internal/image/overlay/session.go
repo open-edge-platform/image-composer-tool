@@ -1,8 +1,11 @@
 package overlay
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +19,7 @@ import (
 	"github.com/open-edge-platform/image-composer-tool/internal/image/imageprovision"
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/display"
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/runctx"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/security"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/system"
 )
@@ -718,12 +722,15 @@ func callWithRecover(label string, fn func() error) (err error) {
 // imageVersion derives the artifact version tag. The overlaid image fundamentally
 // carries the baseline's version, so the detected baseline VERSION_ID is preferred;
 // a template-specified image version overrides it, and "overlay" is the last resort.
-func (b *Builder) imageVersion() string {
-	if v := strings.TrimSpace(b.template.Image.Version); v != "" {
+func (b *Builder) imageVersion() string { return overlayImageVersion(b.template, b.info) }
+
+// overlayImageVersion is the version tag of an overlay artifact; see imageVersion.
+func overlayImageVersion(template *config.ImageTemplate, info *BaselineInfo) string {
+	if v := strings.TrimSpace(template.Image.Version); v != "" {
 		return v
 	}
-	if b.info != nil {
-		if v := strings.TrimSpace(b.info.Version); v != "" {
+	if info != nil {
+		if v := strings.TrimSpace(info.Version); v != "" {
 			return v
 		}
 	}
@@ -1204,43 +1211,55 @@ func emitOverlayArtifact(template *config.ImageTemplate, copyPath, version strin
 		return "", fmt.Errorf("overlay emit: failed to move %s to %s: %w", copyPath, finalPath, err)
 	}
 
-	if sbom != nil {
-		// The delta sidecar is a GUARANTEED artifact (always emitted), so a failure to
-		// write it fails the emit — otherwise a "successful" build would silently omit
-		// a documented output. Remove the just-moved image first so the failed emit
-		// leaves nothing partial in the output directory (emit returns "" on error, so
-		// the deferred cleanup cannot see this path).
-		deltaDst := filepath.Join(buildDir, base+overlayDeltaSBOMSuffix)
-		if serr := emitOverlaySBOMSidecar(sbom.deltaPath, deltaDst); serr != nil {
-			removeEmittedOutputs(finalPath, deltaDst)
-			return "", fmt.Errorf("overlay emit: failed to write the delta SBOM sidecar: %w", serr)
-		}
-		// The complete sidecar is emitted ONLY when it is a true base+delta union. When
-		// no base SBOM was available it degraded to exactly the delta, so a separate
-		// ".complete.spdx.json" would be byte-identical to the delta and its name would
-		// misleadingly imply a full inventory — skip it (and clear any stale sidecar a
-		// PRIOR build left at that deterministic path, so a rebuild without a base never
-		// ships an inventory describing the old image). The in-image /usr/share/sbom
-		// manifest is still written regardless.
-		completeDst := filepath.Join(buildDir, base+overlayCompleteSBOMSuffix)
-		if !sbom.completeIsDeltaOnly {
-			// The complete sidecar is documented as emitted whenever a base SBOM is
-			// available, so a write failure is fatal (like the delta): roll back the
-			// image and both sidecars rather than ship a build missing a promised
-			// artifact — or, worse, retaining a stale complete sidecar from an earlier
-			// build at the same deterministic path.
-			if serr := emitOverlaySBOMSidecar(sbom.completePath, completeDst); serr != nil {
-				removeEmittedOutputs(finalPath, deltaDst, completeDst)
-				return "", fmt.Errorf("overlay emit: failed to write the complete SBOM sidecar: %w", serr)
-			}
-		} else {
-			log.Infof("Overlay emit: no base SBOM was available, so the complete SBOM equals the delta; skipping the redundant %s sidecar", base+overlayCompleteSBOMSuffix)
-			// A rebuild of the same name/version that now has no base must not leave a
-			// stale complete sidecar from an earlier build claiming a full inventory.
-			removeStaleArtifact(completeDst)
-		}
+	if err := emitOverlaySBOMs(buildDir, base, finalPath, sbom); err != nil {
+		return "", err
 	}
 	return finalPath, nil
+}
+
+// emitOverlaySBOMs places the SBOM sidecars next to the emitted artifact at
+// finalPath, whose file name without extension is base. It rolls the artifact and
+// the sidecars back when a guaranteed sidecar cannot be written. A nil sbom emits
+// nothing.
+func emitOverlaySBOMs(buildDir, base, finalPath string, sbom *overlaySBOMArtifacts) error {
+	if sbom == nil {
+		return nil
+	}
+	// The delta sidecar is a GUARANTEED artifact (always emitted), so a failure to
+	// write it fails the emit — otherwise a "successful" build would silently omit
+	// a documented output. Remove the just-moved image first so the failed emit
+	// leaves nothing partial in the output directory (emit returns "" on error, so
+	// the deferred cleanup cannot see this path).
+	deltaDst := filepath.Join(buildDir, base+overlayDeltaSBOMSuffix)
+	if serr := emitOverlaySBOMSidecar(sbom.deltaPath, deltaDst); serr != nil {
+		removeEmittedOutputs(finalPath, deltaDst)
+		return fmt.Errorf("overlay emit: failed to write the delta SBOM sidecar: %w", serr)
+	}
+	// The complete sidecar is emitted ONLY when it is a true base+delta union. When
+	// no base SBOM was available it degraded to exactly the delta, so a separate
+	// ".complete.spdx.json" would be byte-identical to the delta and its name would
+	// misleadingly imply a full inventory — skip it (and clear any stale sidecar a
+	// PRIOR build left at that deterministic path, so a rebuild without a base never
+	// ships an inventory describing the old image). The in-image /usr/share/sbom
+	// manifest is still written regardless.
+	completeDst := filepath.Join(buildDir, base+overlayCompleteSBOMSuffix)
+	if !sbom.completeIsDeltaOnly {
+		// The complete sidecar is documented as emitted whenever a base SBOM is
+		// available, so a write failure is fatal (like the delta): roll back the
+		// image and both sidecars rather than ship a build missing a promised
+		// artifact — or, worse, retaining a stale complete sidecar from an earlier
+		// build at the same deterministic path.
+		if serr := emitOverlaySBOMSidecar(sbom.completePath, completeDst); serr != nil {
+			removeEmittedOutputs(finalPath, deltaDst, completeDst)
+			return fmt.Errorf("overlay emit: failed to write the complete SBOM sidecar: %w", serr)
+		}
+	} else {
+		log.Infof("Overlay emit: no base SBOM was available, so the complete SBOM equals the delta; skipping the redundant %s sidecar", base+overlayCompleteSBOMSuffix)
+		// A rebuild of the same name/version that now has no base must not leave a
+		// stale complete sidecar from an earlier build claiming a full inventory.
+		removeStaleArtifact(completeDst)
+	}
+	return nil
 }
 
 // removeEmittedOutputs deletes a set of just-written output paths on the emit
@@ -1258,6 +1277,9 @@ func removeEmittedOutputs(paths ...string) {
 		}
 	}
 }
+
+// diskConverterTypes are the formats the Convert Artifacts stage writes.
+var diskConverterTypes = map[string]bool{"raw": true, "qcow2": true, "vhd": true, "vhdx": true, "vmdk": true, "vdi": true}
 
 // removeEmittedArtifacts deletes the emitted image and its deterministic sidecars
 // from the build output directory. It is called on the failure path when a stage
@@ -1277,16 +1299,23 @@ func removeEmittedArtifacts(rawPath string, template *config.ImageTemplate) {
 	}
 	dir := filepath.Dir(rawPath)
 	base := strings.TrimSuffix(filepath.Base(rawPath), filepath.Ext(rawPath)) // "<name>-<version>"
-	suffixes := []string{
-		".raw", ".qcow2", ".vhd", ".vhdx", ".vmdk", ".vdi",
-		overlayDeltaSBOMSuffix, overlayCompleteSBOMSuffix, overlayInspectReportSuffix,
+	// Only what this kind of build writes is removed: a failed disk build must not
+	// take an earlier ISO of the same name and version with it, nor the reverse.
+	suffixes := []string{overlayDeltaSBOMSuffix, overlayCompleteSBOMSuffix}
+	if strings.EqualFold(filepath.Ext(rawPath), ".iso") {
+		// An ISO build writes no inspection report: one at this name is a disk build's.
+		suffixes = append(suffixes, ".iso")
+	} else {
+		suffixes = append(suffixes, overlayInspectReportSuffix, ".raw", ".qcow2", ".vhd", ".vhdx", ".vmdk", ".vdi")
 	}
 	// Add each configured artifact's format and, when compressed, its
 	// "<type>.<compression>" form so a partial/leftover compressed output is removed.
-	if template != nil {
+	if template != nil && !strings.EqualFold(filepath.Ext(rawPath), ".iso") {
 		for _, a := range template.GetDiskConfig().Artifacts {
-			t := strings.TrimSpace(a.Type)
-			if t == "" {
+			t := strings.ToLower(strings.TrimSpace(a.Type))
+			// Only a type the disk converter writes: a template built in code can name
+			// another one (an "iso", say), and its name is an earlier build's file.
+			if !diskConverterTypes[t] {
 				continue
 			}
 			suffixes = append(suffixes, "."+t)
@@ -1407,38 +1436,143 @@ func inspectOverlayArtifact(artifactPath string) error {
 	return nil
 }
 
+// renameFn is the seam over os.Rename, so the cross-device path can be tested.
+var renameFn = os.Rename
+
 // moveFile moves src to dst without invoking a shell. It first attempts an atomic
 // os.Rename; if that fails with a cross-device link error (src and dst live on
 // different filesystems, which os.Rename cannot span), it falls back to a
 // streaming copy followed by removing the source, mirroring what `mv` would do.
 func moveFile(src, dst string) error {
-	if err := os.Rename(src, dst); err == nil {
+	// A build cancelled before publication leaves the earlier artifact as it is.
+	if err := runctx.Context().Err(); err != nil {
+		return fmt.Errorf("move %s to %s: %w", src, dst, err)
+	}
+	if err := renameFn(src, dst); err == nil {
 		return nil
 	} else if !errors.Is(err, syscall.EXDEV) {
 		return err
 	}
 
-	// Cross-device: copy then remove the source. A copy that fails partway can
-	// leave a truncated file at dst (in the output directory), so remove it before
-	// returning the error — the no-partial-state contract requires the output
-	// directory to hold nothing from a failed emit.
-	if err := copyLocalFile(src, dst); err != nil {
-		if rerr := os.Remove(dst); rerr != nil && !os.IsNotExist(rerr) {
-			log.Warnf("Overlay emit: failed to remove partial destination %s after a failed cross-device copy: %v", dst, rerr)
-		}
+	// Cross-device: copy then remove the source. The copy goes to a directory beside dst
+	// that belongs to dst alone, and is renamed over dst once it is complete: a copy that
+	// fails partway leaves nothing but that directory, and an earlier file at dst stays
+	// whole. A copy cut short by a kill leaves the directory behind; the next move to the
+	// same destination reclaims it, under a lock so that it cannot remove one that is
+	// still being written.
+	// Named by the destination's file name alone: the directory is the one scoped by the
+	// lock, and a retry that spells it another way (a link to it) finds the same leftover.
+	// The copy and its cleanup name paths in this directory as root can: another user
+	// who can change it could swap the scratch directory for a link between the check
+	// and the removal, so a directory only trusted users control is required.
+	if err := checkTrustedChain(filepath.Dir(dst)); err != nil {
+		return fmt.Errorf("move %s to %s across file systems: %w", src, dst, err)
+	}
+	sum := sha256.Sum256([]byte(filepath.Base(dst)))
+	scratch := filepath.Join(filepath.Dir(dst), ".ict-move-"+hex.EncodeToString(sum[:8]))
+	unlock, err := lockMove(filepath.Dir(dst))
+	if err != nil {
 		return err
 	}
-	if err := os.Remove(src); err != nil {
-		// The copy succeeded but the source could not be removed: moveFile still
-		// returns an error, and because emit never returns a path in that case the
-		// deferred cleanup cannot see the (complete) destination. Remove dst here so
-		// the failed emit leaves nothing in the output directory.
-		if rerr := os.Remove(dst); rerr != nil && !os.IsNotExist(rerr) {
-			log.Warnf("Overlay emit: failed to remove destination %s after a failed source cleanup: %v", dst, rerr)
+	defer unlock()
+	if err := reclaimMoveScratch(scratch); err != nil {
+		return err
+	}
+	if err := os.Mkdir(scratch, 0o700); err != nil {
+		return fmt.Errorf("create a scratch directory beside %s: %w", dst, err)
+	}
+	if err := os.WriteFile(filepath.Join(scratch, moveScratchMarker), nil, 0o600); err != nil {
+		os.Remove(scratch)
+		return fmt.Errorf("mark the scratch directory %s: %w", scratch, err)
+	}
+	defer func() {
+		if rerr := removeMoveScratch(scratch); rerr != nil {
+			log.Warnf("Overlay emit: %v", rerr)
 		}
-		return fmt.Errorf("failed to remove source %s after cross-device move: %w", src, err)
+	}()
+	if err := copyLocalFile(src, filepath.Join(scratch, "file")); err != nil {
+		return err
+	}
+	// A build cancelled while it copied must leave the earlier artifact as it is.
+	if err := runctx.Context().Err(); err != nil {
+		return fmt.Errorf("move %s to %s: %w", src, dst, err)
+	}
+	if err := renameFn(filepath.Join(scratch, "file"), dst); err != nil {
+		return err
+	}
+	// The rename above is the publication: dst is complete and has replaced the earlier
+	// file. A source that cannot be removed is a leftover of the workspace, which is
+	// removed with it; deleting dst now would lose the artifact and the earlier one too.
+	if err := os.Remove(src); err != nil {
+		log.Warnf("Overlay emit: moved %s to %s, but the source could not be removed: %v", src, dst, err)
 	}
 	return nil
+}
+
+// moveScratchMarker is the file that marks a scratch directory as made by a move.
+const moveScratchMarker = ".ict-move-owner"
+
+// reclaimMoveScratch removes what an interrupted move left at scratch, and only that: a
+// directory that holds the marker the move writes and at most the copy, both regular
+// files, or an empty one (a kill between creating the directory and marking it). Anything
+// else at the path, or in it, is not the build's, and is refused rather than deleted.
+func reclaimMoveScratch(scratch string) error {
+	refuse := func() error {
+		return fmt.Errorf("%s exists and is not a scratch directory of the build; move it away and build again", scratch)
+	}
+	fi, err := os.Lstat(scratch)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("check %s: %w", scratch, err)
+	}
+	if !fi.IsDir() {
+		return refuse()
+	}
+	entries, err := os.ReadDir(scratch)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", scratch, err)
+	}
+	marked := false
+	for _, e := range entries {
+		info, ierr := os.Lstat(filepath.Join(scratch, e.Name()))
+		if ierr != nil || !info.Mode().IsRegular() || (e.Name() != moveScratchMarker && e.Name() != "file") {
+			return refuse()
+		}
+		marked = marked || e.Name() == moveScratchMarker
+	}
+	if len(entries) > 0 && !marked {
+		return refuse()
+	}
+	return removeMoveScratch(scratch)
+}
+
+// removeMoveScratch removes a scratch directory file by file, the copy first and the
+// marker last: a stop in between leaves a directory that is still recognised as the
+// build's, and the next move reclaims it.
+func removeMoveScratch(scratch string) error {
+	for _, name := range []string{"file", moveScratchMarker} {
+		if err := os.Remove(filepath.Join(scratch, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove the leftover of an earlier move %s: %w", scratch, err)
+		}
+	}
+	if err := os.Remove(scratch); err != nil {
+		return fmt.Errorf("remove the scratch directory %s: %w", scratch, err)
+	}
+	return nil
+}
+
+// moveLockName is the lock file of the moves into a directory. A file and not the
+// directory itself: over NFS an exclusive flock needs a descriptor open for writing.
+const moveLockName = ".ict-move.lock"
+
+// lockMove takes an exclusive lock for the moves into dir and returns the function that
+// releases it. The lock is a file opened for writing, as an exclusive lock over NFS needs
+// one, and waiting stops when the build is cancelled. The file is left in place, because
+// removing it would let two holders lock different files.
+func lockMove(dir string) (func(), error) {
+	return lockFileIn(runctx.Context(), dir, moveLockName)
 }
 
 // overlayImageBuildDir returns the image build directory for the template, matching

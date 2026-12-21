@@ -29,11 +29,12 @@ const isoCasperDir = "casper"
 
 // Mount seams, so the session lifecycle is unit-testable without root.
 var (
-	isoMountFn  = mount.MountPath
-	isoUmountFn = mount.UmountPath
-	// isoStrictUmountFn unmounts without the lazy fallback of isoUmountFn. It is for
-	// the mounts that must be gone, not only detached, before the overlay's upper
-	// directory is read.
+	isoMountFn = mount.MountPath
+	// Unmounts are not lazy: a lazy unmount succeeds while a process still uses the
+	// mount, and the build would go on to delete the directories behind it.
+	isoUmountFn = strictUmount
+	// isoStrictUmountFn is the unmount for the mounts that must be gone before the
+	// overlay's upper directory is read.
 	isoStrictUmountFn = strictUmount
 )
 
@@ -44,11 +45,13 @@ const maxISOLayerDepth = 32
 // A lazy unmount succeeds while a process still holds a file of the mount, and that
 // process could go on writing to the overlay's upper directory after it was read.
 func strictUmount(mountPoint string) error {
-	exists, err := mount.IsMountPathExist(mountPoint)
+	// The mount table is read as the stale-mount scan reads it, with the escapes of a
+	// space and the like decoded: the output of mount(8) cuts such a path short.
+	info, err := readMountInfoFn()
 	if err != nil {
 		return fmt.Errorf("check the mount %s: %w", mountPoint, err)
 	}
-	if !exists {
+	if !slices.Contains(mountsUnder(info, mountPoint), mountPoint) {
 		return nil
 	}
 	var last error
@@ -86,6 +89,7 @@ type isoSession struct {
 	wantSource string
 
 	isoPath   string
+	isoStat   os.FileInfo // the baseline ISO as it was when it was mounted
 	isoMount  string
 	upperDir  string
 	rootMount string // the overlay root every later stage works on
@@ -169,6 +173,11 @@ func (s *isoSession) open(isoPath string) (err error) {
 		return err
 	}
 	s.isoPath = isoPath
+	// A file that cannot be read here cannot be mounted either, and the mount reports it.
+	// A baseline that was identified while it was verified keeps that identity.
+	if s.isoStat == nil {
+		s.isoStat, _ = os.Stat(isoPath)
+	}
 	defer func() {
 		if err != nil {
 			if terr := s.teardown(); terr != nil {
@@ -185,9 +194,37 @@ func (s *isoSession) open(isoPath string) (err error) {
 	return s.mountStack()
 }
 
+// sameFileIdentity reports whether two stats describe the same file in the same state.
+func sameFileIdentity(a, b os.FileInfo) bool {
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+}
+
+// checkBaselineUnchanged fails when the file at the baseline's path is no longer the
+// one that was mounted. The mount reads the original, and the new ISO takes its boot
+// setup from the path: a file replaced in between would give an ISO of files from
+// one and boot data from the other.
+func (s *isoSession) checkBaselineUnchanged() error {
+	if s.isoStat == nil {
+		return nil
+	}
+	now, err := os.Stat(s.isoPath)
+	if err != nil {
+		return fmt.Errorf("the baseline ISO %s is gone: %w", s.isoPath, err)
+	}
+	if !sameFileIdentity(s.isoStat, now) {
+		return fmt.Errorf("the baseline ISO %s changed while it was being overlaid; build again", s.isoPath)
+	}
+	return nil
+}
+
 // selectStack reads the installer's source catalog and resolves the layer stack of
 // the source the overlay is built on: the template's, or the ISO's default.
 func (s *isoSession) selectStack() error {
+	// The new layer is laid in a casper/ directory of its own over the ISO's. Over a
+	// link it would hide the link, and the layers the catalog refers to with it.
+	if fi, err := os.Lstat(filepath.Join(s.isoMount, isoCasperDir)); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%s/ of the baseline ISO is a link; an overlay cannot be laid over it", isoCasperDir)
+	}
 	data, err := readConfinedFile(s.isoMount, isoCasperDir+"/install-sources.yaml", maxISOCatalogSize)
 	if err != nil {
 		return fmt.Errorf("the baseline is not an Ubuntu installer ISO (no %s/install-sources.yaml): %w", isoCasperDir, err)

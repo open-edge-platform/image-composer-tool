@@ -720,3 +720,19 @@ func TestISOSessionRefusesAMountPointDirectoryThatIsAFile(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// The new layer is laid in a casper/ directory of its own; over a link it would hide the
+// link and the layers the catalog names.
+func TestISOSessionRefusesALinkedCasperDirectory(t *testing.T) {
+	s := newISOSession(filepath.Join(t.TempDir(), "session"))
+	s.isoMount = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(s.isoMount, "real-casper"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real-casper", filepath.Join(s.isoMount, isoCasperDir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.selectStack(); err == nil || !strings.Contains(err.Error(), "is a link") {
+		t.Fatalf("err = %v, want the linked casper directory refused", err)
+	}
+}
