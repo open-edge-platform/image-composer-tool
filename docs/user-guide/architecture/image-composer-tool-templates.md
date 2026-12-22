@@ -822,7 +822,8 @@ plus `allowPackageRemoval: true`) to it.
 > removed kernel's modules/headers) the build fails **closed** unless you *also*
 > enable `allowPackageRemoval`. A `replaceKernel` set on a non-GRUB2 baseline
 > (including a UKI baseline) is a hard error, raised at preflight before any
-> package is installed or removed. Userspace kernel-adjacent packages
+> package is installed or removed; an ISO overlay regenerates no GRUB
+> configuration, so this requirement applies to disk overlays only. Userspace kernel-adjacent packages
 > (`linux-libc-dev`, `linux-tools-common`, rpm `kernel-headers`/`kernel-devel`) are
 > **not** removed.
 

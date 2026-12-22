@@ -129,6 +129,7 @@ var (
 	builderValidateUsersFn = ValidateOverlayUsers
 	builderResolveFn       = ResolveOverlayPackages
 	builderPreflightFn     = Preflight
+	isoPreflightFn         = PreflightISO
 	builderPrintPlanFn     = PrintPackagePlan
 	builderInstallFn       = InstallOverlayPackages
 	builderCreateUsersFn   = RunOverlayUsers

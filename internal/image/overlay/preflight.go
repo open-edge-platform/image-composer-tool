@@ -328,6 +328,19 @@ var simulateOverlayInstall = func(info *BaselineInfo, baseline []BaselinePackage
 // It returns the report unconditionally (so callers can log the full plan) and a
 // non-nil error when the preflight is blocked.
 func Preflight(info *BaselineInfo, baseline []BaselinePackage, plan *ResolutionPlan, policy *config.OverlayPolicy) (*PreflightReport, error) {
+	return preflight(info, baseline, plan, policy, true)
+}
+
+// PreflightISO is Preflight for an ISO overlay. The ISO builder does not regenerate the
+// baseline's GRUB configuration (the kernel is chosen by the installer's autoinstall), so
+// the GRUB2 gate for replaceKernel does not apply: the squashfs stack of an installer ISO
+// that boots through GRUB has no GRUB directory of its own. All the package checks still run.
+func PreflightISO(info *BaselineInfo, baseline []BaselinePackage, plan *ResolutionPlan, policy *config.OverlayPolicy) (*PreflightReport, error) {
+	return preflight(info, baseline, plan, policy, false)
+}
+
+// preflight evaluates the plan; needGrub2 applies the GRUB2 gate of replaceKernel.
+func preflight(info *BaselineInfo, baseline []BaselinePackage, plan *ResolutionPlan, policy *config.OverlayPolicy, needGrub2 bool) (*PreflightReport, error) {
 	if info == nil {
 		return nil, fmt.Errorf("overlay preflight: baseline info cannot be nil")
 	}
@@ -346,7 +359,7 @@ func Preflight(info *BaselineInfo, baseline []BaselinePackage, plan *ResolutionP
 	// package is installed or removed — so a systemd-boot or UKI baseline (detected
 	// distinctly from grub2 by detectBootloader) fails fast instead of leaving the
 	// chroot partially mutated.
-	if effectivePolicy.ReplaceKernel != nil && info.Bootloader != "grub2" {
+	if needGrub2 && effectivePolicy.ReplaceKernel != nil && info.Bootloader != "grub2" {
 		return nil, fmt.Errorf("overlay preflight: overlayPolicy.replaceKernel is set but the baseline "+
 			"bootloader is %q, not grub2; kernel replacement is only supported on GRUB2 baselines", info.Bootloader)
 	}

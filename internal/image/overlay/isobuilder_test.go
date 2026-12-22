@@ -60,10 +60,10 @@ func newISOBuilderRig(t *testing.T) *isoBuilderRig {
 	t.Helper()
 	sandbox := sandboxDirs(t)
 	seams := saveBuilderSeams()
-	origSquash, origRepack, origControl, origResolve, origBoot, origVerify := isoSquashFn, isoRepackFn, debControlFn, isoResolveFn, isoBootFilesFn, poolVerifyFn
+	origSquash, origRepack, origControl, origResolve, origBoot, origVerify, origPreflight := isoSquashFn, isoRepackFn, debControlFn, isoResolveFn, isoBootFilesFn, poolVerifyFn, isoPreflightFn
 	t.Cleanup(func() {
 		seams.restore()
-		isoSquashFn, isoRepackFn, debControlFn, isoResolveFn, isoBootFilesFn, poolVerifyFn = origSquash, origRepack, origControl, origResolve, origBoot, origVerify
+		isoSquashFn, isoRepackFn, debControlFn, isoResolveFn, isoBootFilesFn, poolVerifyFn, isoPreflightFn = origSquash, origRepack, origControl, origResolve, origBoot, origVerify, origPreflight
 	})
 	isoBootFilesFn = func(string) ([]string, error) { return []string{"isolinux/boot.cat"}, nil }
 
@@ -175,7 +175,7 @@ func (r *isoBuilderRig) installSeams(sandbox string) {
 		r.resolveDir = dir
 		return plan, nil
 	}
-	builderPreflightFn = func(*BaselineInfo, []BaselinePackage, *ResolutionPlan, *config.OverlayPolicy) (*PreflightReport, error) {
+	isoPreflightFn = func(*BaselineInfo, []BaselinePackage, *ResolutionPlan, *config.OverlayPolicy) (*PreflightReport, error) {
 		r.note("preflight")
 		return &PreflightReport{ToRemove: []string{"linux-image-7.0.0-30-generic"}}, nil
 	}
