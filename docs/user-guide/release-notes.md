@@ -51,7 +51,8 @@
   in even when the plan does not name it; a planned package must still come at its
   planned version. The ISO and its SBOM sidecars are published only after the build's
   mounts are released: a build that fails at the end leaves an earlier ISO of the same
-  name and version in the build directory as it was.
+  name and version in the build directory as it was. A layer file name the baseline ISO already has is refused; set another
+  `overlayPolicy.iso.layerName`.
   `--inspect` is ignored with a warning. The build needs root and
   `xorriso`, `mksquashfs`, `gpg` and `dpkg-deb`. See the
   [ISO baselines](architecture/image-composer-tool-templates.md#iso-baselines) and
