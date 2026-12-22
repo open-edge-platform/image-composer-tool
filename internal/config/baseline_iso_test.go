@@ -95,6 +95,12 @@ func TestValidateISOOverlay(t *testing.T) {
 			wantErr: "post-bootloader",
 		},
 		{
+			name: "a kernel-modules configuration passes",
+			mutate: func(tmpl *ImageTemplate) {
+				tmpl.SystemConfig.Configurations = []ConfigurationInfo{{Cmd: "true", Stage: ConfigurationStageKernelModules}}
+			},
+		},
+		{
 			name: "pool package mode passes",
 			mutate: func(tmpl *ImageTemplate) {
 				tmpl.OverlayPolicy = &OverlayPolicy{ISO: &OverlayISO{PackageMode: "pool", LayerName: "nvl-s"}}
@@ -368,5 +374,29 @@ func TestBaselineSourceURLErrorsDoNotRepeatTheURL(t *testing.T) {
 		if strings.Contains(err.Error(), "SECRET") || strings.Contains(err.Error(), "pw@") {
 			t.Errorf("the error repeats the URL: %v", err)
 		}
+	}
+}
+
+// stage: kernel-modules builds against a kernel the ISO overlay root does not have; any
+// other build has its own kernel in the root and must not accept the stage silently.
+func TestKernelModulesStageIsOnlyForAnISOOverlay(t *testing.T) {
+	t.Parallel()
+	cfg := []ConfigurationInfo{{Cmd: "true", Stage: ConfigurationStageKernelModules}}
+	create := &ImageTemplate{SystemConfig: SystemConfig{Configurations: cfg}}
+	if err := create.validateBaseline(); err == nil || !strings.Contains(err.Error(), "kernel-modules") {
+		t.Errorf("create mode: err = %v, want the stage rejected", err)
+	}
+	// A template that extends another may inherit the mode, so the folded template decides.
+	create.Extends = "base.yml"
+	if err := create.validateBaseline(); err != nil {
+		t.Errorf("create mode with extends: err = %v, want the check deferred", err)
+	}
+	raw := &ImageTemplate{
+		Target:       TargetInfo{OS: "ubuntu", ImageType: "raw"},
+		Baseline:     &Baseline{Mode: BaselineModeOverlay, Source: &BaselineSource{Path: "/tmp/u.raw", Format: BaselineFormatRaw}},
+		SystemConfig: SystemConfig{Configurations: cfg},
+	}
+	if err := raw.validateBaseline(); err == nil || !strings.Contains(err.Error(), "kernel-modules") {
+		t.Errorf("disk overlay: err = %v, want the stage rejected", err)
 	}
 }

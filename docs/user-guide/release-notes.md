@@ -6,6 +6,8 @@
 
 **New**:
 
+- **Added**: `stage: kernel-modules` builds kernel modules for an ISO overlay, once for each
+  kernel, in a throwaway copy of the root; the files left in `/lib/modules/$KERNEL_VERSION/extra` join the layer.
 - **Added**: when `overlayPolicy.replaceKernel` is set, overlay preflight fails when
   `overlayPolicy.grubDefault` is a menu entry
   title that carries a kernel release but mentions none of the kernels the build installs,

@@ -372,8 +372,32 @@ What an ISO overlay does differently from a disk-image overlay:
   the new one, and nothing would check the result at build time. If a platform needs
   an out-of-tree module with an overlay ISO, supply it as a prebuilt kernel module
   package for the exact kernel in the overlay (for example through
-  `packageRepositories[].downloads`). Building and signing modules at build time
-  is a possible later extension; see the ADR.
+  `packageRepositories[].downloads`), or build it with `stage: kernel-modules` (next item).
+- **Building kernel modules.** The overlay root has no kernel to build against. Mark the
+  build command `stage: kernel-modules`:
+
+  ```yaml
+  systemConfig:
+    packages:
+      - linux-image-7.3-intel
+      - linux-intel-headers-7.3-intel
+    configurations:
+      - cmd: |
+          set -euo pipefail
+          cd /usr/local/vendor/driver
+          make clean
+          make KDIR=/lib/modules/$KERNEL_VERSION/build
+          install -D -m 0644 driver.ko /lib/modules/$KERNEL_VERSION/extra/driver.ko
+        stage: kernel-modules
+  ```
+
+  The build installs the template's packages in a throwaway copy of the overlay root and
+  runs the command once for each kernel installed there, with `KERNEL_VERSION` set. Only
+  the files left in `/lib/modules/$KERNEL_VERSION/extra` reach the image, and `depmod`
+  indexes them. The command sees the earlier stages' files and the additional files, not
+  the deployment-site proxy. It runs for every kernel in the plan, so test `$KERNEL_VERSION`
+  for a module of one kernel only, and use `set -euo pipefail` and `make clean` as above, or
+  a failed build installs the previous kernel's module. The modules are not signed.
 - **Downgrades:** `overlayPolicy.allowDowngrade` works as for other overlays (exact
   `name_version` pins). Because the installer cannot downgrade, those packages and the
   new packages they need are installed in the overlay layer; they are also staged in the
@@ -1537,9 +1561,9 @@ Shell commands executed inside the chroot of the image being built.
 | Field | Type | Description |
 |-------|------|-------------|
 | `cmd` | string | Shell command to execute. Required. |
-| `stage` | string | When to run the command: `""` (default) or `post-bootloader`. |
+| `stage` | string | When to run the command: `""` (default), `post-bootloader` or `kernel-modules`. |
 
-`stage` accepts only those two values, and an entry with any other key, or without `cmd`, is
+`stage` accepts only those values, and an entry with any other key, or without `cmd`, is
 rejected when the template is loaded.
 
 - **default (no `stage`)**: the command runs with the system configuration, after the packages are
@@ -1555,6 +1579,7 @@ rejected when the template is loaded.
   regenerated and the additional files are copied. An ISO overlay (`baseline.source.format: iso`)
   rejects `post-bootloader`, because the installer creates the bootloader later, on the target;
   run the command in the default stage instead.
+- **`stage: kernel-modules`** is only for an ISO overlay, and any other build rejects it; see [ISO baselines](#iso-baselines).
 - `configurations[].stage` is a different key from `additionalFiles[].stage` (`pre-initramfs`).
 
 ```yaml

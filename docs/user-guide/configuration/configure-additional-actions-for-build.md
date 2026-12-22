@@ -169,7 +169,7 @@ would invalidate the signature, the read-only root or the encryption.
 
 Things to know:
 
-- `stage` accepts `""` (the default) or `post-bootloader`; anything else, and any other key in a
+- `stage` accepts `""` (the default), `post-bootloader` or (ISO overlays only) `kernel-modules`; anything else, and any other key in a
   `configurations` entry, is rejected when the template is loaded.
 - Commands of one stage run in the order they are listed.
 - The stage is not supported with the `systemd-boot` bootloader (UKI): ICT builds the initramfs and
@@ -180,6 +180,8 @@ Things to know:
 - Overlay builds honour the stage too: default-stage commands run before the initramfs and GRUB
   configuration are regenerated, and post-bootloader commands run after them (and after the
   additional files are copied), so nothing later in the build overwrites their changes.
+- `stage: kernel-modules` is only for ISO overlays, which have no kernel in their root; see
+  [Building kernel modules](../architecture/image-composer-tool-templates.md#iso-baselines).
 - This `stage` is a different key from `additionalFiles[].stage` (`pre-initramfs`), which says when
   an overlay build copies a file. They share a name because both say when in the build something
   happens, but each is read from its own list and takes its own values.
