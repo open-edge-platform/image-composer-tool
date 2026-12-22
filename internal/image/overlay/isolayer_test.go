@@ -1374,3 +1374,27 @@ func TestRequestedIdentitiesPrefersTheSourcesMetadataForARetainedPackage(t *test
 		t.Fatalf("identities = %v", got)
 	}
 }
+
+func TestCheckPoolArchitectures(t *testing.T) {
+	pkg := func(name, arch string) ResolvedPackage { return ResolvedPackage{Name: name, Version: "1", Arch: arch} }
+	cases := []struct {
+		name    string
+		plan    *ResolutionPlan
+		wantErr string
+	}{
+		{"native and all", &ResolutionPlan{ToInstall: []ResolvedPackage{pkg("tree", "amd64"), pkg("tzdata", "all")}}, ""},
+		{"foreign the resolver chose", &ResolutionPlan{Seed: []string{"tree"}, ToInstall: []ResolvedPackage{pkg("tree", "amd64"), pkg("libfoo", "i386")}}, "libfoo:i386"},
+		// Not enabled in the installed system either way, so a request does not make it work.
+		{"foreign a request names", &ResolutionPlan{Seed: []string{"libfoo:i386"}, Requested: []string{"libfoo:i386"}, ToInstall: []ResolvedPackage{pkg("libfoo", "i386"), pkg("libc6", "i386")}}, "libc6:i386, libfoo:i386"},
+		{"another foreign architecture", &ResolutionPlan{ToInstall: []ResolvedPackage{pkg("libbar", "arm64")}}, "libbar:arm64"},
+	}
+	for _, c := range cases {
+		err := checkPoolArchitectures(c.plan, "amd64")
+		switch {
+		case c.wantErr == "" && err != nil:
+			t.Errorf("%s: %v", c.name, err)
+		case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
+			t.Errorf("%s: err = %v, want it to name %s", c.name, err, c.wantErr)
+		}
+	}
+}

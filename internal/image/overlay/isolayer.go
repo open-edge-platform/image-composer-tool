@@ -874,6 +874,24 @@ func checkPoolRequests(plan *ResolutionPlan) error {
 	return nil
 }
 
+// checkPoolArchitectures refuses a package of an architecture other than the ISO's own. The
+// pool index is the native one, and nothing in the build enables a foreign architecture in
+// the installed system (dpkg and apt do), so apt would not use such a package even when a
+// request names it ("libfoo:i386"). Architecture-independent packages ("all") are fine.
+func checkPoolArchitectures(plan *ResolutionPlan, native string) error {
+	var bad []string
+	for _, rp := range plan.ToInstall {
+		if rp.Arch != "" && rp.Arch != "all" && rp.Arch != native {
+			bad = append(bad, rp.Name+":"+rp.Arch)
+		}
+	}
+	if len(bad) > 0 {
+		sort.Strings(bad)
+		return fmt.Errorf("the plan installs %s, which are not of the ISO's architecture %s; an ISO overlay installs packages of %s and of architecture all only, because the installed system is not set up for another architecture", strings.Join(bad, ", "), native, native)
+	}
+	return nil
+}
+
 // resolvedPackageName resolves a kernel package request (a name or glob) to the
 // concrete package the plan installs, or "" when it is not being installed.
 func resolvedPackageName(request string, toInstall []ResolvedPackage) string {
