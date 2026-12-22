@@ -1,13 +1,18 @@
 package overlay
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/runctx"
 )
 
 // This file is the consolidated cleanup/rollback matrix for the overlay Builder.
@@ -183,7 +188,7 @@ func TestBuilder_PanicInStageIsRecoveredAndCleansUp(t *testing.T) {
 
 	// Panic inside the SBOM stage (the first Postprocess finalization stage), after
 	// the mount lifecycle is open, to prove the deferred cleanup recovers and unwinds.
-	builderSBOMFn = func(*config.ImageTemplate, *BaselineInfo, string, *ResolutionPlan, *PreflightReport) (*overlaySBOMArtifacts, error) {
+	builderSBOMFn = func(*config.ImageTemplate, *BaselineInfo, string, *ResolutionPlan, *PreflightReport, string) (*overlaySBOMArtifacts, error) {
 		r.note("sbom")
 		panic("boom in sbom stage")
 	}
@@ -313,5 +318,467 @@ func TestMoveFile_SameDeviceRenameSucceeds(t *testing.T) {
 	}
 	if _, err := os.Stat(src); !os.IsNotExist(err) {
 		t.Errorf("src should be gone after move: stat err = %v", err)
+	}
+}
+
+// A failed disk build must not delete an ISO of the same name and version, and a
+// failed ISO build must not delete a disk image.
+func TestRemoveEmittedArtifactsOnlyRemovesWhatThatBuildWrites(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	raw, iso := write("img-1.0.raw"), write("img-1.0.iso")
+	// The template keeps its disk.artifacts: a failed ISO build must not turn them
+	// into names to delete.
+	template := &config.ImageTemplate{Disk: config.DiskConfig{Artifacts: []config.ArtifactInfo{{Type: "raw", Compression: "gz"}, {Type: "qcow2"}}}}
+	removeEmittedArtifacts(raw, nil)
+	if _, err := os.Stat(raw); !os.IsNotExist(err) {
+		t.Errorf("the RAW of the failed disk build must go: %v", err)
+	}
+	if _, err := os.Stat(iso); err != nil {
+		t.Errorf("an earlier ISO must survive a failed disk build: %v", err)
+	}
+	raw, qcow := write("img-1.0.raw"), write("img-1.0.qcow2")
+	removeEmittedArtifacts(iso, template)
+	if _, err := os.Stat(iso); !os.IsNotExist(err) {
+		t.Errorf("the ISO of the failed ISO build must go: %v", err)
+	}
+	for _, p := range []string{raw, qcow} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("a disk image must survive a failed ISO build: %v", err)
+		}
+	}
+}
+
+// The ISO build writes no inspection report, so one at its name belongs to a disk build.
+func TestRemoveEmittedArtifactsOfAnISOKeepsADiskBuildsInspectReport(t *testing.T) {
+	dir := t.TempDir()
+	iso := filepath.Join(dir, "img-1.0.iso")
+	report := filepath.Join(dir, "img-1.0.inspect.txt")
+	for _, p := range []string{iso, report} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removeEmittedArtifacts(iso, nil)
+	if _, err := os.Stat(report); err != nil {
+		t.Errorf("the inspection report of a disk image was removed: %v", err)
+	}
+	if _, err := os.Stat(iso); !os.IsNotExist(err) {
+		t.Errorf("the ISO stays: %v", err)
+	}
+}
+
+// Across file systems the copy is made beside the destination and renamed over it, so
+// an earlier file at the destination is replaced whole or kept, never deleted.
+func TestMoveFileAcrossDevicesReplacesAnEarlierFile(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "new.iso")
+	dst := filepath.Join(dir, "out.iso")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	orig := renameFn
+	t.Cleanup(func() { renameFn = orig })
+	first := true
+	renameFn = func(a, b string) error {
+		if first { // the direct rename of the move
+			first = false
+			return &os.LinkError{Op: "rename", Old: a, New: b, Err: syscall.EXDEV}
+		}
+		return os.Rename(a, b)
+	}
+	if err := moveFile(src, dst); err != nil {
+		t.Fatalf("moveFile: %v", err)
+	}
+	if data, _ := os.ReadFile(dst); string(data) != "new" {
+		t.Errorf("destination = %q, want the new file", data)
+	}
+	if _, err := os.Stat(src); !os.IsNotExist(err) {
+		t.Errorf("the source stays: %v", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 2 || entries[0].Name() != moveLockName || entries[1].Name() != "out.iso" {
+		t.Errorf("the directory holds %v, want the destination and the lock file", entries)
+	}
+}
+
+// A file that happens to be named like a scratch file is the user's, and is not touched.
+func TestMoveFileAcrossDevicesLeavesAFileNamedLikeAScratchFile(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "new.iso")
+	dst := filepath.Join(dir, "out.iso")
+	other := dst + ".partial"
+	for p, c := range map[string]string{src: "new", other: "users file"} {
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	orig := renameFn
+	t.Cleanup(func() { renameFn = orig })
+	first := true
+	renameFn = func(a, b string) error {
+		if first {
+			first = false
+			return &os.LinkError{Op: "rename", Old: a, New: b, Err: syscall.EXDEV}
+		}
+		return os.Rename(a, b)
+	}
+	if err := moveFile(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(other); string(data) != "users file" {
+		t.Errorf("%s = %q, want it untouched", other, data)
+	}
+}
+
+func TestMoveFileAcrossDevicesKeepsTheEarlierFileWhenTheCopyFails(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "out.iso")
+	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	orig := renameFn
+	t.Cleanup(func() { renameFn = orig })
+	renameFn = func(a, b string) error { return &os.LinkError{Op: "rename", Old: a, New: b, Err: syscall.EXDEV} }
+	if err := moveFile(filepath.Join(dir, "missing.iso"), dst); err == nil {
+		t.Fatal("moving a missing file succeeded")
+	}
+	if data, _ := os.ReadFile(dst); string(data) != "old" {
+		t.Errorf("destination = %q, want the earlier file kept", data)
+	}
+}
+
+// The rename publishes the artifact. A source that cannot be removed afterwards is a
+// leftover of the workspace, not a reason to delete what was published.
+func TestMoveFileAcrossDevicesKeepsTheDestinationWhenTheSourceStays(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "new.iso")
+	dst := filepath.Join(dir, "out.iso")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	orig := renameFn
+	t.Cleanup(func() { renameFn = orig })
+	first := true
+	renameFn = func(a, b string) error {
+		if first {
+			first = false
+			return &os.LinkError{Op: "rename", Old: a, New: b, Err: syscall.EXDEV}
+		}
+		return os.Rename(a, b)
+	}
+	// A source in a directory that cannot be changed cannot be unlinked.
+	locked := filepath.Join(dir, "locked")
+	if err := os.Mkdir(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lockedSrc := filepath.Join(locked, "new.iso")
+	if err := os.WriteFile(lockedSrc, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove a file from a read-only directory")
+	}
+	if err := moveFile(lockedSrc, dst); err != nil {
+		t.Fatalf("moveFile: %v", err)
+	}
+	if data, _ := os.ReadFile(dst); string(data) != "new" {
+		t.Errorf("destination = %q, want the published file kept", data)
+	}
+}
+
+// A copy cut short by a kill leaves its scratch directory; the next move to the same
+// destination reclaims it, so repeated interruptions do not fill the file system.
+func TestMoveFileAcrossDevicesReclaimsTheLeftoverOfAnInterruptedMove(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "new.iso")
+	dst := filepath.Join(dir, "out.iso")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(filepath.Base(dst)))
+	leftover := filepath.Join(dir, ".ict-move-"+hex.EncodeToString(sum[:8]))
+	if err := os.Mkdir(leftover, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(leftover, "file"), []byte("partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(leftover, moveScratchMarker), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	orig := renameFn
+	t.Cleanup(func() { renameFn = orig })
+	first := true
+	renameFn = func(a, b string) error {
+		if first {
+			first = false
+			return &os.LinkError{Op: "rename", Old: a, New: b, Err: syscall.EXDEV}
+		}
+		return os.Rename(a, b)
+	}
+	if err := moveFile(src, dst); err != nil {
+		t.Fatalf("moveFile: %v", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 2 || entries[0].Name() != moveLockName || entries[1].Name() != "out.iso" {
+		t.Errorf("the directory holds %v, want the destination and the lock file", entries)
+	}
+}
+
+// A directory at the scratch path that the move did not make is somebody's: it is refused,
+// not deleted.
+func TestMoveFileAcrossDevicesRefusesADirectoryItDidNotMake(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "new.iso")
+	dst := filepath.Join(dir, "out.iso")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(filepath.Base(dst)))
+	theirs := filepath.Join(dir, ".ict-move-"+hex.EncodeToString(sum[:8]))
+	if err := os.Mkdir(theirs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	keep := filepath.Join(theirs, "u.iso")
+	if err := os.WriteFile(keep, []byte("a user's ISO"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	orig := renameFn
+	t.Cleanup(func() { renameFn = orig })
+	renameFn = func(a, b string) error {
+		return &os.LinkError{Op: "rename", Old: a, New: b, Err: syscall.EXDEV}
+	}
+	if err := moveFile(src, dst); err == nil || !strings.Contains(err.Error(), "not a scratch directory of the build") {
+		t.Fatalf("err = %v, want the directory refused", err)
+	}
+	if data, err := os.ReadFile(keep); err != nil || string(data) != "a user's ISO" {
+		t.Errorf("the user's file = %q, %v; want it kept", data, err)
+	}
+}
+
+// Only the files a move writes are removed from a scratch directory: anything else in it,
+// or a marker that is a link, means it is not the build's.
+func TestMoveFileAcrossDevicesRefusesAScratchDirectoryWithOtherEntries(t *testing.T) {
+	for name, setup := range map[string]func(t *testing.T, leftover string){
+		"extra file": func(t *testing.T, l string) {
+			if err := errors.Join(
+				os.WriteFile(filepath.Join(l, moveScratchMarker), nil, 0o600),
+				os.WriteFile(filepath.Join(l, "u.iso"), []byte("theirs"), 0o600)); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"marker is a link": func(t *testing.T, l string) {
+			if err := os.Symlink("/etc/hostname", filepath.Join(l, moveScratchMarker)); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			src := filepath.Join(dir, "new.iso")
+			dst := filepath.Join(dir, "out.iso")
+			if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			sum := sha256.Sum256([]byte(filepath.Base(dst)))
+			leftover := filepath.Join(dir, ".ict-move-"+hex.EncodeToString(sum[:8]))
+			if err := os.Mkdir(leftover, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			setup(t, leftover)
+			orig := renameFn
+			t.Cleanup(func() { renameFn = orig })
+			renameFn = func(a, b string) error {
+				return &os.LinkError{Op: "rename", Old: a, New: b, Err: syscall.EXDEV}
+			}
+			before, _ := os.ReadDir(leftover)
+			if err := moveFile(src, dst); err == nil {
+				t.Fatal("the directory was reclaimed")
+			}
+			if after, _ := os.ReadDir(leftover); len(after) != len(before) {
+				t.Errorf("the directory changed: %v -> %v", before, after)
+			}
+		})
+	}
+}
+
+// The copy is removed before the marker, so a stop between the two leaves a directory
+// that is still recognised as the build's.
+func TestRemoveMoveScratchRemovesTheCopyBeforeTheMarker(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), ".ict-move-x")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.WriteFile(filepath.Join(dir, "file"), []byte("c"), 0o600), os.WriteFile(filepath.Join(dir, moveScratchMarker), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeMoveScratch(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the directory stays: %v", err)
+	}
+	// A leftover without the copy (stopped after it was removed) is reclaimed.
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, moveScratchMarker), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := reclaimMoveScratch(dir); err != nil {
+		t.Fatalf("reclaim: %v", err)
+	}
+}
+
+// A retry that spells the output directory another way (a link to it) finds the leftover of
+// the interrupted move.
+func TestMoveFileAcrossDevicesReclaimsTheLeftoverThroughAnAlias(t *testing.T) {
+	real := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(real, alias); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(real, "new.iso")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("out.iso"))
+	leftover := filepath.Join(real, ".ict-move-"+hex.EncodeToString(sum[:8]))
+	if err := os.Mkdir(leftover, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.WriteFile(filepath.Join(leftover, "file"), []byte("partial"), 0o600), os.WriteFile(filepath.Join(leftover, moveScratchMarker), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	orig := renameFn
+	t.Cleanup(func() { renameFn = orig })
+	first := true
+	renameFn = func(a, b string) error {
+		if first {
+			first = false
+			return &os.LinkError{Op: "rename", Old: a, New: b, Err: syscall.EXDEV}
+		}
+		return os.Rename(a, b)
+	}
+	if err := moveFile(src, filepath.Join(alias, "out.iso")); err != nil {
+		t.Fatalf("moveFile: %v", err)
+	}
+	if _, err := os.Stat(leftover); !os.IsNotExist(err) {
+		t.Errorf("the leftover stays: %v", err)
+	}
+}
+
+// A build cancelled during the cross-device copy stops copying and leaves the earlier
+// artifact as it is.
+func TestMoveFileAcrossDevicesStopsWhenTheBuildIsCancelled(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "new.iso")
+	dst := filepath.Join(dir, "out.iso")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	defer runctx.SetContext(ctx)()
+	orig := renameFn
+	t.Cleanup(func() { renameFn = orig })
+	renameFn = func(a, b string) error {
+		return &os.LinkError{Op: "rename", Old: a, New: b, Err: syscall.EXDEV}
+	}
+	err := moveFile(src, dst)
+	if err == nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want the cancellation", err)
+	}
+	if data, _ := os.ReadFile(dst); string(data) != "old" {
+		t.Errorf("the earlier artifact = %q, want it left as it was", data)
+	}
+}
+
+// A build cancelled before the move leaves the earlier artifact, on the same file system too.
+func TestMoveFileStopsWhenTheBuildIsCancelledBeforeTheRename(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "new.iso")
+	dst := filepath.Join(dir, "out.iso")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	defer runctx.SetContext(ctx)()
+	if err := moveFile(src, dst); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want the cancellation", err)
+	}
+	if data, _ := os.ReadFile(dst); string(data) != "old" {
+		t.Errorf("the earlier artifact = %q", data)
+	}
+}
+
+// The copy across file systems works in the destination directory as root can: a
+// directory that other users can write to is refused, and the earlier file stays.
+func TestMoveFileAcrossDevicesRefusesADirectoryOthersCanWrite(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "new.iso")
+	dst := filepath.Join(dir, "out.iso")
+	if err := os.WriteFile(src, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	orig := renameFn
+	t.Cleanup(func() { renameFn = orig })
+	renameFn = func(a, b string) error {
+		return &os.LinkError{Op: "rename", Old: a, New: b, Err: syscall.EXDEV}
+	}
+	if err := moveFile(src, dst); err == nil {
+		t.Fatal("a directory other users can write to was accepted")
+	}
+	if data, _ := os.ReadFile(dst); string(data) != "old" {
+		t.Errorf("destination = %q, want the earlier file untouched", data)
+	}
+}
+
+// A template built in code can name an artifact type the converter does not write: it
+// must not make a failed disk build remove an earlier ISO.
+func TestRemoveEmittedArtifactsIgnoresTypesTheConverterDoesNotWrite(t *testing.T) {
+	dir := t.TempDir()
+	raw := filepath.Join(dir, "img-1.0.raw")
+	iso := filepath.Join(dir, "img-1.0.iso")
+	for _, p := range []string{raw, iso} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	template := &config.ImageTemplate{Disk: config.DiskConfig{Artifacts: []config.ArtifactInfo{{Type: "iso"}, {Type: "ISO", Compression: "gz"}}}}
+	removeEmittedArtifacts(raw, template)
+	if _, err := os.Stat(iso); err != nil {
+		t.Errorf("the earlier ISO was removed: %v", err)
+	}
+	if _, err := os.Stat(raw); !os.IsNotExist(err) {
+		t.Errorf("the raw file stays: %v", err)
 	}
 }

@@ -2,13 +2,21 @@ package overlay
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/iotest"
+	"time"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
 	"github.com/open-edge-platform/image-composer-tool/internal/config/manifest"
+	"github.com/open-edge-platform/image-composer-tool/internal/image/imageinspect"
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/shell"
 )
 
 // mkSBOMDir creates <root>/usr/share/sbom populated with the named files (name ->
@@ -98,6 +106,37 @@ func TestPickBaselineSBOMName_PrefersSpdxManifestOverOtherJSON(t *testing.T) {
 	name, ok := pickBaselineSBOMName(entries)
 	if !ok || name != "spdx_manifest_deb_ubuntu_20260101_120000.json" {
 		t.Fatalf("pick = (%q,%v), want the spdx_manifest file", name, ok)
+	}
+}
+
+// The overlay replaces the manifest it inherits under its own name, so it must only take a
+// name the disk inspector accepts: otherwise `build --inspect` would miss the merged SBOM.
+func TestPickBaselineSBOMName_OnlyTakesANameTheDiskInspectorAccepts(t *testing.T) {
+	root := mkSBOMDir(t, map[string]string{
+		"spdx_manifest_a build.json": "{}",
+		"spdx_manifest_b;id.json":    "{}",
+		"spdx_manifest_\u00e9.json":  "{}",
+		"zzz-other.json":             "{}",
+	})
+	entries, err := os.ReadDir(filepath.Join(root, "usr", "share", "sbom"))
+	if err != nil {
+		t.Fatalf("read dir: %v", err)
+	}
+	name, ok := pickBaselineSBOMName(entries)
+	if !ok || name != "zzz-other.json" {
+		t.Fatalf("pick = (%q,%v), want the only name the inspector accepts", name, ok)
+	}
+	if !imageinspect.IsSBOMFileName(name) {
+		t.Fatalf("%q is not accepted by the disk inspector", name)
+	}
+	// With none acceptable, there is no inherited manifest and the default name is used.
+	only := mkSBOMDir(t, map[string]string{"spdx_manifest_a build.json": "{}"})
+	entries, err = os.ReadDir(filepath.Join(only, "usr", "share", "sbom"))
+	if err != nil {
+		t.Fatalf("read dir: %v", err)
+	}
+	if name, ok := pickBaselineSBOMName(entries); ok {
+		t.Fatalf("pick = %q, want none", name)
 	}
 }
 
@@ -270,19 +309,6 @@ func TestResolveOverlayBaseSBOM_BackwardCompatibleWhenFieldAbsent(t *testing.T) 
 	}
 }
 
-func TestOverlayDeltaTempName(t *testing.T) {
-	cases := []struct{ in, want string }{
-		{"spdx_manifest.json", "spdx_manifest.delta.json"},
-		{"spdx_manifest_deb_repo_20260101_120000.json", "spdx_manifest_deb_repo_20260101_120000.delta.json"},
-		{"noext", "noext.delta"},
-	}
-	for _, c := range cases {
-		if got := overlayDeltaTempName(c.in); got != c.want {
-			t.Errorf("overlayDeltaTempName(%q) = %q, want %q", c.in, got, c.want)
-		}
-	}
-}
-
 // withOverlaySBOMTempDir points config.TempDir() at a per-test sandbox (so staged
 // SBOMs land somewhere writable) and restores the global config and the mutable
 // manifest.DefaultSPDXFile afterward.
@@ -311,7 +337,7 @@ func TestStageOverlaySBOMArtifacts_WritesDeltaAndCompleteWithBase(t *testing.T) 
 
 	plan := &ResolutionPlan{ToInstall: []ResolvedPackage{{Name: "tree", Version: "2.1.1", Arch: "amd64", Type: "deb"}}}
 
-	arts, err := stageOverlaySBOMArtifacts(&config.ImageTemplate{}, &BaselineInfo{PackageType: "deb"}, root, plan, nil)
+	arts, err := stageOverlaySBOMArtifacts(&config.ImageTemplate{}, &BaselineInfo{PackageType: "deb"}, root, plan, nil, "")
 	if err != nil {
 		t.Fatalf("stageOverlaySBOMArtifacts: %v", err)
 	}
@@ -339,13 +365,9 @@ func TestStageOverlaySBOMArtifacts_WritesDeltaAndCompleteWithBase(t *testing.T) 
 		t.Error("completeIsDeltaOnly must be false when a base SBOM was merged")
 	}
 
-	// The complete SBOM is staged under the inherited name (replace in place), and
-	// DefaultSPDXFile tracks it so the in-image embed / complete sidecar match.
-	if filepath.Base(arts.completePath) != inheritedName {
-		t.Errorf("complete path = %q, want base name %q", arts.completePath, inheritedName)
-	}
-	if manifest.DefaultSPDXFile != inheritedName {
-		t.Errorf("DefaultSPDXFile = %q, want %q", manifest.DefaultSPDXFile, inheritedName)
+	// The complete SBOM replaces the inherited file in place: it is embedded under that name.
+	if arts.embedName != inheritedName {
+		t.Errorf("embedName = %q, want %q", arts.embedName, inheritedName)
 	}
 }
 
@@ -359,7 +381,7 @@ func TestStageOverlaySBOMArtifacts_DeltaOnlyWhenNoBase(t *testing.T) {
 	root := t.TempDir() // no usr/share/sbom -> no inherited base
 	plan := &ResolutionPlan{ToInstall: []ResolvedPackage{{Name: "tree", Version: "2.1.1", Type: "deb"}}}
 
-	arts, err := stageOverlaySBOMArtifacts(&config.ImageTemplate{}, &BaselineInfo{PackageType: "deb"}, root, plan, nil)
+	arts, err := stageOverlaySBOMArtifacts(&config.ImageTemplate{}, &BaselineInfo{PackageType: "deb"}, root, plan, nil, "")
 	if err != nil {
 		t.Fatalf("stageOverlaySBOMArtifacts: %v", err)
 	}
@@ -379,8 +401,8 @@ func TestStageOverlaySBOMArtifacts_DeltaOnlyWhenNoBase(t *testing.T) {
 		t.Error("completeIsDeltaOnly must be true when no base SBOM is available")
 	}
 	// With no base, the complete SBOM uses the default name.
-	if manifest.DefaultSPDXFile != filepath.Base(arts.completePath) {
-		t.Errorf("DefaultSPDXFile = %q, want %q", manifest.DefaultSPDXFile, filepath.Base(arts.completePath))
+	if arts.embedName != manifest.DefaultSPDXFile {
+		t.Errorf("embedName = %q, want the default %q", arts.embedName, manifest.DefaultSPDXFile)
 	}
 }
 
@@ -657,5 +679,644 @@ func TestAssertNoSymlinkInChrootPath(t *testing.T) {
 	}
 	if err := assertNoSymlinkInChrootPath(root3, rel); err == nil {
 		t.Error("a symlinked target file must be rejected")
+	}
+}
+
+func TestReadBaselineSBOM_IgnoresANamedPipe(t *testing.T) {
+	root := mkSBOMDir(t, nil)
+	sbomDir := filepath.Join(root, "usr", "share", "sbom")
+	if err := syscall.Mkfifo(filepath.Join(sbomDir, "spdx_manifest_a.json"), 0o644); err != nil {
+		t.Skipf("no named pipes here: %v", err)
+	}
+	// Each read has a time limit: a regression that opens the pipe would block for ever.
+	read := func() (string, bool) {
+		t.Helper()
+		type result struct {
+			name string
+			ok   bool
+		}
+		done := make(chan result, 1)
+		go func() {
+			name, _, ok := readBaselineSBOM(root)
+			done <- result{name, ok}
+		}()
+		select {
+		case r := <-done:
+			return r.name, r.ok
+		case <-time.After(5 * time.Second):
+			t.Fatalf("reading the baseline SBOM blocked on a named pipe")
+			return "", false
+		}
+	}
+	// No name either: a name that is kept would send the embed step to the pipe.
+	if name, ok := read(); ok || name != "" {
+		t.Fatalf("a named pipe was taken as the baseline SBOM: %q, %v", name, ok)
+	}
+	// A regular file next to the pipe is still found, and so when a link that sorts first
+	// points at it: the link resolves, so only skipping it can pass.
+	regular := filepath.Join(sbomDir, "spdx_manifest_b.json")
+	if err := os.WriteFile(regular, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(regular, filepath.Join(sbomDir, "spdx_manifest_0.json")); err != nil {
+		t.Fatal(err)
+	}
+	if name, ok := read(); !ok || name != "spdx_manifest_b.json" {
+		t.Errorf("readBaselineSBOM = %q, %v; want the regular file", name, ok)
+	}
+}
+
+func TestAssertRegularOrAbsent(t *testing.T) {
+	root := t.TempDir()
+	if err := assertRegularOrAbsent(root, "usr/share/sbom/new.json"); err != nil {
+		t.Errorf("an absent destination was refused: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "usr", "share", "sbom"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "usr", "share", "sbom", "file.json"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := assertRegularOrAbsent(root, "usr/share/sbom/file.json"); err != nil {
+		t.Errorf("a regular file was refused: %v", err)
+	}
+	// A lookup that fails for another reason than a missing name is not "absent".
+	if err := assertRegularOrAbsent(root, "usr/share/sbom/file.json/x"); err == nil {
+		t.Error("a lookup error was taken for an absent destination")
+	}
+	// A hard link is refused: the copy would change the file at its other paths too.
+	if err := os.Link(filepath.Join(root, "usr", "share", "sbom", "file.json"), filepath.Join(root, "other.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := assertRegularOrAbsent(root, "usr/share/sbom/file.json"); err == nil {
+		t.Error("a file with another hard link was accepted as the destination")
+	}
+	if err := syscall.Mkfifo(filepath.Join(root, "usr", "share", "sbom", "pipe.json"), 0o644); err != nil {
+		t.Skipf("no named pipes here: %v", err)
+	}
+	if err := assertRegularOrAbsent(root, "usr/share/sbom/pipe.json"); err == nil {
+		t.Error("a named pipe was accepted as the destination")
+	}
+}
+
+// The embed stops when the baseline has a directory where the SBOM would be written; the
+// shell mock refuses every command, so a missing check fails the test and runs no sudo.
+func TestGenerateOverlaySBOM_RefusesANonRegularEmbedDestination(t *testing.T) {
+	withOverlaySBOMTempDir(t)
+	origExecutor := shell.Default
+	t.Cleanup(func() { shell.Default = origExecutor })
+	shell.Default = shell.NewMockExecutor([]shell.MockCommand{
+		{Pattern: `.*`, Error: errors.New("mock: no command may run")},
+	})
+
+	root := mkSBOMDir(t, nil)
+	tmpl := &config.ImageTemplate{}
+	dst := filepath.Join(root, "usr", "share", "sbom", resolveOverlayBaseSBOM(tmpl, root).name)
+	if err := os.Mkdir(dst, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plan := &ResolutionPlan{ToInstall: []ResolvedPackage{{Name: "tree", Version: "2.1.1", Arch: "amd64", Type: "deb"}}}
+
+	_, err := generateOverlaySBOM(tmpl, &BaselineInfo{PackageType: "deb"}, root, plan, nil, "")
+	if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("generateOverlaySBOM = %v, want the destination to be refused as not a regular file", err)
+	}
+	// The refused build leaves no staging directory behind.
+	left, lerr := os.ReadDir(config.TempDir())
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	for _, e := range left {
+		if strings.HasPrefix(e.Name(), "overlay-sbom-") {
+			t.Errorf("staging directory left after a refused embed: %s", e.Name())
+		}
+	}
+}
+
+// The destination named after a nondefault inherited manifest is checked, not only the default
+// name: a second hard link to that file stops the build before anything is copied.
+func TestGenerateOverlaySBOM_RefusesAHardLinkedNondefaultInheritedManifest(t *testing.T) {
+	withOverlaySBOMTempDir(t)
+	origExecutor := shell.Default
+	t.Cleanup(func() { shell.Default = origExecutor })
+	shell.Default = shell.NewMockExecutor([]shell.MockCommand{
+		{Pattern: `.*`, Error: errors.New("mock: no command may run")},
+	})
+
+	const name = "spdx_manifest_custom_name.json"
+	root := mkSBOMDir(t, map[string]string{name: `{"packages":[{"name":"bash"}]}`})
+	dir := filepath.Join(root, "usr", "share", "sbom")
+	if err := os.Link(filepath.Join(dir, name), filepath.Join(root, "other-path.json")); err != nil {
+		t.Skipf("no hard links here: %v", err)
+	}
+	plan := &ResolutionPlan{ToInstall: []ResolvedPackage{{Name: "tree", Version: "2.1.1", Arch: "amd64", Type: "deb"}}}
+
+	_, err := generateOverlaySBOM(&config.ImageTemplate{}, &BaselineInfo{PackageType: "deb"}, root, plan, nil, "")
+	if err == nil || !strings.Contains(err.Error(), "hard links") {
+		t.Fatalf("generateOverlaySBOM = %v, want the hard-linked destination refused", err)
+	}
+}
+
+// The staged files are written into a directory of the build, under names of our own: a
+// named pipe or a file another build left in the shared temp directory under the baseline's
+// name is neither written to nor waited for, and two stagings do not share a file.
+func TestStageOverlaySBOMArtifacts_StagesInAPrivateDirectory(t *testing.T) {
+	withOverlaySBOMTempDir(t)
+	// The longest name a file system takes: the staged names do not derive from it.
+	name := "spdx_manifest_" + strings.Repeat("x", 255-len("spdx_manifest_")-len(".json")) + ".json"
+	root := mkSBOMDir(t, map[string]string{name: `{"packages":[{"name":"bash"}]}`})
+	if err := os.MkdirAll(config.TempDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pipe := filepath.Join(config.TempDir(), name)
+	if err := syscall.Mkfifo(pipe, 0o644); err != nil {
+		t.Skipf("no named pipes here: %v", err)
+	}
+	other := filepath.Join(config.TempDir(), "another-build.json")
+	if err := os.WriteFile(other, []byte("not ours"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plan := &ResolutionPlan{ToInstall: []ResolvedPackage{{Name: "tree", Version: "2.1.1", Arch: "amd64", Type: "deb"}}}
+
+	stage := func() *overlaySBOMArtifacts {
+		t.Helper()
+		type result struct {
+			arts *overlaySBOMArtifacts
+			err  error
+		}
+		done := make(chan result, 1)
+		go func() {
+			arts, err := stageOverlaySBOMArtifacts(&config.ImageTemplate{}, &BaselineInfo{PackageType: "deb"}, root, plan, nil, "")
+			done <- result{arts, err}
+		}()
+		select {
+		case r := <-done:
+			if r.err != nil {
+				t.Fatal(r.err)
+			}
+			return r.arts
+		case <-time.After(5 * time.Second):
+			t.Fatal("staging blocked on the named pipe in the temp directory")
+			return nil
+		}
+	}
+	first, second := stage(), stage()
+	t.Cleanup(first.release)
+	t.Cleanup(second.release)
+
+	if first.stageDir == second.stageDir || first.completePath == second.completePath {
+		t.Errorf("two stagings share %s", first.stageDir)
+	}
+	if first.embedName != name {
+		t.Errorf("embedName = %q, want the inherited %q", first.embedName, name)
+	}
+	if filepath.Base(first.deltaPath) != overlayStagedDeltaName || filepath.Base(first.completePath) != overlayStagedCompleteName {
+		t.Errorf("staged as %q and %q, want the fixed names %q and %q", filepath.Base(first.deltaPath), filepath.Base(first.completePath), overlayStagedDeltaName, overlayStagedCompleteName)
+	}
+	if fi, err := os.Stat(first.stageDir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("staging directory: %v, %v; want mode 700", fi, err)
+	}
+	for _, p := range []string{first.deltaPath, first.completePath} {
+		if filepath.Dir(p) != first.stageDir {
+			t.Errorf("%s is outside the staging directory %s", p, first.stageDir)
+		}
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("staged file is missing: %v", err)
+		}
+	}
+	if data, err := os.ReadFile(other); err != nil || string(data) != "not ours" {
+		t.Errorf("a file of the shared temp directory was changed: %q, %v", data, err)
+	}
+	if fi, err := os.Lstat(pipe); err != nil || fi.Mode()&os.ModeNamedPipe == 0 {
+		t.Errorf("the named pipe in the temp directory was replaced: %v, %v", fi, err)
+	}
+
+	dir := first.stageDir
+	first.release()
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the staging directory is still there after release: %v", err)
+	}
+	first.release() // twice is fine
+	(*overlaySBOMArtifacts)(nil).release()
+}
+
+// copyRecorder answers every command with success and keeps the command lines.
+type copyRecorder struct {
+	shell.Executor // unused methods panic if ever called
+	cmds           []string
+}
+
+func (c *copyRecorder) ExecCmd(cmd string, _ bool, _ string, _ []string) (string, error) {
+	c.cmds = append(c.cmds, cmd)
+	return "", nil
+}
+
+// The complete document (baseline and overlay packages) is what is copied into the image, from
+// the private staging directory and to the exact path of a nondefault inherited manifest; the
+// delta is not, and the shared default SBOM name is left alone.
+func TestGenerateOverlaySBOM_EmbedsTheCompleteDocumentUnderTheInheritedName(t *testing.T) {
+	withOverlaySBOMTempDir(t)
+	rec := &copyRecorder{}
+	stubShell(t, rec)
+
+	const inheritedName = "spdx_manifest_custom_name.json"
+	root := mkSBOMDir(t, map[string]string{inheritedName: `{"packages":[{"name":"libc6","versionInfo":"2.39"}]}`})
+	plan := &ResolutionPlan{ToInstall: []ResolvedPackage{{Name: "tree", Version: "2.1.1", Arch: "amd64", Type: "deb"}}}
+
+	defaultName := manifest.DefaultSPDXFile
+	arts, err := generateOverlaySBOM(&config.ImageTemplate{}, &BaselineInfo{PackageType: "deb"}, root, plan, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(arts.release)
+	if manifest.DefaultSPDXFile != defaultName {
+		t.Errorf("the shared default SBOM name was changed to %q", manifest.DefaultSPDXFile)
+	}
+	if arts.completeIsDeltaOnly {
+		t.Error("the complete SBOM is marked as the delta only")
+	}
+	data, err := os.ReadFile(arts.completePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(spdxNames(t, data), ","); !strings.Contains(got, "libc6") || !strings.Contains(got, "tree") {
+		t.Errorf("the staged complete SBOM holds %s, want the baseline's and the overlay's packages", got)
+	}
+	dst := filepath.Join(root, "usr", "share", "sbom", inheritedName)
+	copies := 0
+	for _, c := range rec.cmds {
+		if !strings.HasPrefix(c, "cp ") {
+			continue
+		}
+		copies++
+		if !strings.Contains(c, shell.QuoteArg(arts.completePath)) || !strings.HasSuffix(c, " "+shell.QuoteArg(dst)) {
+			t.Errorf("copy %q, want the staged complete document copied to %s", c, dst)
+		}
+		if strings.Contains(c, shell.QuoteArg(arts.deltaPath)) {
+			t.Errorf("the delta was copied into the image: %q", c)
+		}
+	}
+	if copies != 1 {
+		t.Errorf("%d copies among %q, want exactly one", copies, rec.cmds)
+	}
+}
+
+// A link where the staging directory is to be made is refused, not followed.
+func TestStageOverlaySBOMArtifacts_RefusesALinkedStagingParent(t *testing.T) {
+	withOverlaySBOMTempDir(t)
+	target := t.TempDir()
+	link := filepath.Join(t.TempDir(), "linked-temp")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	root := mkSBOMDir(t, nil)
+	plan := &ResolutionPlan{ToInstall: []ResolvedPackage{{Name: "tree", Version: "2.1.1", Arch: "amd64", Type: "deb"}}}
+
+	// A trailing slash must not hide the link.
+	for _, parent := range []string{link, link + "/"} {
+		_, err := stageOverlaySBOMArtifacts(&config.ImageTemplate{}, &BaselineInfo{PackageType: "deb"}, root, plan, nil, parent)
+		if err == nil || !strings.Contains(err.Error(), "symbolic link") {
+			t.Fatalf("stageOverlaySBOMArtifacts(%q) = %v, want the linked parent refused", parent, err)
+		}
+		entries, rerr := os.ReadDir(target)
+		if rerr != nil {
+			t.Fatalf("read the link's target: %v", rerr)
+		}
+		if len(entries) != 0 {
+			t.Errorf("files were made through the link %q: %v", parent, entries)
+		}
+	}
+}
+
+// With no inherited and no external SBOM, the delta-only inventory is still copied into the
+// image, under the default name, so that the image has a manifest.
+func TestGenerateOverlaySBOM_EmbedsTheDeltaOnlyInventoryWhenThereIsNoBase(t *testing.T) {
+	withOverlaySBOMTempDir(t)
+	rec := &copyRecorder{}
+	stubShell(t, rec)
+
+	root := t.TempDir() // no usr/share/sbom
+	plan := &ResolutionPlan{ToInstall: []ResolvedPackage{{Name: "tree", Version: "2.1.1", Arch: "amd64", Type: "deb"}}}
+
+	arts, err := generateOverlaySBOM(&config.ImageTemplate{}, &BaselineInfo{PackageType: "deb"}, root, plan, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(arts.release)
+	if !arts.completeIsDeltaOnly {
+		t.Error("completeIsDeltaOnly must be true when there is no base SBOM")
+	}
+	if arts.embedName != manifest.DefaultSPDXFile {
+		t.Errorf("embedName = %q, want the default %q", arts.embedName, manifest.DefaultSPDXFile)
+	}
+	data, err := os.ReadFile(arts.completePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := spdxNames(t, data); len(got) != 1 || got[0] != "tree" {
+		t.Errorf("the staged inventory holds %v, want only the overlay's [tree]", got)
+	}
+	dst := filepath.Join(root, "usr", "share", "sbom", manifest.DefaultSPDXFile)
+	copies := 0
+	for _, c := range rec.cmds {
+		if !strings.HasPrefix(c, "cp ") {
+			continue
+		}
+		copies++
+		if !strings.Contains(c, shell.QuoteArg(arts.completePath)) || !strings.HasSuffix(c, " "+shell.QuoteArg(dst)) {
+			t.Errorf("copy %q, want the staged inventory copied to %s", c, dst)
+		}
+	}
+	if copies != 1 {
+		t.Errorf("%d copies among %q, want exactly one", copies, rec.cmds)
+	}
+}
+
+// untypedEntry is a directory entry whose listing gave no file type, as some file systems do.
+type untypedEntry struct{ os.DirEntry }
+
+func (untypedEntry) Type() os.FileMode { return 0 }
+
+// An entry with no type from the listing is judged by its real mode, so a pipe does not
+// hide the regular file after it.
+func TestPickBaselineSBOMName_JudgesAnUntypedEntryByItsMode(t *testing.T) {
+	root := mkSBOMDir(t, map[string]string{"spdx_manifest_b.json": "{}"})
+	dir := filepath.Join(root, "usr", "share", "sbom")
+	if err := syscall.Mkfifo(filepath.Join(dir, "spdx_manifest_a.json"), 0o644); err != nil {
+		t.Skipf("no named pipes here: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range entries {
+		entries[i] = untypedEntry{entries[i]}
+	}
+	if name, ok := pickBaselineSBOMName(entries); !ok || name != "spdx_manifest_b.json" {
+		t.Errorf("pickBaselineSBOMName = %q, %v; want the regular file", name, ok)
+	}
+}
+
+// The read judges the open file, not the name it was listed under: a pipe or a link that is
+// there when the file is opened is refused without blocking.
+func TestReadRegularFileNoFollow(t *testing.T) {
+	dir := t.TempDir()
+	regular := filepath.Join(dir, "a.json")
+	if err := os.WriteFile(regular, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := readRegularFileNoFollow(regular, 1<<20); err != nil || string(data) != "{}" {
+		t.Errorf("regular file: %q, %v", data, err)
+	}
+	if _, err := readRegularFileNoFollow(regular, 1); err == nil {
+		t.Error("a file over the limit was read")
+	}
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(regular, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readRegularFileNoFollow(link, 1<<20); err == nil {
+		t.Error("a link was read")
+	}
+	pipe := filepath.Join(dir, "pipe.json")
+	if err := syscall.Mkfifo(pipe, 0o644); err != nil {
+		t.Skipf("no named pipes here: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := readRegularFileNoFollow(pipe, 1<<20)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a named pipe was read")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the read blocked on a named pipe")
+	}
+}
+
+// A manifest over the size limit is not read, but it keeps its name: the new inventory
+// replaces it in place instead of being embedded beside it under the default name.
+func TestResolveOverlayBaseSBOM_KeepsTheNameOfAnOversizedManifest(t *testing.T) {
+	orig := maxBaselineSBOMFile
+	maxBaselineSBOMFile = 8
+	t.Cleanup(func() { maxBaselineSBOMFile = orig })
+	const name = "spdx_manifest_custom_name.json"
+	root := mkSBOMDir(t, map[string]string{name: `{"packages":[{"name":"libc6"}]}`})
+
+	base := resolveOverlayBaseSBOM(&config.ImageTemplate{}, root)
+	if base.found || base.data != nil {
+		t.Errorf("an oversized manifest was used: found=%v, %d bytes", base.found, len(base.data))
+	}
+	if base.name != name {
+		t.Errorf("name = %q, want %q so that the manifest is replaced in place", base.name, name)
+	}
+}
+
+// With an oversized inherited SBOM and a valid external base, the complete SBOM is still
+// written under the inherited name, holds the external and the overlay packages, and is not
+// the delta only.
+func TestStageOverlaySBOMArtifacts_OversizedInheritedWithExternalBase(t *testing.T) {
+	withOverlaySBOMTempDir(t)
+	orig := maxBaselineSBOMFile
+	maxBaselineSBOMFile = 8
+	t.Cleanup(func() { maxBaselineSBOMFile = orig })
+
+	const inheritedName = "spdx_manifest_custom_name.json"
+	root := mkSBOMDir(t, map[string]string{inheritedName: `{"packages":[{"name":"bash"}]}`})
+	extPath := filepath.Join(t.TempDir(), "external.spdx.json")
+	if err := os.WriteFile(extPath, []byte(`{"packages":[{"name":"libc6","versionInfo":"2.39"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &config.ImageTemplate{Baseline: &config.Baseline{Source: &config.BaselineSource{SBOMPath: extPath}}}
+	plan := &ResolutionPlan{ToInstall: []ResolvedPackage{{Name: "tree", Version: "2.1.1", Arch: "amd64", Type: "deb"}}}
+
+	arts, err := stageOverlaySBOMArtifacts(tmpl, &BaselineInfo{PackageType: "deb"}, root, plan, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if arts.completeIsDeltaOnly {
+		t.Error("the complete SBOM is marked as the delta only")
+	}
+	if arts.embedName != inheritedName {
+		t.Errorf("complete SBOM name in the image = %q, want the inherited %q", arts.embedName, inheritedName)
+	}
+	data, err := os.ReadFile(arts.completePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(spdxNames(t, data), ",")
+	if !strings.Contains(got, "libc6") || !strings.Contains(got, "tree") || strings.Contains(got, "bash") {
+		t.Errorf("complete SBOM packages = %s, want the external base and the overlay's, not the oversized one", got)
+	}
+}
+
+// With an oversized inherited manifest and no external base, the embed replaces the manifest
+// under its own name, and the document holds only the overlay's packages and is marked as the
+// delta only, so it is not published as a complete inventory.
+func TestGenerateOverlaySBOM_OversizedInheritedWithoutExternalBase(t *testing.T) {
+	withOverlaySBOMTempDir(t)
+	orig := maxBaselineSBOMFile
+	maxBaselineSBOMFile = 8
+	t.Cleanup(func() { maxBaselineSBOMFile = orig })
+	rec := &copyRecorder{}
+	stubShell(t, rec)
+
+	const inheritedName = "spdx_manifest_custom_name.json"
+	root := mkSBOMDir(t, map[string]string{inheritedName: `{"packages":[{"name":"bash"}]}`})
+	plan := &ResolutionPlan{ToInstall: []ResolvedPackage{{Name: "tree", Version: "2.1.1", Arch: "amd64", Type: "deb"}}}
+
+	defaultName := manifest.DefaultSPDXFile
+	arts, err := generateOverlaySBOM(&config.ImageTemplate{}, &BaselineInfo{PackageType: "deb"}, root, plan, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(arts.release)
+	if manifest.DefaultSPDXFile != defaultName {
+		t.Errorf("the shared default SBOM name was changed to %q", manifest.DefaultSPDXFile)
+	}
+	if !arts.completeIsDeltaOnly {
+		t.Error("completeIsDeltaOnly must be true: the oversized inventory was not merged")
+	}
+	if arts.embedName != inheritedName {
+		t.Errorf("complete SBOM name in the image = %q, want the inherited %q", arts.embedName, inheritedName)
+	}
+	data, err := os.ReadFile(arts.completePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := spdxNames(t, data); len(got) != 1 || got[0] != "tree" {
+		t.Errorf("complete SBOM packages = %v, want only the overlay's [tree]", got)
+	}
+	dst := filepath.Join(root, "usr", "share", "sbom", inheritedName)
+	found := false
+	for _, c := range rec.cmds {
+		if strings.HasPrefix(c, "cp ") && strings.Contains(c, shell.QuoteArg(arts.completePath)) && strings.HasSuffix(c, " "+shell.QuoteArg(dst)) {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no copy to %s among %q", dst, rec.cmds)
+	}
+}
+
+// stallingReader returns (0, nil) once before every byte after the first four.
+type stallingReader struct {
+	data    string
+	pos     int
+	stalled bool
+}
+
+func (r *stallingReader) Read(p []byte) (int, error) {
+	if r.pos >= len(r.data) {
+		return 0, io.EOF
+	}
+	if r.pos >= 4 && !r.stalled {
+		r.stalled = true
+		return 0, nil
+	}
+	n := copy(p[:1], r.data[r.pos:])
+	r.pos += n
+	return n, nil
+}
+
+// A file that shrank or grew after its size was checked is refused as a size change, not
+// returned as a short inventory.
+func TestReadExactSize(t *testing.T) {
+	got, err := readExactSize(strings.NewReader("abcd"), 4, "f")
+	if err != nil || string(got) != "abcd" {
+		t.Errorf("exact size: %q, %v", got, err)
+	}
+	if _, err := readExactSize(strings.NewReader("ab"), 4, "f"); !errors.Is(err, errBaselineFileSize) {
+		t.Errorf("shrunk file: err = %v, want errBaselineFileSize", err)
+	}
+	if _, err := readExactSize(strings.NewReader(""), 4, "f"); !errors.Is(err, errBaselineFileSize) {
+		t.Errorf("emptied file: err = %v, want errBaselineFileSize", err)
+	}
+	if _, err := readExactSize(strings.NewReader("abcde"), 4, "f"); !errors.Is(err, errBaselineFileSize) {
+		t.Errorf("grown file: err = %v, want errBaselineFileSize", err)
+	}
+	// An I/O error after the expected bytes is returned, not taken as EOF.
+	if got, err := readExactSize(io.MultiReader(strings.NewReader("abcd"), iotest.ErrReader(syscall.EIO)), 4, "f"); !errors.Is(err, syscall.EIO) || got != nil {
+		t.Errorf("I/O error after the expected bytes: %q, %v; want no data and EIO", got, err)
+	}
+	// A reader may return (0, nil) before more data: the prefix is not taken as the whole file.
+	if _, err := readExactSize(&stallingReader{data: "abcde"}, 4, "f"); !errors.Is(err, errBaselineFileSize) {
+		t.Errorf("reader that stalls before the extra byte: err = %v, want errBaselineFileSize", err)
+	}
+	// A zero-size regular file reads as empty.
+	if got, err := readExactSize(strings.NewReader(""), 0, "f"); err != nil || len(got) != 0 {
+		t.Errorf("empty file: %q, %v", got, err)
+	}
+}
+
+// A name with a control character is not taken as the SBOM, so it never reaches a log or an
+// error; a regular file beside it is still found.
+func TestPickBaselineSBOMName_SkipsANameWithAControlCharacter(t *testing.T) {
+	root := mkSBOMDir(t, map[string]string{
+		"spdx_manifest_a\n[fake log line].json": "{}",
+		"spdx_manifest_b.json":                  "{}",
+	})
+	entries, err := os.ReadDir(filepath.Join(root, "usr", "share", "sbom"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name, ok := pickBaselineSBOMName(entries); !ok || name != "spdx_manifest_b.json" {
+		t.Errorf("pickBaselineSBOMName = %q, %v; want the name without the control character", name, ok)
+	}
+}
+
+// Linux file names can be any bytes: one that is not valid UTF-8 is skipped as well.
+func TestPickBaselineSBOMName_SkipsANameThatIsNotUTF8(t *testing.T) {
+	root := mkSBOMDir(t, map[string]string{
+		"spdx_manifest_a\xff.json": "{}",
+		"spdx_manifest_b.json":     "{}",
+	})
+	entries, err := os.ReadDir(filepath.Join(root, "usr", "share", "sbom"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name, ok := pickBaselineSBOMName(entries); !ok || name != "spdx_manifest_b.json" {
+		t.Errorf("pickBaselineSBOMName = %q, %v; want the valid name", name, ok)
+	}
+}
+
+// countingEntry counts the metadata lookups made on a directory entry.
+type countingEntry struct {
+	os.DirEntry
+	n *int
+}
+
+func (c countingEntry) Info() (os.FileInfo, error) {
+	*c.n++
+	return c.DirEntry.Info()
+}
+
+// Once the best candidate is a regular spdx_manifest file, entries that cannot beat it are not
+// looked up at all.
+func TestPickBaselineSBOMName_DoesNotLookUpEntriesThatCannotWin(t *testing.T) {
+	files := map[string]string{"spdx_manifest_a.json": "{}"}
+	for i := 0; i < 50; i++ {
+		files[fmt.Sprintf("other_%02d.json", i)] = "{}"
+		files[fmt.Sprintf("spdx_manifest_z%02d.json", i)] = "{}"
+	}
+	root := mkSBOMDir(t, files)
+	entries, err := os.ReadDir(filepath.Join(root, "usr", "share", "sbom"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookups := 0
+	for i := range entries {
+		entries[i] = countingEntry{entries[i], &lookups}
+	}
+	if name, ok := pickBaselineSBOMName(entries); !ok || name != "spdx_manifest_a.json" {
+		t.Fatalf("pickBaselineSBOMName = %q, %v", name, ok)
+	}
+	// "other_*" sorts first and is a fallback, which a preferred name replaces; after
+	// spdx_manifest_a only a lookup of the first fallback and of that one file is needed.
+	if lookups > 2 {
+		t.Errorf("%d metadata lookups for 101 candidates, want at most 2", lookups)
 	}
 }

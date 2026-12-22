@@ -24,12 +24,14 @@ For a conceptual overview of how templates fit into the build pipeline, see
     - [WSL-Compatible Images](#wsl-compatible-images)
     - [`baseline`](#baseline)
       - [`baseline.source`](#baselinesource)
+        - [ISO baselines](#iso-baselines)
         - [SBOM generation (overlay mode)](#sbom-generation-overlay-mode)
     - [`overlayPolicy`](#overlaypolicy)
     - [`disk`](#disk)
       - [`disk.artifacts[]`](#diskartifacts)
       - [`disk.partitions[]`](#diskpartitions)
     - [`packageRepositories`](#packagerepositories)
+      - [`packageRepositories[].downloads`](#packagerepositoriesdownloads)
     - [`systemConfig`](#systemconfig)
       - [`systemConfig.kernel`](#systemconfigkernel)
       - [`systemConfig.bootloader`](#systemconfigbootloader)
@@ -48,6 +50,7 @@ For a conceptual overview of how templates fit into the build pipeline, see
       - [`systemConfig.oepInstaller`](#systemconfigoepinstaller)
     - [Fields ICT Writes](#fields-ict-writes)
   - [Template Merge Behavior](#template-merge-behavior)
+    - [Merging downloads](#merging-downloads)
   - [Template Extends (Inheritance)](#template-extends-inheritance)
     - [Syntax](#syntax)
     - [Merge Behavior in a Chain](#merge-behavior-in-a-chain)
@@ -271,7 +274,8 @@ place**.
 |-------|------|----------|-------------|
 | `path` | string | one of `path`/`url` | Local filesystem path to the baseline image (no URI scheme) |
 | `url` | string | one of `path`/`url` | `https://` URL of the baseline image; downloaded over TLS before the overlay runs (plain `http` is rejected) |
-| `format` | string | No | Baseline image format: `raw`, `qcow2`, `vhd` or `vhdx` (default `raw`). Non-raw formats are converted to RAW before the overlay runs |
+| `format` | string | No | Baseline format: `raw`, `qcow2`, `vhd`, `vhdx` or `iso` (default `raw`). `qcow2`, `vhd` and `vhdx` are converted to RAW before the overlay runs. `iso` overlays an Ubuntu installer ISO and writes an ISO; see [ISO baselines](#iso-baselines) |
+| `sha256` | string | `iso` with `url` | `iso` only: the expected SHA-256 of the ISO (64 hex digits), checked after a download and before a local file is used. A build fails when it differs. **Required when `url` is set** (the template fails validation without it); optional for a local `path` |
 | `sbomPath` | string | No | Local filesystem path (no URI scheme) to an externally-supplied SPDX SBOM (JSON) describing the baseline image. Defaults to unset. See [SBOM generation](#sbom-generation-overlay-mode) below |
 
 ```yaml
@@ -285,6 +289,196 @@ baseline:
     sbomPath: /path/to/ubuntu-24.04-base.spdx.json
 ```
 
+##### ISO baselines
+
+`baseline.source.format: iso` overlays an Ubuntu installer ISO and writes an ISO. It
+requires `target.imageType: iso` and `target.os: ubuntu`; an ISO output in turn
+requires an ISO baseline. The ISO is never modified: a local file is read in place
+(when it carries a `sha256`, it is copied into the workspace and checked there, so what
+is built is what was checked), and a downloaded one is kept in the workspace and reused
+while its `sha256` matches.
+
+> **Trust the ISO.** The build runs programs from the ISO as root in a plain chroot,
+> which isolates paths but is not a sandbox, so only overlay media you trust. A
+> downloaded ISO therefore **must** carry `baseline.source.sha256`: the template
+> fails `validate` and `build` without it. Take the value from the vendor (for
+> Ubuntu, the `SHA256SUMS` file next to the ISO). For a local `path` the image
+> owner is responsible for where the file came from; a `sha256` is still checked
+> when it is set. Build in a disposable VM or CI runner, not on a shared host.
+
+```yaml
+target:
+  os: ubuntu
+  dist: ubuntu26
+  arch: x86_64
+  imageType: iso
+
+baseline:
+  mode: overlay
+  source:
+    url: https://releases.ubuntu.com/26.04.1/ubuntu-26.04.1-desktop-amd64.iso
+    sha256: <sha256 of the ISO>
+    format: iso
+
+image:
+  name: ubuntu26-iso-overlay
+  version: "26.04.1"
+
+systemConfig:
+  packages:
+    - hello
+
+overlayPolicy:
+  packageOperation: additive-and-upgrade
+  iso:
+    packageMode: pool
+    layerName: ict
+```
+
+To replace the stock kernel as well, add `overlayPolicy.replaceKernel` and the
+`packageRepositories` entry of the repository that publishes the kernel package: the
+Ubuntu archives alone do not carry a kernel such as `linux-image-7.3-intel`.
+
+How it works, in short: the ISO's root filesystem layers are mounted read-only
+under an overlayfs, the usual overlay steps run on that root, and what they change
+becomes one more squashfs layer. The packages the template asks for (and their
+dependencies) are **not installed into that root**: they are added to the ISO's
+package pool, a signed apt repository on the media, and the installer installs them
+from there, offline, when it runs. A new default installer source and an
+`autoinstall.yaml` select the layer, the kernel and the packages. See
+[the ADR](../../architecture-decision-record/adr-overlay-iso.md) for the design.
+
+What an ISO overlay does differently from a disk-image overlay:
+
+- **Packages** reach the installed system through the pool, pinned by exact
+  version in `autoinstall.yaml`. `systemConfig.configurations` run in the live
+  layer and cannot see packages that the installer installs later.
+- **`replaceKernel`** removes the stock kernel family from the installed system and
+  makes the replacement the installer's kernel. The stock kernel's files remain on
+  the media in the base layers. `replaceKernel.enableExtraModules` is rejected: the
+  installer builds the installed system's initramfs.
+- **`kernelCmdline` and `grubDefault`** are written as a GRUB drop-in,
+  `/etc/default/grub.d/99-ict-overlay.cfg`, that the installed system reads. The
+  live session's boot entries are unchanged, and so is its kernel.
+- **Rejected for an ISO:** `disk.maxSize` (there is no disk), any `format` other
+  than `iso` with `imageType: iso`, `systemConfig.dkms.enabled: true`
+  (see **No DKMS support** below), and `systemConfig.configurations` entries with
+  `stage: post-bootloader` (the installer creates the bootloader on the target). `image-composer-tool validate` and `build` stop
+  with an error that names the setting.
+- **No DKMS support.** The overlay ISO flow does not build DKMS kernel modules.
+  `systemConfig.dkms` runs only for RAW builds, and an ISO build rejects it instead
+  of ignoring it. A DKMS source package listed in `packages` would be built by the
+  installer on the target, in a chroot that reports the live session's kernel, not
+  the new one, and nothing would check the result at build time. If a platform needs
+  an out-of-tree module with an overlay ISO, supply it as a prebuilt kernel module
+  package for the exact kernel in the overlay (for example through
+  `packageRepositories[].downloads`), or build it with `stage: kernel-modules` (next item).
+- **Building kernel modules.** The overlay root has no kernel to build against. Mark the
+  build command `stage: kernel-modules`:
+
+  ```yaml
+  systemConfig:
+    packages:
+      - linux-image-7.3-intel
+      - linux-intel-headers-7.3-intel
+    configurations:
+      - cmd: |
+          set -euo pipefail
+          cd /usr/local/vendor/driver
+          make clean
+          make KDIR=/lib/modules/$KERNEL_VERSION/build
+          install -D -m 0644 driver.ko /lib/modules/$KERNEL_VERSION/extra/driver.ko
+        stage: kernel-modules
+  ```
+
+  The build installs the template's packages in a throwaway copy of the overlay root and
+  runs the command once for each kernel installed there, with `KERNEL_VERSION` set. Only
+  the files left in `/lib/modules/$KERNEL_VERSION/extra` reach the image, and `depmod`
+  indexes them. The command sees the earlier stages' files and the additional files, not
+  the deployment-site proxy. It runs for every kernel in the plan, so test `$KERNEL_VERSION`
+  for a module of one kernel only, and use `set -euo pipefail` and `make clean` as above, or
+  a failed build installs the previous kernel's module. The modules are not signed.
+- **Downgrades:** `overlayPolicy.allowDowngrade` works as for other overlays (exact
+  `name_version` pins). Because the installer cannot downgrade, those packages and the
+  new packages they need are installed in the overlay layer; they are also staged in the
+  pool, which carries the whole plan.
+  The packages are **not held**: on a system with a network repository, a later
+  `apt upgrade` installs the distribution's newer version again and undoes the
+  downgrade. To keep the older version, run `apt-mark hold <package>` (or add an
+  apt pin) in the image's own post-install or first-boot step.
+- **Checked at build time:** before the ISO is written, the build simulates the
+  installer's offline `apt-get install` of the kernel and every package pin in a
+  scratch copy of the installer's root (stage **Verify Package Pool**). A package
+  whose dependencies are not in the pool or the ISO, or that conflicts with another,
+  fails the build and the error names it, instead of failing on the target machine.
+  The check then compares the packages and versions apt would install with the plan
+  the preflight approved. Only the packages you request are pinned to an exact
+  version; apt chooses their dependencies from the pool, which also holds the ISO's
+  own packages. If apt would install a package the plan does not have, install a
+  version other than the planned one, or remove a package, the build fails and the
+  error lists them. Request such a package with an exact version in the template, or
+  drop the packages that need it. The exception is a package that the baseline ISO's own
+  `autoinstall.yaml` asks for (see below): what it pulls in is allowed even when the plan
+  does not have it, but a package the plan names, or the layer installed, must still
+  come at its planned version and architecture. Nothing is installed by this check.
+- **Only the overlay's source is offered.** The installer's "Choose the type of
+  installation" screen lists just the overlay's source (for example "Ubuntu Server
+  (ict)"), not the ISO's other sources, which have no overlay layer. See
+  [Choosing the base source](#choosing-the-base-source).
+- **Not carried over:** the original's other language layers and its enhanced
+  secure-boot variations. The overlay's installer source is one variation on the
+  English layer (or `no-languages`).
+- **A baseline that already has `/autoinstall.yaml` stays as it is.** An unattended
+  baseline ISO stays unattended: the build keeps every setting in the file (identity,
+  storage, network, locale, `late-commands`, `interactive-sections`) and only sets the
+  overlay's source, kernel and packages in it. The baseline's `source.id` is replaced
+  by the overlay's source (its other source settings stay), a replacement kernel
+  replaces the baseline's `kernel` choice, and the overlay's packages are added to the
+  baseline's `packages` list (an overlay entry replaces a baseline entry of the same
+  package name, also when the source already has the package; a baseline request for a
+  package the kernel replacement removes, such as `linux-generic`, is dropped). The baseline's own `packages` are installed from the media's pool too,
+  so they must be in it; the pool check installs them first, in the file's order,
+  and then the overlay's, as the installer does. A file that nests its settings under a top-level `autoinstall:`
+  mapping is merged inside that mapping. A file the build cannot read or merge fails the build:
+  a link to a file that is not on the media, repeated keys, YAML aliases and merge keys.
+- **Without a baseline `autoinstall.yaml`**, the installer asks for what the overlay's
+  file does not set (language,
+  user, disk) and waits on "Ready to install". On the **live-server** ISO the build
+  marks every section interactive (`interactive-sections: ["*"]`), because the
+  server installer otherwise treats the file as a complete unattended config and
+  stops with "neither identity nor user-data provided". The overlay's source is
+  preselected on the installer's source screen ("Ubuntu Server (ict)").
+- **Validated on** Ubuntu 24.04.5, 26.04 and 26.04.1 desktop and live-server (24.04.5
+  and later; the 24.04 desktop run used the 24.04.5.1 ISO); any Ubuntu ISO whose
+  default installer source is `fsimage-layered` should work. Official flavours are
+  not tested. The ISO can be a local `path` or an https `url`.
+- **Output:** `<image.name>-<version>.iso` in the build directory, with
+  `.delta.spdx.json` beside it (and `.complete.spdx.json` when a base SBOM exists).
+  `version` is `image.version`, else the ISO's `VERSION_ID`.
+
+###### Choosing the base source
+
+An installer ISO offers several ready-made systems ("sources") on its first screen:
+for example **Ubuntu Desktop (minimized)** and **Ubuntu Desktop**, or **Ubuntu
+Server** and **Ubuntu Server (minimized)**. The overlay is built on one of them. By
+default that is the ISO's default source. To build on another one, set its id:
+
+```yaml
+overlayPolicy:
+  iso:
+    source: ubuntu-desktop    # the full desktop, instead of ubuntu-desktop-minimal
+```
+
+The ids are the `id:` fields in the ISO's `casper/install-sources.yaml`; if the id is
+wrong, the build fails and lists the ones the ISO offers. The source must be of type
+`fsimage-layered`: a plain `fsimage` source (the server ISO's "minimized" one) cannot
+be a base. The output ISO lists only the overlay's own source. Build one ISO per base
+source.
+
+The build needs root and these host tools: `xorriso`, `mksquashfs` (package
+`squashfs-tools`), `gpg` and `dpkg-deb`. Run it as `sudo -E` when a download
+needs a token from the environment.
+
 ##### SBOM generation (overlay mode)
 
 An overlay build emits SPDX SBOM sidecar files into the build output directory,
@@ -294,6 +488,11 @@ alongside the emitted image (`<image-name>-<version>.raw`):
 |----------|------|----------|
 | **Delta SBOM** | `<image-name>-<version>.delta.spdx.json` | Always emitted. Only the overlay-induced package changes — the packages the overlay added and, in `additive-and-upgrade` mode, upgraded. |
 | **Complete SBOM** | `<image-name>-<version>.complete.spdx.json` | Emitted only when a base SBOM is available (see below). The full final image inventory — the baseline packages plus the overlay result. When no base SBOM exists the complete document would be identical to the delta, so this sidecar is skipped. |
+
+An ISO overlay writes the same sidecar names next to the ISO. The names carry no
+image format, so a disk image and an ISO built with the same image name and version
+share them and the later build replaces the earlier one's; give them different
+names or versions.
 
 Both are SPDX 2.3 JSON, the same format the standalone SBOM/inspect tooling uses.
 The **complete** SBOM is also embedded inside the image at `/usr/share/sbom`
@@ -308,16 +507,32 @@ base is used follows this order:
 2. **`sbomPath` unset** — the SBOM the baseline image itself carries at
    `/usr/share/sbom` is used as the base and combined with the delta.
 3. **No base SBOM available** — `sbomPath` is unset or the file is
-   absent/unreadable/malformed **and** the baseline image embeds no SBOM — then
+   absent/unreadable/malformed **and** the baseline image has no usable embedded SBOM
+   (none, or only files the build does not accept, such as a non-regular file or
+   a name that is not valid UTF-8) — then
    there is no full inventory to build, so the **complete** sidecar is skipped
    (it would be identical to the delta) while the in-image `/usr/share/sbom`
-   manifest and the **delta** sidecar are still written. This is never an error:
-   the build succeeds.
+   manifest and the **delta** sidecar are still written. A missing base SBOM is
+   never an error by itself: the build succeeds.
 
 A missing or malformed `sbomPath` falls back to the baseline-embedded SBOM (then
 to delta-only); it does not fail the build. Omitting `sbomPath` entirely
 preserves the pre-existing base-resolution behavior. This applies to every
 overlay-capable provider (Ubuntu and Debian).
+
+An inherited SBOM larger than 256 MiB, or one whose size changes while it is read, is not used. It keeps its file name, so the new
+inventory still replaces it in place; the complete SBOM is then built on a valid
+`sbomPath` when there is one, and otherwise only the delta is embedded and the
+complete sidecar is skipped, as in item 3 above.
+
+The baseline's SBOM files are handled as untrusted input (these checks do not sandbox
+the build). When it picks the inherited SBOM, discovery skips symlinks, named pipes,
+sockets and devices in `/usr/share/sbom`, and files whose names contain a
+non-printable character or are not valid UTF-8; only a regular file is taken. The
+hard-link check is made only when the complete SBOM is embedded: the build stops with an
+error when the file it is embedded as already exists in the image and is not a regular
+file or has more than one hard link. This holds for the delta-only fallback too, and for
+disk and ISO overlays alike.
 
 To diff these artifacts against the baseline — the overlay RAW vs the baseline
 RAW, or the complete SBOM vs the baseline SBOM — see
@@ -464,6 +679,7 @@ top-level peer of `baseline` and may **only** be set when `baseline.mode` is
 | `grubDefault` | string | No | — | Optional `GRUB_DEFAULT` override (pins the default boot menu entry, e.g. the Ubuntu submenu path `Advanced options for Ubuntu>Ubuntu, with Linux <ver>`). Only applied on a GRUB2 baseline. Same character restrictions as `kernelCmdline` |
 | `allowPackageRemoval` | boolean | No | `false` (default), `true` | Permit removing a baseline package that a to-install package conflicts with (e.g. installing `dracut`, which conflicts with `initramfs-tools`). When `false` (the default) such a conflict fails the build; when `true`, the conflicting baseline package is removed before install. **Only valid with `packageOperation: additive-and-upgrade`** — removal is more invasive than an in-place upgrade, so it is rejected under the default `additive-only`. Bootloader and bootable-kernel packages are never removed regardless of this flag (to swap the kernel, use `replaceKernel`) |
 | `replaceKernel` | object | No | `{ package: <name>, additionalPackages: [...], enableExtraModules: <string>, version: <string> }` | Replace the baseline kernel: install the named kernel package (plus any `additionalPackages`, e.g. the matching headers) and remove the baseline kernel family (image + meta + modules + headers) so the image ships **only** the new kernel, then regenerate the GRUB menu to default to it. The ESP and bootloader binary are never touched (no `grub-install`, no Secure Boot re-signing). **Only valid with `packageOperation: additive-and-upgrade`**; does **not** require `allowPackageRemoval` (it self-authorizes its own kernel-family removals). See the note below |
+| `iso` | object | No | `{ packageMode: pool, layerName: <name>, source: <id> }` | Only with an [ISO baseline](#iso-baselines). `packageMode` is `pool` (the default and only mode). `layerName` (default `ict`; lower-case letters, digits and `-`, no dots) is the suffix of the delta layer the overlay adds to the installer's layer stack. `source` is the id of the installer source to build on, as listed in the ISO's `casper/install-sources.yaml` (default: the ISO's default source; see [Choosing the base source](#choosing-the-base-source)) |
 
 > **`additive-and-upgrade` scope.** Upgrades apply only to the package set: a
 > package already installed in the baseline may be replaced by a newer version
@@ -606,7 +822,13 @@ plus `allowPackageRemoval: true`) to it.
 >    authorized only by a valid explicit kernel replacement;
 > 4. the GRUB config is regenerated so the removed kernel's menu entry is dropped
 >    and `GRUB_DEFAULT` points at the new kernel (auto-pinned to `"0"` when you do
->    not set `grubDefault` explicitly).
+>    not set `grubDefault` explicitly). On Ubuntu and Debian, a `grubDefault` that is a
+>    menu entry title that contains a kernel release (a version such as `7.3-intel`)
+>    must mention the release of a kernel the build installs (for example `7.3-intel`
+>    for `linux-image-7.3-intel`); otherwise GRUB would ignore it and boot its own
+>    default, so preflight fails. Numeric values, `saved` and titles without a
+>    release (such as `Ubuntu`) are not checked, and neither is a build whose
+>    installed kernel packages do not carry a readable release in their names.
 >
 > `enableExtraModules` (space-separated driver modules, e.g. `"intel_vpu uas"`)
 > mirrors `systemConfig.kernel.enableExtraModules` but is scoped to the
@@ -629,7 +851,8 @@ plus `allowPackageRemoval: true`) to it.
 > removed kernel's modules/headers) the build fails **closed** unless you *also*
 > enable `allowPackageRemoval`. A `replaceKernel` set on a non-GRUB2 baseline
 > (including a UKI baseline) is a hard error, raised at preflight before any
-> package is installed or removed. Userspace kernel-adjacent packages
+> package is installed or removed; an ISO overlay regenerates no GRUB
+> configuration, so this requirement applies to disk overlays only. Userspace kernel-adjacent packages
 > (`linux-libc-dev`, `linux-tools-common`, rpm `kernel-headers`/`kernel-devel`) are
 > **not** removed.
 
@@ -826,9 +1049,10 @@ Optional list of additional package repositories beyond the OS base repos.
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `codename` | string | **Yes** | Repository identifier (e.g., `company-internal`) |
-| `url` | string | One of `url`, `path`, `packages` | Repository base URL (must be a valid URI) |
-| `path` | string | One of `url`, `path`, `packages` | Absolute local directory of a file-based repository |
-| `packages` | string[] | One of `url`, `path`, `packages` | Files that populate the local repository `path`: `https://` URLs (downloaded), local directories (every `.deb`/`.rpm` inside is copied), or local files (`.deb`, `.rpm`, `.tar`, `.tar.gz`, `.zip`; archives are extracted) |
+| `url` | string | One of `url`, `path`, `packages`, `downloads` | Repository base URL (must be a valid URI) |
+| `path` | string | One of `url`, `path`, `packages`, `downloads` | Absolute local directory of a file-based repository |
+| `packages` | string[] | One of `url`, `path`, `packages`, `downloads` | Files that populate the local repository `path`: `https://` URLs (downloaded), local directories (every `.deb`/`.rpm` inside is copied), or local files (`.deb`, `.rpm`, `.tar`, `.tar.gz`, `.zip`; archives are extracted) |
+| `downloads` | download[] | One of `url`, `path`, `packages`, `downloads` | Pinned `.deb` files (or `.tar`, `.tar.gz`, `.tgz`, `.zip` archives of `.deb` files) that are in no apt repository. Each entry needs an `https://` `url` and the `sha256` the file must have, and may set `tokenEnv` (name of an environment variable holding a bearer token, sent only to the host of the URL), `headers` (extra request headers; `Authorization`, `Host`, `Cookie` and `Content-Length` are refused) and `caCert` (absolute path of one more CA certificate to trust). Deb-family targets only; a template for an rpm target is rejected. See [`downloads`](#packagerepositoriesdownloads) |
 | `insecureSkipVerify` | bool | No | Skip TLS certificate verification when downloading `packages` URLs (default `false`; insecure) |
 | `pkey` | string | `pkey` or `pkeys` | GPG key: an `http://` or `https://` URL, an absolute file path (Debian-family builds only), or `[trusted=yes]` to skip verification |
 | `pkeys` | string[] | `pkey` or `pkeys` | Several GPG key URLs (`http://` or `https://`), as an alternative to `pkey`. RPM builds only; Debian-family builds read only `pkey` |
@@ -846,7 +1070,50 @@ packageRepositories:
   - codename: "dev-tools"
     url: "https://dev.example.com/repo"
     pkey: "[trusted=yes]"
+  - codename: "dev-drops"
+    path: "/tmp/dev-drops"
+    pkey: "[trusted=yes]"
+    downloads:
+      - url: "https://artifacts.example.com/drops/mytool_1.2.3_amd64.deb"
+        sha256: "0f343b0931126a20f133d67c2b018a3b0f9ee8b7b63ec5a0b3a5ebb6d7a2c1d4"
+        tokenEnv: "ARTIFACTS_TOKEN"
 ```
+
+##### `packageRepositories[].downloads`
+
+For developmental builds that are not published in an apt repository. Each entry is
+downloaded over https, checked against its SHA-256, and added to a local repository
+that dependency resolution then uses like any other repository. A `.deb` is added
+as it is; an archive (`.tar`, `.tar.gz`, `.tgz`, `.zip`) has its `.deb` files
+extracted (use `allowPackages` to keep only some of them). Apt repositories remain
+the normal way to supply packages.
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `url` | string | **Yes** | `https://` location. The file name is the last segment of the path; the query string is sent but never logged |
+| `sha256` | string | **Yes** | SHA-256 the file must have. The build fails, and the file is deleted, when it differs |
+| `tokenEnv` | string | No | Name of an environment variable that holds a bearer token, sent as `Authorization: Bearer <value>`. The build fails when the variable is not set (with `sudo`, run it as `sudo -E`). The token is never written to a template, a log or an error message |
+| `headers` | map | No | Extra request headers, for example `Accept: application/vnd.github.raw`. `Authorization`, `Host`, `Cookie` and `Content-Length` cannot be set here |
+| `caCert` | string | No | Absolute path of a PEM file with one more certificate authority to trust for this download, for servers that use a private CA. There is no option to skip certificate checks for `downloads` |
+
+```yaml
+packageRepositories:
+  - codename: dev
+    pkey: "[trusted=yes]"
+    priority: 1001
+    downloads:
+      - url: https://api.github.com/repos/example/galaxy/contents/umd/libva2_2.24.1_amd64.deb?ref=8b6dad7
+        sha256: b0854dbe22a14fd1f6ade6022e901303c382d4bfc58b3915a9d4a93b9fa5d63a
+        tokenEnv: GALAXY_TOKEN
+        headers:
+          Accept: application/vnd.github.raw
+```
+
+Name the packages in `systemConfig.packages` as usual; a package from a local
+repository is resolved and listed in the SBOM like any other. A repository entry is
+either remote (`url`, with none of the others) or local: `path` or `packages` (one of
+them), optionally with `downloads` added to it, or `downloads` alone. Use a second
+entry to combine a remote repository with local files.
 
 For Debian-based (APT) repositories, the tool auto-detects whether the repo
 publishes a classic split `Release` + detached `Release.gpg` pair or a
@@ -1198,7 +1465,8 @@ Copy host files into the image at build time.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `local` | string | Source path on the host (absolute, or relative to template directory) |
+| `local` | string | Source path on the host (absolute, or relative to template directory). Set either `local` or `download`, not both |
+| `download` | object | Overlay builds only: fetch the file at build time instead of reading `local`. `url` (`https://` only) and `sha256` are required; `tokenEnv` (environment variable holding a bearer token, sent only to the host of the URL), `headers` (`Authorization`, `Host`, `Cookie` and `Content-Length` are refused) and `caCert` (absolute path of one more CA certificate) are optional. `unpack` extracts a `.tar`, `.tar.gz` or `.tgz` download into the directory `final` (`path`: a member of the archive, `stripComponents`: 0 to 16 leading elements to drop). `final` must be an absolute path |
 | `final` | string | Destination path inside the image |
 | `stage` | string | Overlay-only. When to copy the file relative to initramfs/boot regeneration: `""` (default) copies at the end of the build, after regeneration; `pre-initramfs` copies **before** boot/initramfs regeneration so the generator can consume it. Ignored by create-mode builds |
 
@@ -1215,6 +1483,51 @@ systemConfig:
       final: /usr/lib/dracut/dracut.conf.d/90-custom.conf
       stage: pre-initramfs
 ```
+
+In overlay builds the destination of every entry, local or downloaded, is resolved
+inside the image, following the image's own symlinks (on Ubuntu `/lib` is a link to
+`usr/lib`) and never leaving it, so a template that writes to `/lib/...` works in
+both raw and overlay mode. A file already at the destination that is a symlink is
+replaced, not written through.
+
+Two entries of one stage may not write the same place when one of them is a
+download and the other a local file, because downloads are applied after the local
+files of the stage.
+
+Overlay builds can also download a file, with the same pinning as package downloads.
+A downloaded file is placed with mode `0644`.
+
+```yaml
+systemConfig:
+  additionalFiles:
+    - final: /usr/lib/firmware/intel/sof-ace-tplg/sof-nvl.tplg
+      download:
+        url: https://example.com/fw/sof-nvl.tplg
+        sha256: 478b55ae8f2f0ce1babc3c2caabce2952fad0392134e1ea528b21cd5abfdfe55
+    # Extract part of an archive: keep only ucm2/ and drop the top directory.
+    - final: /usr/share/alsa
+      download:
+        url: https://example.com/alsa-ucm-conf-1.2.15.3.tar.gz
+        sha256: 30955687f3b17d8b257983a546bedb08448df236a3293cdb459492de8e6fb81a
+        unpack:
+          path: alsa-ucm-conf-1.2.15.3/ucm2
+          stripComponents: 1
+```
+
+`unpack.path` is matched against the names in the archive before `stripComponents`
+leading elements are dropped, as with `tar --strip-components`. Entries that leave
+the destination, hard links, device nodes and links that point outside the unpacked
+directory (also through a chain of links) fail the build, and no entry is written
+through a link the archive created. Files and directories keep the permission
+bits of the archive (a `0600` file stays `0600`); the setuid, setgid and sticky
+bits are dropped, a directory always keeps `rwx` for its owner, and a directory the
+archive only names files under is created as `0755`. The archive is unpacked into an empty scratch
+directory and merged into the image without changing the mode of a directory that
+is already there. A link in the archive that goes up (`..`) from a name that is not
+in the archive is refused, because the image could hold a link of that name. A
+directory of the archive cannot replace a link of the image (on a merged-`/usr`
+Ubuntu, `/lib`): put such an archive's files under `/usr/lib` or set `final` to the
+directory below the link. Create-mode builds reject `download`.
 
 > **Generated files (create mode):** a build fails if an entry installs to a file
 > that an enabled provisioning setting writes after the files are copied, since
@@ -1248,9 +1561,9 @@ Shell commands executed inside the chroot of the image being built.
 | Field | Type | Description |
 |-------|------|-------------|
 | `cmd` | string | Shell command to execute. Required. |
-| `stage` | string | When to run the command: `""` (default) or `post-bootloader`. |
+| `stage` | string | When to run the command: `""` (default), `post-bootloader` or `kernel-modules`. |
 
-`stage` accepts only those two values, and an entry with any other key, or without `cmd`, is
+`stage` accepts only those values, and an entry with any other key, or without `cmd`, is
 rejected when the template is loaded.
 
 - **default (no `stage`)**: the command runs with the system configuration, after the packages are
@@ -1262,8 +1575,11 @@ rejected when the template is loaded.
 - Commands of one stage run in the order they are listed.
 - `post-bootloader` is rejected with the `systemd-boot` bootloader (its initramfs and EFI bootloader
   are built later, in the UKI step) and in rootfs and initrd builds (they install no bootloader).
-- Overlay builds run `post-bootloader` commands after the GRUB configuration is regenerated and the
-  additional files are copied.
+- Overlay builds of a disk image run `post-bootloader` commands after the GRUB configuration is
+  regenerated and the additional files are copied. An ISO overlay (`baseline.source.format: iso`)
+  rejects `post-bootloader`, because the installer creates the bootloader later, on the target;
+  run the command in the default stage instead.
+- **`stage: kernel-modules`** is only for an ISO overlay, and any other build rejects it; see [ISO baselines](#iso-baselines).
 - `configurations[].stage` is a different key from `additionalFiles[].stage` (`pre-initramfs`).
 
 ```yaml
@@ -1699,14 +2015,46 @@ follow different strategies:
 | `systemConfig.bootloader` | User overrides individual fields if non-empty |
 | `systemConfig.network` | User overrides `backend` if non-empty; `interfaces` replaced when provided |
 | `systemConfig.users` | Merged by `name` - same-name users merged field-by-field; new users appended |
-| `systemConfig.additionalFiles` | Merged by `final` path - same destination overrides; new files appended |
+| `systemConfig.additionalFiles` | Merged by `final` path - same destination overrides in place; new files appended (see [Merging downloads](#merging-downloads)) |
 | `systemConfig.configurations` | **Additive** - user commands appended after defaults |
 | `systemConfig.immutability` | Merged only if user explicitly provides the section |
 | `systemConfig.fde` | Merged only if user explicitly provides the section |
 | `systemConfig.dkms` | Merged only if user explicitly provides the section (see [`systemConfig.dkms`](#systemconfigdkms)) |
 | `systemConfig.proxy`, `.cloudInit`, `.aptPolicy`, `.oepInstaller` | User section replaces the default's as a whole when provided |
 | `systemConfig.provisioning` | `scripts` merged by `name` (a same-name script replaces the inherited one as a whole); `beforeLogin` overrides when set |
-| `packageRepositories` | Merged by `codename` - same codename overrides; new repos appended |
+| `packageRepositories` | Merged by `codename` - same codename overrides; new repos appended (see [Merging downloads](#merging-downloads)) |
+
+### Merging downloads
+
+The order of `systemConfig.additionalFiles` is stable, and it matters for
+downloads, because an archive unpacked later can overwrite files of one unpacked
+earlier. The order follows the layers: the parent's entries first, in the order the
+parent lists them, then the child's.
+
+- A child **local file** with the same `final` as an inherited entry replaces it and
+  takes its place; one with a new `final` is appended.
+- A child's **downloads** stay together, in the order the child lists them, even when
+  their destinations interleave or one is inside another (`/opt/vendor`,
+  `/opt/vendor/subdir`, `/opt/vendor`). They replace every inherited entry whose
+  `final` they name, and the run takes the place of the first replaced entry (after
+  the parent's entries when none is replaced).
+- An inherited entry that the child does not replace keeps its position. When it comes
+  after the run, it is applied after the child's archives, so an inherited archive
+  that unpacks into a directory *below* the child's destination can overwrite files
+  the child's archive unpacked there. To keep the child's files, give the child's
+  entries the same `final` as the parent's, or use different destinations.
+
+For `packageRepositories`, the repository is the one with the same `codename`, `url`
+and `path`. A child entry that sets `downloads` replaces the parent's `downloads`
+list as a whole, as `packages` does; one that sets none keeps the parent's. To add a
+download to an inherited list, repeat the inherited entries in the child, or put the
+new download in a repository entry of its own.
+
+The restrictions on downloads are checked on each layer and again on the folded
+template: `download` in `additionalFiles` needs `baseline.mode: overlay`, which a layer
+can inherit, and repository `downloads` need a deb `target.os`. All layers of a chain
+must have the same `target`, so a layer cannot move inherited repositories to an rpm
+distribution. `validate`, `resolve` and `build` all check the folded template.
 
 ## Template Extends (Inheritance)
 
@@ -1758,13 +2106,12 @@ above](#template-merge-behavior) apply at every level of an `extends`
 chain. Because `MergeConfigurations(child, parent)` is a pure function of
 two inputs, applying it iteratively as a fold produces the same set of
 merged fields at any depth: if the merge is deterministic for two
-layers, it is deterministic for N. Note that the ordering of slice
-entries merged by key (`systemConfig.users` by name, and
-`systemConfig.additionalFiles` by destination path) is not guaranteed to
-be stable across runs — the merge implementation uses a map to
-deduplicate keys, so the emitted slice order for those two fields may
-vary. Every other field's ordering is stable. The table below lists the
-full behavior across a chain:
+layers, it is deterministic for N. Note that the ordering of `systemConfig.users`
+(merged by name) is not guaranteed to be stable across runs — the merge
+implementation uses a map to deduplicate keys, so the emitted order may vary.
+The order of `systemConfig.additionalFiles` is stable (see [Merging
+downloads](#merging-downloads)), as is every other field's. The table below
+lists the full behavior across a chain:
 
 | Section | Rule (chain semantics) |
 |---------|------------------------|
@@ -1775,7 +2122,7 @@ full behavior across a chain:
 | `systemConfig.name` / `.description` / `.hostname` / `.initramfs.template` | Non-empty child overrides |
 | `systemConfig.packages` | **Additive union, deduplicated**; each level's packages are appended in chain order and de-duplicated, so a child cannot remove a parent's package. Where a child lists a package the parent also lists, one entry survives: a child pinning a version (`pkg_1.2`) replaces the parent's entry, pinned or not, in place, and a child's bare `pkg` leaves the parent's entry to decide. Glob entries (`libva*`) are deduplicated by exact string only |
 | `systemConfig.users` | Merged by `name`: same-name entries are field-level merged; new users included (slice order not guaranteed to be stable across runs) |
-| `systemConfig.additionalFiles` | Merged by `final` destination path: same target overrides; new files included (slice order not guaranteed to be stable across runs) |
+| `systemConfig.additionalFiles` | Merged by `final` destination path: same target overrides in place; new files included, in a stable order ([Merging downloads](#merging-downloads)) |
 | `systemConfig.configurations` | **Additive concat**: appended in chain order (root first, leaf last), no deduplication |
 | `systemConfig.kernel` | Per-field override: `version`, `cmdline`, `packages`, `enableExtraModules` |
 | `systemConfig.bootloader` | Per-field override: `bootType`, `provider`, `bootEntryPolicy`, `timeoutSec` (a child's `timeoutSec: 0` overrides) |
@@ -1785,7 +2132,7 @@ full behavior across a chain:
 | `systemConfig.proxy`, `.cloudInit`, `.aptPolicy`, `.oepInstaller` | Replaced as a whole by the child's section when it provides one |
 | `systemConfig.provisioning` | `scripts` accumulate; a child script with an inherited `name` replaces it as a whole. `beforeLogin` overrides when set |
 | `metadata` | **Not inherited**: each level has only the block it declares |
-| `packageRepositories` | Merged by `codename`: same codename overrides; new codenames appended |
+| `packageRepositories` | Merged by `codename`: same codename overrides; new codenames appended. A child's `downloads` list replaces the parent's as a whole ([Merging downloads](#merging-downloads)) |
 | `extends` | **Stripped from the final merged output** — it is a build-time directive, not part of the built template |
 
 The rules quoted above are the exact per-field strategies enforced by

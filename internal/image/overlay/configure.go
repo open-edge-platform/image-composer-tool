@@ -66,17 +66,30 @@ func runOverlayConfigurationStage(template *config.ImageTemplate, rootMount, sta
 		return fmt.Errorf("overlay configure: baseline root mount path cannot be empty")
 	}
 
-	var configs []config.ConfigurationInfo
+	var cmds []string
 	for _, configInfo := range template.GetConfigurationInfo() {
 		switch configInfo.Stage {
-		case config.ConfigurationStageDefault, config.ConfigurationStagePostBootloader:
+		case config.ConfigurationStageDefault, config.ConfigurationStagePostBootloader, config.ConfigurationStageKernelModules:
 		default:
 			// The schema rejects this when a template is loaded; a template built another way
 			// must not have a command silently skipped.
 			return fmt.Errorf("overlay configure: unknown configurations stage %q for command %s", configInfo.Stage, configInfo.Cmd)
 		}
 		if configInfo.Stage == stage {
-			configs = append(configs, configInfo)
+			cmds = append(cmds, configInfo.Cmd)
+		}
+	}
+	return runChrootCommands(rootMount, cmds)
+}
+
+// runChrootCommands runs each command in a chroot of rootMount, in order, with the
+// pseudo-filesystems mounted and DNS seeded. Blank commands are skipped, and nothing is
+// mounted when there is no command.
+func runChrootCommands(rootMount string, cmds []string) (err error) {
+	var configs []string
+	for _, c := range cmds {
+		if c = strings.TrimSpace(c); c != "" {
+			configs = append(configs, c)
 		}
 	}
 	if len(configs) == 0 {
@@ -108,11 +121,7 @@ func runOverlayConfigurationStage(template *config.ImageTemplate, rootMount, sta
 	// instead, and a command that truly needs DNS surfaces its own error.
 	seedChrootDNS(rootMount)
 
-	for _, configInfo := range configs {
-		cmdStr := strings.TrimSpace(configInfo.Cmd)
-		if cmdStr == "" {
-			continue
-		}
+	for _, cmdStr := range configs {
 		// Wrap the user command in a chroot + bash -c, both rootMount and cmdStr
 		// single-quoted (shell.QuoteArg) so each reaches bash as one opaque argument —
 		// the command allowlist only validates the outer `chroot`, matching create

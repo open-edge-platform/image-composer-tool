@@ -46,8 +46,18 @@ func validateMountFlags(mountFlags string) error {
 	return nil
 }
 
+// isBlockDevicePath reports whether path is under /dev and is, or may become, a
+// block device. A path there that exists and is not a device node is a regular file
+// (an ISO in /dev/shm, for one) and is mounted as a file; a path that does not exist
+// yet is taken for a device node that udev has not created.
 func isBlockDevicePath(path string) bool {
-	return strings.HasPrefix(path, "/dev/")
+	if !strings.HasPrefix(path, "/dev/") {
+		return false
+	}
+	if info, err := os.Stat(path); err == nil && info.Mode()&os.ModeDevice == 0 {
+		return false
+	}
+	return true
 }
 
 func isBlockDeviceReady(path string) error {

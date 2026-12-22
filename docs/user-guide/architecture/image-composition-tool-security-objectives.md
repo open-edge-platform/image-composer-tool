@@ -144,7 +144,67 @@ Packages are verified before they are installed into an image:
   names are restricted to the characters RPM package names use, and are quoted
   before they reach `rpm`; `inspect` skips SBOM files whose names or paths
   contain other characters.
+* The SBOM files of an overlay build's baseline (disk image or ISO) are handled as
+  untrusted input. These checks are about SBOM file handling only; they do not sandbox
+  the build, and the baseline's programs still run as root during it. The
+  inherited SBOM is taken only from a regular file: symlinks, named pipes, sockets and
+  devices in `/usr/share/sbom`, and names with non-printable characters, are skipped, so they cannot block the build or hide
+  a regular SBOM. The build stops before copying the embedded SBOM when the path it
+  is written to already holds a file that is not a regular file or has more than one hard link.
 * Commands run in the chroot or through `sudo` log the names of the proxy
   variables they pass on, never their values, which can carry credentials. The
   output of a configuration command (`systemConfig.configurations`) is logged
   at DEBUG level when it succeeds, and is shown only when it fails.
+
+## 10. ISO Overlay and Pinned Downloads
+
+An ISO overlay changes the package pool of an installer ISO and signs it again, so
+the installed system has to trust a key that the build made. The key is an ed25519
+key generated per build in a private GPG home under the system temporary
+directory. It signs the changed `Release` file once, its public half is written
+into the overlay layer as the `Signed-By` of `cdrom.sources` (on Ubuntu 24.04, whose
+installer writes its own source without one, as
+`/etc/apt/trusted.gpg.d/ict-overlay-iso.asc`), and the private half
+is deleted when the build ends. No signing secret is stored, shared or configured.
+Anyone who has the ISO has the public key. The private half is removed when the build
+ends, so nobody can sign for the pool afterwards, but a build that is killed (SIGKILL) or
+whose cleanup fails can leave the key in its `ict-gpg-*` directory under the temporary
+directory, where it can still sign for that pool. Remove such directories before a
+persistent runner is used again.
+The original Canonical key is replaced in the layer, not removed from the ISO.
+
+Content that is not in an apt repository (`packageRepositories[].downloads` and
+`systemConfig.additionalFiles[].download`) is pinned by a required SHA-256. A
+mismatch fails the build and deletes the file. There is no option to skip
+certificate checks for these downloads; a private certificate authority is added
+for one download at a time with `caCert`. A bearer token is read from the
+environment variable named by `tokenEnv`, sent only as an `Authorization` header,
+and never appears in templates, logs or error messages, whose URLs are printed
+without their query string. The token and the custom headers go only to the host
+the download started at: a redirect to another host drops them, and a redirect to a
+URL that is not https is refused. Header names that carry credentials or framing
+(`Authorization`, `Host`, `Cookie`, `Content-Length`) cannot be set in `headers`.
+
+Archives of `additionalFiles` downloads are unpacked with each name confined under the destination: absolute
+paths, `..`, hard links, device nodes and links that leave the unpacked directory
+are refused, and the number of entries and the size of a file are capped. No entry is
+written through a link the archive created, and every link is resolved on disk after
+extraction, so a chain of links cannot lead out of the directory. The
+destination of an overlay additionalFiles entry, local or downloaded, is resolved
+with the root-confined resolver, which follows the image's own symlinks but cannot
+leave the image root.
+These guarantees are those of the `additionalFiles` extraction. The archives of a
+repository download (`packageRepositories[].downloads`) are read by a separate importer
+that takes only the regular `.deb` files and skips every other member, including
+links; it has no whole-tree link validation and no separate size cap per file.
+When the final component is itself a symlink (Ubuntu ships some firmware files that
+way), the file replaces the link and is never written through it, and
+only after its checksum has been verified; an archive is not unpacked through a link.
+
+The ISO overlay adds `dpkg-deb` and `mksquashfs` to the shell
+allowlist (`gpg`, `gpgconf`, `xorriso`, `mount` and `umount` were already there).
+Mount points and overlayfs options are checked against a strict character set
+before they are used. The overlay authenticates the re-signed package pool with a key of its own; it does not
+limit what else the installed system trusts, and repositories that are enabled there keep
+their own trust settings. Review the template's `downloads` and repositories like
+any other source of code that runs as root on the target.

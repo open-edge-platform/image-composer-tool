@@ -1,13 +1,19 @@
 package overlay
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
 	"github.com/open-edge-platform/image-composer-tool/internal/config/manifest"
@@ -16,6 +22,8 @@ import (
 	"github.com/open-edge-platform/image-composer-tool/internal/image/imageprovision"
 	"github.com/open-edge-platform/image-composer-tool/internal/ospackage"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/display"
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/file"
+	"github.com/open-edge-platform/image-composer-tool/internal/utils/runctx"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/security"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/system"
 )
@@ -119,6 +127,7 @@ var (
 	builderValidateUsersFn = ValidateOverlayUsers
 	builderResolveFn       = ResolveOverlayPackages
 	builderPreflightFn     = Preflight
+	isoPreflightFn         = PreflightISO
 	builderPrintPlanFn     = PrintPackagePlan
 	builderInstallFn       = InstallOverlayPackages
 	builderCreateUsersFn   = RunOverlayUsers
@@ -163,6 +172,11 @@ func NewBuilder(template *config.ImageTemplate) (*Builder, error) {
 func (b *Builder) Preprocess() (err error) {
 	if b.preprocessed {
 		return fmt.Errorf("overlay build: Preprocess already ran")
+	}
+	// An unset token variable or an unreadable CA file of a download is found here,
+	// before the baseline is acquired, not after the packages are installed.
+	if err := checkAdditionalDownloads(b.template); err != nil {
+		return fmt.Errorf("overlay preprocess: %w", err)
 	}
 
 	// If anything below fails, unwind the partial mount/loop state immediately so
@@ -527,7 +541,7 @@ func (b *Builder) Postprocess(buildErr error) (err error) {
 	// documents in the temp dir for the emit stage to place beside the artifact.
 	var sbomArtifacts *overlaySBOMArtifacts
 	if err := b.timeStage("Generate SBOM", func() error {
-		staged, serr := builderSBOMFn(b.template, b.info, b.layout.RootMount, b.plan, b.report)
+		staged, serr := builderSBOMFn(b.template, b.info, b.layout.RootMount, b.plan, b.report, "")
 		if serr != nil {
 			return fmt.Errorf("overlay postprocess: SBOM generation failed: %w", serr)
 		}
@@ -536,6 +550,7 @@ func (b *Builder) Postprocess(buildErr error) (err error) {
 	}); err != nil {
 		return err
 	}
+	defer func() { sbomArtifacts.release() }()
 
 	// Release the mounts and loop device before emitting the artifact: the final
 	// image is the modified backing file, which must no longer be in use. The
@@ -713,12 +728,15 @@ func callWithRecover(label string, fn func() error) (err error) {
 // imageVersion derives the artifact version tag. The overlaid image fundamentally
 // carries the baseline's version, so the detected baseline VERSION_ID is preferred;
 // a template-specified image version overrides it, and "overlay" is the last resort.
-func (b *Builder) imageVersion() string {
-	if v := strings.TrimSpace(b.template.Image.Version); v != "" {
+func (b *Builder) imageVersion() string { return overlayImageVersion(b.template, b.info) }
+
+// overlayImageVersion is the version tag of an overlay artifact; see imageVersion.
+func overlayImageVersion(template *config.ImageTemplate, info *BaselineInfo) string {
+	if v := strings.TrimSpace(template.Image.Version); v != "" {
 		return v
 	}
-	if b.info != nil {
-		if v := strings.TrimSpace(b.info.Version); v != "" {
+	if info != nil {
+		if v := strings.TrimSpace(info.Version); v != "" {
 			return v
 		}
 	}
@@ -730,9 +748,12 @@ func (b *Builder) imageVersion() string {
 // missing entries). It drives the boot-regeneration force flag so such a file is
 // baked into the initramfs even when no boot-relevant package was installed.
 func (b *Builder) hasPreInitramfsAdditionalFiles() bool {
-	for _, f := range b.template.GetAdditionalFileInfo() {
-		if additionalFileStage(f) == config.AdditionalFileStagePreInitramfs {
-			return true
+	// A download is placed in the image like a local file, so it counts too.
+	for _, files := range [][]config.AdditionalFileInfo{b.template.GetAdditionalFileInfo(), b.template.GetAdditionalFileDownloads()} {
+		for _, f := range files {
+			if additionalFileStage(f) == config.AdditionalFileStagePreInitramfs {
+				return true
+			}
 		}
 	}
 	return false
@@ -762,36 +783,48 @@ func (b *Builder) hasPreInitramfsAdditionalFiles() bool {
 // When neither yields a readable/valid base SBOM, it falls back to writing just
 // the contributed packages so the image still gets a manifest. A missing or
 // malformed base SBOM (external or inherited) never fails the build.
-func generateOverlaySBOM(template *config.ImageTemplate, info *BaselineInfo, rootMount string, plan *ResolutionPlan, report *PreflightReport) (*overlaySBOMArtifacts, error) {
+func generateOverlaySBOM(template *config.ImageTemplate, info *BaselineInfo, rootMount string, plan *ResolutionPlan, report *PreflightReport, stageParent string) (*overlaySBOMArtifacts, error) {
 	if plan == nil {
 		return nil, nil
 	}
 
-	// Stage both the delta and complete SBOMs to the temp dir (no sudo). This also
-	// sets manifest.DefaultSPDXFile to the complete SBOM's name so CopySBOMToChroot
-	// below embeds the complete inventory.
-	artifacts, err := stageOverlaySBOMArtifacts(template, info, rootMount, plan, report)
+	// Stage both the delta and complete SBOMs in a private directory of this build (no sudo).
+	artifacts, err := stageOverlaySBOMArtifacts(template, info, rootMount, plan, report, stageParent)
 	if err != nil {
 		return nil, err
 	}
+	embedded := false
+	defer func() {
+		if !embedded {
+			artifacts.release()
+		}
+	}()
 
 	// Embed the COMPLETE SBOM into the image at /usr/share/sbom so the in-image
 	// manifest reflects the full final inventory (baseline + overlay), replacing the
-	// inherited file in place. CopySBOMToChroot keys off manifest.DefaultSPDXFile,
-	// which stageOverlaySBOMArtifacts set to the complete SBOM's name.
+	// inherited file in place under its own name.
 	//
 	// The baseline is UNTRUSTED: its `cp`-based embed follows destination symlinks, so
 	// a baseline that made /usr/share/sbom (or the manifest file, or any ancestor) a
 	// symlink to a host path would cause the elevated (sudo) copy to overwrite that
 	// host file. Reject a symlinked destination chain within the mount before copying.
-	embedDst := filepath.Join(manifest.ImageSBOMPath, manifest.DefaultSPDXFile)
+	embedDst := filepath.Join(manifest.ImageSBOMPath, artifacts.embedName)
 	if err := assertNoSymlinkInChrootPath(rootMount, embedDst); err != nil {
 		return nil, fmt.Errorf("refusing to embed overlay SBOM: unsafe destination in baseline: %w", err)
 	}
-	if err := manifest.CopySBOMToChroot(rootMount); err != nil {
+	if err := assertRegularOrAbsent(rootMount, embedDst); err != nil {
+		return nil, fmt.Errorf("refusing to embed overlay SBOM: %w", err)
+	}
+	if err := file.CopyFile(artifacts.completePath, filepath.Join(rootMount, embedDst), "--preserve=mode", true); err != nil {
 		return nil, fmt.Errorf("embedding overlay SBOM into baseline: %w", err)
 	}
-	log.Infof("Overlay SBOM: embedded complete inventory into the image at %s/%s", manifest.ImageSBOMPath, manifest.DefaultSPDXFile)
+	// The file name can come from the baseline, so it is quoted.
+	kind := "complete inventory"
+	if artifacts.completeIsDeltaOnly {
+		kind = "overlay delta only (there is no base inventory)"
+	}
+	log.Infof("Overlay SBOM: embedded %s into the image at %q", kind, embedDst)
+	embedded = true
 	return artifacts, nil
 }
 
@@ -829,6 +862,32 @@ func assertNoSymlinkInChrootPath(rootMount, relPath string) error {
 	return nil
 }
 
+// assertRegularOrAbsent rejects a destination inside the mounted baseline that exists and is
+// not a regular file: a named pipe would make the copy block, a device would be written to.
+func assertRegularOrAbsent(rootMount, relPath string) error {
+	fi, err := os.Lstat(filepath.Join(rootMount, relPath))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		// The lookup error repeats the full path, which comes from the baseline: keep the cause only.
+		cause := err
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			cause = pe.Err
+		}
+		return fmt.Errorf("check %q in the baseline: %w", relPath, cause)
+	case !fi.Mode().IsRegular():
+		return fmt.Errorf("%q in the baseline is not a regular file", relPath)
+	}
+	// The copy writes into the existing file, so a hard link would change the content at its
+	// other paths in the image as well.
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Nlink > 1 {
+		return fmt.Errorf("%q in the baseline has %d hard links", relPath, st.Nlink)
+	}
+	return nil
+}
+
 // safeChrootDest resolves an in-image relative path against rootMount and confirms
 // the result stays WITHIN rootMount, rejecting a `..`-traversal that would escape it
 // (e.g. relPath "../../etc/passwd"). It returns the confined absolute destination.
@@ -850,19 +909,35 @@ func safeChrootDest(rootMount, relPath string) (string, error) {
 	return dst, nil
 }
 
-// overlaySBOMArtifacts holds the temp-staged paths of the two SBOM documents an
+// overlaySBOMArtifacts holds the staged paths of the two SBOM documents an
 // overlay build produces: the delta (only the overlay-contributed packages) and
 // the complete (the full final inventory = base + delta). Both are copied to the
 // build output directory at emit time under deterministic names.
 type overlaySBOMArtifacts struct {
 	deltaPath    string
 	completePath string
+	// embedName is the file name the complete SBOM gets in the image under /usr/share/sbom:
+	// the inherited manifest's own name, so that it is replaced in place, or the default name.
+	embedName string
+	// stageDir is the private directory of this build that holds the two staged files.
+	stageDir string
 	// completeIsDeltaOnly is true when no base SBOM was available, so the complete
 	// document degraded to exactly the delta contents. In that case the build-dir
 	// ".complete.spdx.json" sidecar is NOT emitted (it would be byte-identical to
 	// the delta and its "complete" name would misleadingly imply a full inventory);
 	// the in-image /usr/share/sbom manifest is still written from completePath.
 	completeIsDeltaOnly bool
+}
+
+// release removes the private staging directory. It is safe on a nil value and to call twice.
+func (a *overlaySBOMArtifacts) release() {
+	if a == nil || a.stageDir == "" {
+		return
+	}
+	if err := os.RemoveAll(a.stageDir); err != nil {
+		log.Warnf("Overlay SBOM: could not remove the staging directory %q: %v", a.stageDir, err)
+	}
+	a.stageDir = ""
 }
 
 // contributedPackages converts the plan's added/upgraded packages (the overlay
@@ -897,8 +972,10 @@ func contributedPackages(info *BaselineInfo, plan *ResolutionPlan) []ospackage.P
 	return pkgs
 }
 
-// stageOverlaySBOMArtifacts writes the delta and complete SBOM documents to the
-// temp directory and returns their paths. It is pure with respect to the image
+// stageOverlaySBOMArtifacts writes the delta and complete SBOM documents to a private
+// directory of this build and returns their paths; the caller removes the directory with
+// release. The directory is created under stageParent, or under the temp directory when that
+// is empty. It is pure with respect to the image
 // (it stages files and reads the base SBOM only — no sudo-backed chroot copy), so
 // it is unit-testable.
 //
@@ -909,10 +986,11 @@ func contributedPackages(info *BaselineInfo, plan *ResolutionPlan) []ospackage.P
 //     otherwise (or if the base is malformed) it degrades to the delta content so
 //     a manifest is always produced without failing the build.
 //
-// The complete SBOM is staged under the resolved base-SBOM name and
-// manifest.DefaultSPDXFile is set to it, so the caller's CopySBOMToChroot embeds
-// the complete inventory in place of the inherited file.
-func stageOverlaySBOMArtifacts(template *config.ImageTemplate, info *BaselineInfo, rootMount string, plan *ResolutionPlan, report *PreflightReport) (*overlaySBOMArtifacts, error) {
+// The staged files have fixed names. The returned embedName is the resolved base-SBOM
+// name (the inherited manifest's own, or the default): the name the complete document is
+// given in the image, so that it replaces the inherited file in place. Nothing global is
+// changed.
+func stageOverlaySBOMArtifacts(template *config.ImageTemplate, info *BaselineInfo, rootMount string, plan *ResolutionPlan, report *PreflightReport, stageParent string) (*overlaySBOMArtifacts, error) {
 	pkgs := contributedPackages(info, plan)
 
 	// Packages the overlay removed must be dropped from the base document so the
@@ -929,18 +1007,36 @@ func stageOverlaySBOMArtifacts(template *config.ImageTemplate, info *BaselineInf
 	// the complete document is written under.
 	base := resolveOverlayBaseSBOM(template, rootMount)
 
-	tempDir := config.TempDir()
+	// Both documents are written into a directory of this build, under names of our own: the
+	// baseline's file name only says what the file is called in the image. A shared directory
+	// with a name taken from the baseline could hold another build's file, or a pipe or link
+	// that makes the write block or go elsewhere.
+	stageDir, err := newOverlaySBOMStageDir(stageParent)
+	if err != nil {
+		return nil, err
+	}
+	arts := &overlaySBOMArtifacts{
+		deltaPath:    filepath.Join(stageDir, overlayStagedDeltaName),
+		completePath: filepath.Join(stageDir, overlayStagedCompleteName),
+		embedName:    base.name,
+		stageDir:     stageDir,
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			arts.release()
+		}
+	}()
 
 	// Delta SBOM: only the overlay-contributed packages.
-	deltaPath := filepath.Join(tempDir, overlayDeltaTempName(base.name))
-	if err := manifest.WriteSPDXToFile(pkgs, deltaPath); err != nil {
+	if err := manifest.WriteSPDXToFile(pkgs, arts.deltaPath); err != nil {
 		return nil, fmt.Errorf("writing overlay delta SBOM: %w", err)
 	}
 
 	// Complete SBOM: base + delta (minus removals) when a base is available, else
 	// delta-only. Track whether it degraded to delta-only so the caller can skip the
 	// redundant build-dir sidecar (see overlaySBOMArtifacts.completeIsDeltaOnly).
-	completePath := filepath.Join(tempDir, base.name)
+	completePath := arts.completePath
 	completeIsDeltaOnly := false
 	if base.found {
 		err := manifest.WriteMergedSPDXToFile(base.data, pkgs, removedNames, completePath)
@@ -968,24 +1064,42 @@ func stageOverlaySBOMArtifacts(template *config.ImageTemplate, info *BaselineInf
 		completeIsDeltaOnly = true
 	}
 
-	// Set (not restore) DefaultSPDXFile to the complete SBOM's name so the in-image
-	// embed (manifest.CopySBOMToChroot, which keys off this variable) writes the
-	// complete inventory under that name, mirroring create mode's generateSBOM. The
-	// build-dir sidecars do NOT consult this variable — they are copied from the
-	// staged completePath/deltaPath threaded via overlaySBOMArtifacts.
-	manifest.DefaultSPDXFile = base.name
-
-	return &overlaySBOMArtifacts{deltaPath: deltaPath, completePath: completePath, completeIsDeltaOnly: completeIsDeltaOnly}, nil
+	arts.completeIsDeltaOnly = completeIsDeltaOnly
+	ok = true
+	return arts, nil
 }
 
-// overlayDeltaTempName derives the delta SBOM's temp-file name from the complete
-// SBOM name by inserting a ".delta" infix before the .json extension (e.g.
-// spdx_manifest_deb_x.json -> spdx_manifest_deb_x.delta.json). Keeping it distinct
-// from the complete name means both can be staged in the same temp dir without
-// clobbering each other.
-func overlayDeltaTempName(completeName string) string {
-	ext := filepath.Ext(completeName)
-	return strings.TrimSuffix(completeName, ext) + ".delta" + ext
+// overlayStagedDeltaName and overlayStagedCompleteName are the names of the staged SBOM files
+// inside a build's private staging directory.
+const (
+	overlayStagedDeltaName    = "delta.spdx.json"
+	overlayStagedCompleteName = "complete.spdx.json"
+)
+
+// newOverlaySBOMStageDir creates the private (0700) staging directory of one build under
+// parent, or under the temp directory when parent is empty. A builder that has a workspace of
+// its own passes a directory in it, which is reclaimed with the workspace.
+func newOverlaySBOMStageDir(parent string) (string, error) {
+	if parent == "" {
+		parent = config.TempDir()
+	}
+	// A trailing slash makes Lstat look through a link, so the name is cleaned first.
+	parent = filepath.Clean(parent)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return "", fmt.Errorf("create %s: %w", parent, err)
+	}
+	// The files are written as root into a directory made under parent: a link there would
+	// take them to its target, so it is refused as the write of the SBOM itself refuses one.
+	if fi, err := os.Lstat(parent); err != nil {
+		return "", fmt.Errorf("check %s: %w", parent, err)
+	} else if fi.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("%s is a symbolic link; the SBOM staging directory will not be made through it", parent)
+	}
+	dir, err := os.MkdirTemp(parent, "overlay-sbom-")
+	if err != nil {
+		return "", fmt.Errorf("create the SBOM staging directory: %w", err)
+	}
+	return dir, nil
 }
 
 // resolveOverlayBaseSBOM decides which SBOM the overlay-contributed packages are
@@ -1035,7 +1149,7 @@ func resolveOverlayBaseSBOM(template *config.ImageTemplate, rootMount string) ov
 		inheritedData:  inheritedData,
 		inheritedFound: inheritedFound,
 	}
-	if inheritedFound {
+	if inheritedName != "" {
 		base.name = inheritedName
 	}
 
@@ -1083,15 +1197,21 @@ func readExternalBaseSBOM(path string) ([]byte, bool) {
 
 // readBaselineSBOM finds and reads the SBOM the overlay image inherited from the
 // baseline under <rootMount>/usr/share/sbom. It returns the file's base name, its
-// bytes, and whether a usable SBOM was found. Selection mirrors the inspector's
-// picker: an "spdx_manifest*" JSON is preferred, otherwise the first JSON file.
+// bytes, and whether a usable SBOM was found; a manifest over the size limit comes back
+// with its name and no bytes, so that the new inventory replaces it in place.
 //
-// The SBOM lives inside a mounted, potentially untrusted baseline image and the
-// build often runs under sudo, so it is read with the symlink-rejecting safe
-// reader: a symlink planted under /usr/share/sbom must not be followed to read an
-// arbitrary host file and propagate its contents into output artifacts.
+// Only regular files are candidates: symlinks, named pipes, sockets and devices, and
+// names the disk inspector does not accept (imageinspect.IsSBOMFileName), are skipped
+// before ranking, so one of them cannot hide a regular SBOM. Among the candidates an
+// "spdx_manifest*" JSON is preferred, otherwise the first JSON file. The disk inspector
+// ranks the same way, so the manifest that is replaced in place is the one it reads.
+//
+// The SBOM lives inside a mounted, potentially untrusted baseline image and the build often
+// runs under sudo. The directories on the way are checked for links first, and the file is
+// opened without following a link and checked on the open handle (readRegularFileNoFollow),
+// so a planted link or special file cannot make the build read a host file or block.
 func readBaselineSBOM(rootMount string) (string, []byte, bool) {
-	// The final-file symlink check below (SafeReadFile) does not cover a symlinked
+	// The final-file check in readRegularFileNoFollow does not cover a symlinked
 	// ANCESTOR: a baseline that made /usr/share/sbom itself point at a host directory
 	// would otherwise have os.ReadDir list that host dir and ingest an arbitrary host
 	// JSON into the emitted SBOM. Reject a symlink anywhere in the directory chain
@@ -1112,12 +1232,83 @@ func readBaselineSBOM(rootMount string) (string, []byte, bool) {
 		return "", nil, false
 	}
 
-	data, err := security.SafeReadFile(filepath.Join(sbomDir, name), security.RejectSymlinks)
+	data, err := readRegularFileNoFollow(filepath.Join(sbomDir, name), maxBaselineSBOMFile)
 	if err != nil {
+		// The name comes from the baseline, and the error repeats the path: both are quoted.
+		log.Warnf("Overlay SBOM: not using the baseline's %q: %q", name, err.Error())
+		if errors.Is(err, errBaselineFileSize) {
+			// The name is still the inherited manifest's, so the new inventory replaces it in place.
+			return name, nil, false
+		}
 		return "", nil, false
 	}
 	return name, data, true
 }
+
+// readRegularFileNoFollow reads the file at p only if it is a regular file, judged on a
+// handle opened for metadata alone: that open follows no link and never reaches a device
+// driver or waits for a writer, so a pipe, device or link put at the name after it was
+// listed is refused before anything is read. The file is then opened for reading through
+// the verified handle, so the name is not looked up a second time.
+//
+// O_NOFOLLOW applies to the last component of p only. The caller must already have checked
+// the directories on the way to p (readBaselineSBOM does, with assertNoSymlinkInChrootPath);
+// this is not path confinement.
+func readRegularFileNoFollow(p string, limit int64) ([]byte, error) {
+	pathFd, err := unix.Open(p, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer unix.Close(pathFd)
+	var st unix.Stat_t
+	if err := unix.Fstat(pathFd, &st); err != nil {
+		return nil, err
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
+		return nil, fmt.Errorf("%s is not a regular file", p)
+	}
+	if st.Size > limit {
+		return nil, fmt.Errorf("%s: %w (%d bytes, limit %d)", p, errBaselineFileSize, st.Size, limit)
+	}
+	f, err := os.OpenFile(fmt.Sprintf("/proc/self/fd/%d", pathFd), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readExactSize(f, st.Size, p)
+}
+
+// readExactSize reads exactly size bytes from r, the size that was checked on the open file.
+// A file that grew or shrank meanwhile is refused as a size change, so a short read is never
+// taken as a whole inventory and the buffer is not grown while it is filled.
+func readExactSize(r io.Reader, size int64, p string) ([]byte, error) {
+	buf := make([]byte, size)
+	if _, err := io.ReadFull(r, buf); err != nil {
+		if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+			return nil, fmt.Errorf("%s: %w (it shrank while it was read)", p, errBaselineFileSize)
+		}
+		return nil, err
+	}
+	// ReadFull keeps reading past a (0, nil) result, so the prefix is accepted only at EOF.
+	var extra [1]byte
+	if _, err := io.ReadFull(r, extra[:]); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return nil, fmt.Errorf("%s: %w (it grew while it was read)", p, errBaselineFileSize)
+		}
+		return nil, err
+	}
+	return buf, nil
+}
+
+// errBaselineFileSize is the error of a baseline file that is not used because of its size: over
+// the limit, or changing size while it is read. The wrapping error says which.
+var errBaselineFileSize = errors.New("not used because of its size")
+
+// maxBaselineSBOMFile bounds the SBOM read from the baseline (a variable for the tests). A
+// larger one is not used as the inherited inventory, rather than exhausting memory: the
+// complete SBOM is then built on a valid baseline.source.sbomPath; when there is none, only
+// the delta is embedded and no complete sidecar is published.
+var maxBaselineSBOMFile int64 = 256 << 20
 
 // pickBaselineSBOMName selects the SBOM file among directory entries, preferring
 // a name starting with "spdx_manifest" and falling back to any ".json" file. Both
@@ -1126,21 +1317,33 @@ func readBaselineSBOM(rootMount string) (string, []byte, bool) {
 func pickBaselineSBOMName(entries []os.DirEntry) (string, bool) {
 	var preferred, fallback string
 	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
 		name := entry.Name()
 		lower := strings.ToLower(name)
-		if !strings.HasSuffix(lower, ".json") {
+		// The disk inspector's rule for a name (a ".json" name of safe characters, so never
+		// one with a control character or invalid UTF-8): a manifest it would not accept
+		// could not be found by it after the overlay replaces the manifest in place.
+		if !imageinspect.IsSBOMFileName(name) {
 			continue
 		}
-		if strings.HasPrefix(lower, "spdx_manifest") {
-			if preferred == "" || name < preferred {
-				preferred = name
-			}
+		isPreferred := strings.HasPrefix(lower, "spdx_manifest")
+		// A name that cannot beat the current choice is not looked at: the listing is large in
+		// the worst case and a lookup costs a system call.
+		if isPreferred && preferred != "" && name >= preferred {
 			continue
 		}
-		if fallback == "" || name < fallback {
+		if !isPreferred && (preferred != "" || (fallback != "" && name >= fallback)) {
+			continue
+		}
+		// Only a regular file can be the SBOM: a link is refused when it is read, and a named
+		// pipe, socket or device could block, so none of them may outrank a regular file.
+		// The mode comes from the file itself (a directory listing can leave the type unset),
+		// and is looked up only for a name that could be selected.
+		if info, err := entry.Info(); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if isPreferred {
+			preferred = name
+		} else {
 			fallback = name
 		}
 	}
@@ -1196,43 +1399,55 @@ func emitOverlayArtifact(template *config.ImageTemplate, copyPath, version strin
 		return "", fmt.Errorf("overlay emit: failed to move %s to %s: %w", copyPath, finalPath, err)
 	}
 
-	if sbom != nil {
-		// The delta sidecar is a GUARANTEED artifact (always emitted), so a failure to
-		// write it fails the emit — otherwise a "successful" build would silently omit
-		// a documented output. Remove the just-moved image first so the failed emit
-		// leaves nothing partial in the output directory (emit returns "" on error, so
-		// the deferred cleanup cannot see this path).
-		deltaDst := filepath.Join(buildDir, base+overlayDeltaSBOMSuffix)
-		if serr := emitOverlaySBOMSidecar(sbom.deltaPath, deltaDst); serr != nil {
-			removeEmittedOutputs(finalPath, deltaDst)
-			return "", fmt.Errorf("overlay emit: failed to write the delta SBOM sidecar: %w", serr)
-		}
-		// The complete sidecar is emitted ONLY when it is a true base+delta union. When
-		// no base SBOM was available it degraded to exactly the delta, so a separate
-		// ".complete.spdx.json" would be byte-identical to the delta and its name would
-		// misleadingly imply a full inventory — skip it (and clear any stale sidecar a
-		// PRIOR build left at that deterministic path, so a rebuild without a base never
-		// ships an inventory describing the old image). The in-image /usr/share/sbom
-		// manifest is still written regardless.
-		completeDst := filepath.Join(buildDir, base+overlayCompleteSBOMSuffix)
-		if !sbom.completeIsDeltaOnly {
-			// The complete sidecar is documented as emitted whenever a base SBOM is
-			// available, so a write failure is fatal (like the delta): roll back the
-			// image and both sidecars rather than ship a build missing a promised
-			// artifact — or, worse, retaining a stale complete sidecar from an earlier
-			// build at the same deterministic path.
-			if serr := emitOverlaySBOMSidecar(sbom.completePath, completeDst); serr != nil {
-				removeEmittedOutputs(finalPath, deltaDst, completeDst)
-				return "", fmt.Errorf("overlay emit: failed to write the complete SBOM sidecar: %w", serr)
-			}
-		} else {
-			log.Infof("Overlay emit: no base SBOM was available, so the complete SBOM equals the delta; skipping the redundant %s sidecar", base+overlayCompleteSBOMSuffix)
-			// A rebuild of the same name/version that now has no base must not leave a
-			// stale complete sidecar from an earlier build claiming a full inventory.
-			removeStaleArtifact(completeDst)
-		}
+	if err := emitOverlaySBOMs(buildDir, base, finalPath, sbom); err != nil {
+		return "", err
 	}
 	return finalPath, nil
+}
+
+// emitOverlaySBOMs places the SBOM sidecars next to the emitted artifact at
+// finalPath, whose file name without extension is base. It rolls the artifact and
+// the sidecars back when a guaranteed sidecar cannot be written. A nil sbom emits
+// nothing.
+func emitOverlaySBOMs(buildDir, base, finalPath string, sbom *overlaySBOMArtifacts) error {
+	if sbom == nil {
+		return nil
+	}
+	// The delta sidecar is a GUARANTEED artifact (always emitted), so a failure to
+	// write it fails the emit — otherwise a "successful" build would silently omit
+	// a documented output. Remove the just-moved image first so the failed emit
+	// leaves nothing partial in the output directory (emit returns "" on error, so
+	// the deferred cleanup cannot see this path).
+	deltaDst := filepath.Join(buildDir, base+overlayDeltaSBOMSuffix)
+	if serr := emitOverlaySBOMSidecar(sbom.deltaPath, deltaDst); serr != nil {
+		removeEmittedOutputs(finalPath, deltaDst)
+		return fmt.Errorf("overlay emit: failed to write the delta SBOM sidecar: %w", serr)
+	}
+	// The complete sidecar is emitted ONLY when it is a true base+delta union. When
+	// no base SBOM was available it degraded to exactly the delta, so a separate
+	// ".complete.spdx.json" would be byte-identical to the delta and its name would
+	// misleadingly imply a full inventory — skip it (and clear any stale sidecar a
+	// PRIOR build left at that deterministic path, so a rebuild without a base never
+	// ships an inventory describing the old image). The in-image /usr/share/sbom
+	// manifest is still written regardless.
+	completeDst := filepath.Join(buildDir, base+overlayCompleteSBOMSuffix)
+	if !sbom.completeIsDeltaOnly {
+		// The complete sidecar is documented as emitted whenever a base SBOM is
+		// available, so a write failure is fatal (like the delta): roll back the
+		// image and both sidecars rather than ship a build missing a promised
+		// artifact — or, worse, retaining a stale complete sidecar from an earlier
+		// build at the same deterministic path.
+		if serr := emitOverlaySBOMSidecar(sbom.completePath, completeDst); serr != nil {
+			removeEmittedOutputs(finalPath, deltaDst, completeDst)
+			return fmt.Errorf("overlay emit: failed to write the complete SBOM sidecar: %w", serr)
+		}
+	} else {
+		log.Infof("Overlay emit: no base SBOM was available, so the complete SBOM equals the delta; skipping the redundant %s sidecar", base+overlayCompleteSBOMSuffix)
+		// A rebuild of the same name/version that now has no base must not leave a
+		// stale complete sidecar from an earlier build claiming a full inventory.
+		removeStaleArtifact(completeDst)
+	}
+	return nil
 }
 
 // removeEmittedOutputs deletes a set of just-written output paths on the emit
@@ -1250,6 +1465,9 @@ func removeEmittedOutputs(paths ...string) {
 		}
 	}
 }
+
+// diskConverterTypes are the formats the Convert Artifacts stage writes.
+var diskConverterTypes = map[string]bool{"raw": true, "qcow2": true, "vhd": true, "vhdx": true, "vmdk": true, "vdi": true}
 
 // removeEmittedArtifacts deletes the emitted image and its deterministic sidecars
 // from the build output directory. It is called on the failure path when a stage
@@ -1269,16 +1487,23 @@ func removeEmittedArtifacts(rawPath string, template *config.ImageTemplate) {
 	}
 	dir := filepath.Dir(rawPath)
 	base := strings.TrimSuffix(filepath.Base(rawPath), filepath.Ext(rawPath)) // "<name>-<version>"
-	suffixes := []string{
-		".raw", ".qcow2", ".vhd", ".vhdx", ".vmdk", ".vdi",
-		overlayDeltaSBOMSuffix, overlayCompleteSBOMSuffix, overlayInspectReportSuffix,
+	// Only what this kind of build writes is removed: a failed disk build must not
+	// take an earlier ISO of the same name and version with it, nor the reverse.
+	suffixes := []string{overlayDeltaSBOMSuffix, overlayCompleteSBOMSuffix}
+	if strings.EqualFold(filepath.Ext(rawPath), ".iso") {
+		// An ISO build writes no inspection report: one at this name is a disk build's.
+		suffixes = append(suffixes, ".iso")
+	} else {
+		suffixes = append(suffixes, overlayInspectReportSuffix, ".raw", ".qcow2", ".vhd", ".vhdx", ".vmdk", ".vdi")
 	}
 	// Add each configured artifact's format and, when compressed, its
 	// "<type>.<compression>" form so a partial/leftover compressed output is removed.
-	if template != nil {
+	if template != nil && !strings.EqualFold(filepath.Ext(rawPath), ".iso") {
 		for _, a := range template.GetDiskConfig().Artifacts {
-			t := strings.TrimSpace(a.Type)
-			if t == "" {
+			t := strings.ToLower(strings.TrimSpace(a.Type))
+			// Only a type the disk converter writes: a template built in code can name
+			// another one (an "iso", say), and its name is an earlier build's file.
+			if !diskConverterTypes[t] {
 				continue
 			}
 			suffixes = append(suffixes, "."+t)
@@ -1399,38 +1624,143 @@ func inspectOverlayArtifact(artifactPath string) error {
 	return nil
 }
 
+// renameFn is the seam over os.Rename, so the cross-device path can be tested.
+var renameFn = os.Rename
+
 // moveFile moves src to dst without invoking a shell. It first attempts an atomic
 // os.Rename; if that fails with a cross-device link error (src and dst live on
 // different filesystems, which os.Rename cannot span), it falls back to a
 // streaming copy followed by removing the source, mirroring what `mv` would do.
 func moveFile(src, dst string) error {
-	if err := os.Rename(src, dst); err == nil {
+	// A build cancelled before publication leaves the earlier artifact as it is.
+	if err := runctx.Context().Err(); err != nil {
+		return fmt.Errorf("move %s to %s: %w", src, dst, err)
+	}
+	if err := renameFn(src, dst); err == nil {
 		return nil
 	} else if !errors.Is(err, syscall.EXDEV) {
 		return err
 	}
 
-	// Cross-device: copy then remove the source. A copy that fails partway can
-	// leave a truncated file at dst (in the output directory), so remove it before
-	// returning the error — the no-partial-state contract requires the output
-	// directory to hold nothing from a failed emit.
-	if err := copyLocalFile(src, dst); err != nil {
-		if rerr := os.Remove(dst); rerr != nil && !os.IsNotExist(rerr) {
-			log.Warnf("Overlay emit: failed to remove partial destination %s after a failed cross-device copy: %v", dst, rerr)
-		}
+	// Cross-device: copy then remove the source. The copy goes to a directory beside dst
+	// that belongs to dst alone, and is renamed over dst once it is complete: a copy that
+	// fails partway leaves nothing but that directory, and an earlier file at dst stays
+	// whole. A copy cut short by a kill leaves the directory behind; the next move to the
+	// same destination reclaims it, under a lock so that it cannot remove one that is
+	// still being written.
+	// Named by the destination's file name alone: the directory is the one scoped by the
+	// lock, and a retry that spells it another way (a link to it) finds the same leftover.
+	// The copy and its cleanup name paths in this directory as root can: another user
+	// who can change it could swap the scratch directory for a link between the check
+	// and the removal, so a directory only trusted users control is required.
+	if err := checkTrustedChain(filepath.Dir(dst)); err != nil {
+		return fmt.Errorf("move %s to %s across file systems: %w", src, dst, err)
+	}
+	sum := sha256.Sum256([]byte(filepath.Base(dst)))
+	scratch := filepath.Join(filepath.Dir(dst), ".ict-move-"+hex.EncodeToString(sum[:8]))
+	unlock, err := lockMove(filepath.Dir(dst))
+	if err != nil {
 		return err
 	}
-	if err := os.Remove(src); err != nil {
-		// The copy succeeded but the source could not be removed: moveFile still
-		// returns an error, and because emit never returns a path in that case the
-		// deferred cleanup cannot see the (complete) destination. Remove dst here so
-		// the failed emit leaves nothing in the output directory.
-		if rerr := os.Remove(dst); rerr != nil && !os.IsNotExist(rerr) {
-			log.Warnf("Overlay emit: failed to remove destination %s after a failed source cleanup: %v", dst, rerr)
+	defer unlock()
+	if err := reclaimMoveScratch(scratch); err != nil {
+		return err
+	}
+	if err := os.Mkdir(scratch, 0o700); err != nil {
+		return fmt.Errorf("create a scratch directory beside %s: %w", dst, err)
+	}
+	if err := os.WriteFile(filepath.Join(scratch, moveScratchMarker), nil, 0o600); err != nil {
+		os.Remove(scratch)
+		return fmt.Errorf("mark the scratch directory %s: %w", scratch, err)
+	}
+	defer func() {
+		if rerr := removeMoveScratch(scratch); rerr != nil {
+			log.Warnf("Overlay emit: %v", rerr)
 		}
-		return fmt.Errorf("failed to remove source %s after cross-device move: %w", src, err)
+	}()
+	if err := copyLocalFile(src, filepath.Join(scratch, "file")); err != nil {
+		return err
+	}
+	// A build cancelled while it copied must leave the earlier artifact as it is.
+	if err := runctx.Context().Err(); err != nil {
+		return fmt.Errorf("move %s to %s: %w", src, dst, err)
+	}
+	if err := renameFn(filepath.Join(scratch, "file"), dst); err != nil {
+		return err
+	}
+	// The rename above is the publication: dst is complete and has replaced the earlier
+	// file. A source that cannot be removed is a leftover of the workspace, which is
+	// removed with it; deleting dst now would lose the artifact and the earlier one too.
+	if err := os.Remove(src); err != nil {
+		log.Warnf("Overlay emit: moved %s to %s, but the source could not be removed: %v", src, dst, err)
 	}
 	return nil
+}
+
+// moveScratchMarker is the file that marks a scratch directory as made by a move.
+const moveScratchMarker = ".ict-move-owner"
+
+// reclaimMoveScratch removes what an interrupted move left at scratch, and only that: a
+// directory that holds the marker the move writes and at most the copy, both regular
+// files, or an empty one (a kill between creating the directory and marking it). Anything
+// else at the path, or in it, is not the build's, and is refused rather than deleted.
+func reclaimMoveScratch(scratch string) error {
+	refuse := func() error {
+		return fmt.Errorf("%s exists and is not a scratch directory of the build; move it away and build again", scratch)
+	}
+	fi, err := os.Lstat(scratch)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("check %s: %w", scratch, err)
+	}
+	if !fi.IsDir() {
+		return refuse()
+	}
+	entries, err := os.ReadDir(scratch)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", scratch, err)
+	}
+	marked := false
+	for _, e := range entries {
+		info, ierr := os.Lstat(filepath.Join(scratch, e.Name()))
+		if ierr != nil || !info.Mode().IsRegular() || (e.Name() != moveScratchMarker && e.Name() != "file") {
+			return refuse()
+		}
+		marked = marked || e.Name() == moveScratchMarker
+	}
+	if len(entries) > 0 && !marked {
+		return refuse()
+	}
+	return removeMoveScratch(scratch)
+}
+
+// removeMoveScratch removes a scratch directory file by file, the copy first and the
+// marker last: a stop in between leaves a directory that is still recognised as the
+// build's, and the next move reclaims it.
+func removeMoveScratch(scratch string) error {
+	for _, name := range []string{"file", moveScratchMarker} {
+		if err := os.Remove(filepath.Join(scratch, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove the leftover of an earlier move %s: %w", scratch, err)
+		}
+	}
+	if err := os.Remove(scratch); err != nil {
+		return fmt.Errorf("remove the scratch directory %s: %w", scratch, err)
+	}
+	return nil
+}
+
+// moveLockName is the lock file of the moves into a directory. A file and not the
+// directory itself: over NFS an exclusive flock needs a descriptor open for writing.
+const moveLockName = ".ict-move.lock"
+
+// lockMove takes an exclusive lock for the moves into dir and returns the function that
+// releases it. The lock is a file opened for writing, as an exclusive lock over NFS needs
+// one, and waiting stops when the build is cancelled. The file is left in place, because
+// removing it would let two holders lock different files.
+func lockMove(dir string) (func(), error) {
+	return lockFileIn(runctx.Context(), dir, moveLockName)
 }
 
 // overlayImageBuildDir returns the image build directory for the template, matching

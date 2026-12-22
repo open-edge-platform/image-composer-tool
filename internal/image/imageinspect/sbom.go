@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"regexp"
@@ -18,6 +19,14 @@ import (
 // safeSBOMFileName allows only SBOM basenames that are inert to the shell and
 // the debugfs -R parser, since the name is later handed to debugfs (CWE-78).
 var safeSBOMFileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.[Jj][Ss][Oo][Nn]$`)
+
+// IsSBOMFileName reports whether name can be the image's SBOM: a ".json" name made of the
+// characters the inspector can hand to debugfs safely. It is the one rule for every
+// inspector reader (the in-place filesystem, the FAT volume and the ext partition) and for
+// the overlay build, which has to name its merged SBOM so that the inspector finds it.
+func IsSBOMFileName(name string) bool {
+	return safeSBOMFileName.MatchString(name)
+}
 
 // safeSBOMFilePath allows only absolute paths whose every component is inert to
 // the shell and debugfs; the sink interpolates the whole path, not just the base.
@@ -186,48 +195,27 @@ func partitionStartOffset(pt PartitionTableSummary, partitionSummary PartitionSu
 }
 
 func pickSBOMFileNameFromFAT(entries []fatDirEntry) (string, bool) {
-	var preferred []string
-	var fallback []string
-
+	fileNames := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		if entry.isDir {
 			continue
 		}
-		name := strings.TrimSpace(entry.name)
-		if name == "" {
-			continue
-		}
-		lowerName := strings.ToLower(name)
-		if !strings.HasSuffix(lowerName, ".json") {
-			continue
-		}
-
-		if strings.HasPrefix(lowerName, "spdx_manifest") {
-			preferred = append(preferred, name)
-			continue
-		}
-		fallback = append(fallback, name)
+		fileNames = append(fileNames, entry.name)
 	}
 
-	if len(preferred) > 0 {
-		sort.Strings(preferred)
-		return preferred[0], true
-	}
-	if len(fallback) > 0 {
-		sort.Strings(fallback)
-		return fallback[0], true
-	}
-
-	return "", false
+	return pickSBOMFileNameFromNames(fileNames)
 }
 
 func pickSBOMFileNameFromFS[T interface {
 	Name() string
-	IsDir() bool
+	Info() (fs.FileInfo, error)
 }](entries []T) (string, bool) {
 	fileNames := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if entry.IsDir() {
+		// Only a regular file can be the SBOM: a link, pipe, socket or device must not
+		// outrank one. The mode comes from the entry's own info, since a listing can leave
+		// the type unset.
+		if info, err := entry.Info(); err != nil || !info.Mode().IsRegular() {
 			continue
 		}
 		fileNames = append(fileNames, entry.Name())
@@ -241,20 +229,13 @@ func pickSBOMFileNameFromNames(fileNames []string) (string, bool) {
 	var fallback []string
 
 	for _, fileName := range fileNames {
-		name := strings.TrimSpace(fileName)
-		if name == "" {
+		// The name is used as it is: it has to be the name of the file on the image. It
+		// also has to be free of shell/debugfs metacharacters before it can reach debugfs (CWE-78).
+		name := fileName
+		if !IsSBOMFileName(name) {
 			continue
 		}
-
 		lowerName := strings.ToLower(name)
-		if !strings.HasSuffix(lowerName, ".json") {
-			continue
-		}
-
-		// Reject shell/debugfs metacharacters before a name can reach debugfs (CWE-78).
-		if !safeSBOMFileName.MatchString(name) {
-			continue
-		}
 
 		if strings.HasPrefix(lowerName, "spdx_manifest") {
 			preferred = append(preferred, name)

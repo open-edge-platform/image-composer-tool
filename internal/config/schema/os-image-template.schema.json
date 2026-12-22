@@ -710,9 +710,37 @@
           "description": "Additional files to include in the system",
           "items": {
             "type": "object",
-            "required": ["local", "final"],
+            "required": ["final"],
+            "oneOf": [
+              { "required": ["local"] },
+              { "required": ["download"] }
+            ],
+            "if": { "required": ["download"] },
+            "then": { "properties": { "final": { "pattern": "^/" } } },
             "properties": {
               "local": { "type": "string", "minLength": 1, "description": "Path to the file on the host system" },
+              "download": {
+                "type": "object",
+                "description": "Overlay-only: fetch the file at build time instead of reading 'local' from the host. It is downloaded over https and checked against its pinned sha256. With 'unpack', a .tar/.tar.gz/.tgz download is extracted into the directory 'final' instead.",
+                "additionalProperties": false,
+                "required": ["url", "sha256"],
+                "properties": {
+                  "url": { "type": "string", "pattern": "^https://[^/?#@\\s]+([/?#]|$)", "description": "https location of the file" },
+                  "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$", "description": "SHA-256 the downloaded file must have" },
+                  "tokenEnv": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "Name of an environment variable that holds a bearer token, sent as Authorization: Bearer. With sudo, run the build as sudo -E." },
+                  "headers": { "type": "object", "description": "Extra request headers, for example Accept. Authorization is set with tokenEnv.", "propertyNames": { "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" }, "additionalProperties": { "type": "string" } },
+                  "caCert": { "type": "string", "pattern": "^/", "description": "Absolute path to a PEM file of one more certificate authority to trust for this download" },
+                  "unpack": {
+                    "type": "object",
+                    "description": "Extract the archive into the directory 'final'",
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": { "type": "string", "description": "Member to extract, as named in the archive: a file or a directory with everything below it. Empty extracts everything." },
+                      "stripComponents": { "type": "integer", "minimum": 0, "maximum": 16, "description": "Leading path elements to drop from every extracted name, as tar --strip-components does; the match against 'path' is made first" }
+                    }
+                  }
+                }
+              },
               "final": { "type": "string", "minLength": 1, "description": "Path where the file should be placed in the image" },
               "stage": {
                 "type": "string",
@@ -736,8 +764,8 @@
               },
               "stage": {
                 "type": "string",
-                "description": "WHEN to run the command. '' (default) runs it with the system configuration, before the bootloader and initramfs are built. 'post-bootloader' runs it after they are built: the last point where the image's content can change (the SBOM, read-only root, encryption, UKI and signing follow). Overlay builds run these commands after the GRUB configuration is regenerated.",
-                "enum": ["", "post-bootloader"],
+                "description": "WHEN to run the command. '' (default) runs it with the system configuration, before the bootloader and initramfs are built. 'post-bootloader' runs it after they are built: the last point where the image's content can change (the SBOM, read-only root, encryption, UKI and signing follow). Overlay builds run these commands after the GRUB configuration is regenerated. 'kernel-modules' (ISO overlays only) runs the command once per kernel in a throwaway copy of the image with all the template's packages installed, with KERNEL_VERSION set; only what it leaves in /lib/modules/$KERNEL_VERSION/extra reaches the image.",
+                "enum": ["", "post-bootloader", "kernel-modules"],
                 "default": ""
               }
             },
@@ -805,9 +833,44 @@
         }
       ]
     },
+    "IsoBaselineRules": {
+      "description": "Cross-field rules of an installer-ISO overlay that the schema can state; the Go validation of the template repeats them and also checks what a layer leaves to its parent. They reject a contradiction between fields that are present, not a field that is absent.",
+      "allOf": [
+        {
+          "description": "An iso baseline writes an ISO and is only supported for Ubuntu",
+          "if": {
+            "required": ["baseline"],
+            "properties": { "baseline": { "required": ["source"], "properties": { "source": { "required": ["format"], "properties": { "format": { "const": "iso" } } } } } }
+          },
+          "then": {
+            "properties": { "target": { "properties": { "imageType": { "const": "iso" }, "os": { "const": "ubuntu" } } } }
+          }
+        },
+        {
+          "description": "An ISO is emitted only from an iso baseline: a disk image baseline cannot be turned into an installer",
+          "if": {
+            "required": ["baseline"],
+            "properties": { "baseline": { "required": ["mode", "source"], "properties": { "mode": { "const": "overlay" }, "source": { "required": ["format"], "properties": { "format": { "enum": ["raw", "qcow2", "vhd", "vhdx"] } } } } } }
+          },
+          "then": {
+            "properties": { "target": { "properties": { "imageType": { "not": { "const": "iso" } } } } }
+          }
+        },
+        {
+          "description": "overlayPolicy.iso only applies to an iso baseline",
+          "if": {
+            "required": ["baseline"],
+            "properties": { "baseline": { "required": ["source"], "properties": { "source": { "required": ["format"], "properties": { "format": { "enum": ["raw", "qcow2", "vhd", "vhdx"] } } } } } }
+          },
+          "then": {
+            "properties": { "overlayPolicy": { "not": { "required": ["iso"] } } }
+          }
+        }
+      ]
+    },
     "BaselineSource": {
       "type": "object",
-      "description": "Baseline source, referenced by a local path or an https URL. Exactly one of 'path' or 'url' must be set. Supported formats are raw (default), qcow2, vhd, and vhdx; non-raw baselines are converted to RAW (via qemu-img) before mounting.",
+      "description": "Baseline source, referenced by a local path or an https URL. Exactly one of 'path' or 'url' must be set. Supported formats are raw (default), qcow2, vhd, vhdx and iso; qcow2, vhd and vhdx baselines are converted to RAW (via qemu-img) before mounting.",
       "properties": {
         "path": {
           "type": "string",
@@ -819,13 +882,18 @@
           "type": "string",
           "description": "https URL of the baseline RAW disk image; downloaded over TLS before the overlay runs (plain http is rejected)",
           "minLength": 1,
-          "pattern": "^https://[^/?#]"
+          "pattern": "^https://[^/?#@\\s]+([/?#]|$)"
         },
         "format": {
           "type": "string",
-          "description": "Baseline image format. Non-raw formats are converted to RAW (via qemu-img) before the baseline is mounted.",
-          "enum": ["raw", "qcow2", "vhd", "vhdx"],
+          "description": "Baseline image format. Non-raw disk formats are converted to RAW (via qemu-img) before the baseline is mounted. 'iso' overlays an installer ISO in place and emits an ISO (requires target.imageType 'iso' and target.os 'ubuntu').",
+          "enum": ["raw", "qcow2", "vhd", "vhdx", "iso"],
           "default": "raw"
+        },
+        "sha256": {
+          "type": "string",
+          "description": "Expected SHA-256 of the baseline file (64 hexadecimal characters), verified after download and before a local file is used. Only supported when format is 'iso'.",
+          "pattern": "^[0-9a-fA-F]{64}$"
         },
         "sbomPath": {
           "type": "string",
@@ -838,6 +906,18 @@
       "oneOf": [
         { "required": ["path"] },
         { "required": ["url"] }
+      ],
+      "allOf": [
+        {
+          "description": "sha256 is only supported for an iso baseline",
+          "if": { "required": ["sha256"] },
+          "then": { "required": ["format"], "properties": { "format": { "const": "iso" } } }
+        },
+        {
+          "description": "An iso baseline that is downloaded must pin its sha256",
+          "if": { "required": ["url", "format"], "properties": { "format": { "const": "iso" } } },
+          "then": { "required": ["sha256"] }
+        }
       ]
     },
     "OverlayPolicy": {
@@ -863,6 +943,30 @@
         "grubDefault": {
           "type": "string",
           "description": "Optional GRUB_DEFAULT override applied to the overlaid image (pins the default boot menu entry, e.g. an Ubuntu submenu path). Only applied on a GRUB2 baseline. The value is written into a shell-sourced /etc/default/grub assignment, so it must not contain a double quote, dollar sign, backtick, backslash, or newline."
+        },
+        "iso": {
+          "type": "object",
+          "description": "Installer-ISO overlay settings. Only valid when baseline.source.format is 'iso'; every field is optional.",
+          "properties": {
+            "packageMode": {
+              "type": "string",
+              "description": "How the overlay packages reach the installed system. 'pool' (the default and only mode) adds the packages and their dependencies to the ISO's package pool, a signed apt repository on the media, and installs them from there when the installer runs.",
+              "enum": ["pool"],
+              "default": "pool"
+            },
+            "layerName": {
+              "type": "string",
+              "description": "Suffix of the delta layer added on top of the installer's root filesystem stack. No dots: the installer reads dots in a layer file name as stack levels.",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,31}$",
+              "default": "ict"
+            },
+            "source": {
+              "type": "string",
+              "description": "Id of the installer source the overlay is built on, as listed in the ISO's casper/install-sources.yaml (for example 'ubuntu-desktop' for the full desktop instead of the default 'ubuntu-desktop-minimal'). The source must be of type fsimage-layered. When omitted, the ISO's default source is used. The output ISO offers only the overlay's own source.",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            }
+          },
+          "additionalProperties": false
         },
         "allowDowngrade": {
           "type": "boolean",
@@ -1023,12 +1127,40 @@
             "minLength": 1,
             "pattern": "^[A-Za-z0-9][A-Za-z0-9+_.:~*?\\[\\]-]*$"
           }
+        },
+        "downloads": {
+          "type": "array",
+          "description": "Developmental package files that are in no apt repository. Each is fetched over https, checked against its pinned sha256 and added to this entry's local repository: a .deb is added, an archive (.tar, .tar.gz, .tgz, .zip) has its .deb files extracted. Only deb repositories support this.",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["url", "sha256"],
+            "properties": {
+              "url": { "type": "string", "pattern": "^https://[^/?#@\\s]+([/?#]|$)", "description": "https location of the file; its name is the last segment of the path" },
+              "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$", "description": "SHA-256 the downloaded file must have" },
+              "tokenEnv": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "Name of an environment variable that holds a bearer token, sent as Authorization: Bearer. With sudo, run the build as sudo -E." },
+              "headers": { "type": "object", "description": "Extra request headers, for example Accept. Authorization is set with tokenEnv.", "propertyNames": { "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" }, "additionalProperties": { "type": "string" } },
+              "caCert": { "type": "string", "pattern": "^/", "description": "Absolute path to a PEM file of one more certificate authority to trust for this download" }
+            }
+          }
         }
       },
-      "oneOf": [
-        { "required": ["codename", "path"] },
-        { "required": ["codename", "url"] },
-        { "required": ["codename", "packages"] }
+      "required": ["codename"],
+      "allOf": [
+        {
+          "description": "At least one source of packages",
+          "anyOf": [
+            { "required": ["path"] },
+            { "required": ["url"] },
+            { "required": ["packages"] },
+            { "required": ["downloads"] }
+          ]
+        },
+        { "description": "A remote repository ('url') has no local files", "not": { "required": ["url", "path"] } },
+        { "not": { "required": ["url", "packages"] } },
+        { "not": { "required": ["url", "downloads"] } },
+        { "description": "'path' and 'packages' are alternative ways to name local files; 'downloads' may be added to either", "not": { "required": ["path", "packages"] } }
       ],
       "anyOf": [
         { "required": ["pkey"] },
@@ -1066,6 +1198,7 @@
       "required": ["image", "target", "systemConfig"],
       "additionalProperties": false,
       "allOf": [
+        { "$ref": "#/$defs/IsoBaselineRules" },
         {
           "if": {
             "properties": {
@@ -1173,6 +1306,7 @@
       "required": ["image", "target"],
       "additionalProperties": false,
       "allOf": [
+        { "$ref": "#/$defs/IsoBaselineRules" },
         {
           "if": {
             "properties": {

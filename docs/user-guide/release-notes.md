@@ -6,6 +6,79 @@
 
 **New**:
 
+- **Added**: `stage: kernel-modules` builds kernel modules for an ISO overlay, once for each
+  kernel, in a throwaway copy of the root; the files left in `/lib/modules/$KERNEL_VERSION/extra` join the layer.
+- **Added**: when `overlayPolicy.replaceKernel` is set, overlay preflight fails when
+  `overlayPolicy.grubDefault` is a menu entry
+  title that carries a kernel release but mentions none of the kernels the build installs,
+  instead of building an image whose GRUB silently ignores it. Numeric values, `saved`
+  and titles without a release (such as `Ubuntu`) are not checked, nor are builds whose
+  installed kernel packages have no readable release in their names, nor rpm-based
+  images.
+- **Added**: overlay mode can start from an **Ubuntu installer ISO** and write an
+  ISO. Set `baseline.source.format: iso` (with `target.imageType: iso`) and give the
+  ISO as `path` or `url`; `sha256` is required for a `url` and optional for a `path`,
+  and is always verified when given. The
+  ISO's root filesystem layers are mounted read-only, the usual overlay steps run on
+  them, and what they change becomes one more squashfs layer. The requested packages
+  and their dependencies are added to the ISO's package pool, which the build signs
+  with a one-time key, and `install-sources.yaml`, `autoinstall.yaml` and
+  `md5sum.txt` are updated so the installer installs the kernel and packages offline
+  from the media. The output ISO keeps the original's hybrid boot setup (CD and USB)
+  and is written to `<image.name>-<version>.iso`, with the SBOM sidecars beside it.
+  `overlayPolicy.iso.layerName` names the added layer (default `ict`);
+  `overlayPolicy.iso.source` picks the installer source to build on (default: the
+  ISO's default source); the output ISO's installer offers only the overlay's own
+  source, since the ISO's other sources carry none of the overlay;
+  `overlayPolicy.replaceKernel` removes the stock kernel from the installed system.
+  Ubuntu only, validated on 24.04.5, 26.04 and 26.04.1 desktop and live-server (a baseline that has no `/autoinstall.yaml`
+  gets an interactive server installer with the overlay's source preselected; a baseline
+  that has one, such as an unattended ISO, keeps all its settings and stays unattended,
+  with the overlay's source, kernel and packages set in it). `disk.maxSize` and
+  `replaceKernel.enableExtraModules` are rejected for an ISO, and so is
+  `systemConfig.dkms.enabled` (DKMS modules are not built in the ISO flow;
+  `validate` fails with a message). A `url` ISO baseline requires
+  `baseline.source.sha256`, because the build runs the ISO's own programs as root
+  and a downloaded ISO must be authenticated first. `allowDowngrade` is
+  supported: the downgraded packages are installed in the overlay layer, because
+  the installer cannot downgrade. The downgraded packages are not held, so a later
+  `apt upgrade` on an installed system with a network repository can undo the
+  downgrade; hold them yourself (`apt-mark hold`) if that matters. Before the ISO is written, a **Verify Package Pool**
+  stage simulates the installer's offline install of the pins in a scratch root, so a
+  package set that cannot be installed fails the build and names the packages. The
+  stage also compares the packages and versions apt would install with the approved
+  plan, and fails the build if apt would install an unplanned package or another
+  version, or remove a package. When the ISO keeps its own `autoinstall.yaml`, the
+  check installs that file's packages first, in its order, and allows what they pull
+  in even when the plan does not name it; a planned package must still come at its
+  planned version. The ISO and its SBOM sidecars are published only after the build's
+  mounts are released: a build that fails at the end leaves an earlier ISO of the same
+  name and version in the build directory as it was. A layer file name the baseline
+  ISO already has is refused; set another `overlayPolicy.iso.layerName`.
+  `--inspect` is ignored with a warning. The build needs root and
+  `xorriso`, `mksquashfs`, `gpg` and `dpkg-deb`. See the
+  [ISO baselines](architecture/image-composer-tool-templates.md#iso-baselines) and
+  the [ADR](../architecture-decision-record/adr-overlay-iso.md).
+- **Added**: `packageRepositories[].downloads` supplies developmental packages that
+  are in no apt repository. Each entry is an https `.deb` (or an archive of `.deb`
+  files) with a required `sha256`, and optionally `tokenEnv` (a bearer token read from
+  the environment; run `sudo -E`), `headers` and `caCert` (one extra trusted CA for
+  that download). The files form a local repository, so dependency resolution, the
+  SBOM and, for an ISO overlay, the pool treat them like any other package. Deb
+  repositories only. See [`packageRepositories[].downloads`](architecture/image-composer-tool-templates.md#packagerepositoriesdownloads).
+- **Added**: overlay builds accept `systemConfig.additionalFiles[].download`, which
+  fetches a file at build time with the same `url`, `sha256`, `tokenEnv`, `headers`
+  and `caCert` fields. `unpack` (`path`, `stripComponents`) extracts a `.tar`,
+  `.tar.gz` or `.tgz` download into the directory `final`; names that leave the
+  destination, hard links, device nodes and links that point outside it fail the
+  build. The destination follows the image's own symlinks (`/lib` on Ubuntu) without
+  leaving the image root; local overlay `additionalFiles` entries now resolve their
+  destination the same way, so a template that writes to `/lib/...` works in overlay
+  mode as it does in raw mode. Create-mode builds reject `download`. A download is cut off at 8 GiB, an archive
+  may expand to 8 GiB in all, and Ctrl-C stops it. Header values and URL queries are
+  hidden in `resolve` output and are not written into the template of an ISO.
+  `--replace-additional-file` for such an entry uses the host file instead of the
+  download.
 - **Removed**: the Web UI and its `serve` command are no longer part of this repository. The UI now lives in its own repository, which builds against this one. Build images with the CLI (`image-composer-tool build`), or in a container with `scripts/build-in-container.sh` (see the [CLI Quick Start (Docker)](./get-started/cli-docker-quick-start.md)).
 - **Changed**: the unattended ISO templates under `image-templates/` (Ubuntu 24.04 and 26.04 EdgePack, EdgePack Server, EdgePack standard-only and minimal) now set `disk.selectionPolicy.requireEmpty: false`. The installer also considers disks that already have partitions, so a machine that already has an OS can be reinstalled without wiping the disk first. It still picks the largest non-removable disk, and **everything on the selected disk is erased without confirmation**. Set `requireEmpty: true` in your template to install only onto blank disks. The `image.version` of each of these templates is bumped.
 - **Changed**: the Ubuntu 24.04 and 26.04 Edge Pack ISO templates (`*-edgepack-unattended-iso.yml`, `*-edgepack-server-unattended-iso.yml`) now install the Intel Edge Pack 2026.3 packages from the public repository `https://apt.repos.intel.com/edgepack` (`stable` component, pinned at priority 1001, signed with the Intel Software Development Products key `E9BF0AFC46D6E8B7DA5882F1BAC6F0C353D04109`), add the Intel graphics PPA snapshot, pin the kernel to 7.0.0-42, and install the live installer from new `initrd/` templates with the same kernel. They also add `libc6-dev`, `intel-edge-tsn`, `intel-edge-ipu`, `thermald` and `upower`, and force NetworkManager as the netplan renderer. The four Edge Pack raw templates (`*-edgepack-raw.yml`, `*-edgepack-server-raw.yml`) get the same repository pin, PPA snapshot, kernel and packages. The Ubuntu 24.04 standard-only ISO template moves to the same PPA snapshot. The unused `intel-edge-base-realtime` comments are removed from every Edge Pack template.
@@ -13,6 +86,7 @@
 - **Added**: `scripts/install-ict.sh` installs the ICT Debian package and the host tools a build uses on Ubuntu and Debian. `--tag TAG` downloads the package and `SHA256SUMS` from the GitHub release of the tag and verifies the checksum before installing; `--deb FILE` installs a package you already have. `--tag` also accepts a package named `image-composer-tool_<version>_amd64.deb`, and `ICT_GITHUB_REPOSITORY=OWNER/REPO` downloads from another repository's release.
 - **Added**: `build --replace-additional-file FINAL=FILE` replaces the host file of the `systemConfig.additionalFiles` entry installed at `FINAL` for one build, so an input that changes per build (for example a vendor tarball) can be supplied on the command line without editing the template. It does not add files: it fails if no entry has that `final` path or `FILE` is not an existing regular file. Repeatable.
 - **Added**: Fed Aero blueprint templates that compose the OEP Installer blueprints into the Edge Pack ISO images: Handheld, Uncrewed Aerial Vehicle and Mission Sensing Service, each with Docker and with K3s, on Ubuntu 24.04 and 26.04 (`*-fedaero-*-blueprint-{docker,k3s}-unattended-iso.yml`). Each extends the matching Edge Pack ISO template and takes its package list from the OEP Installer's public `edge-ai-libraries` repository, pinned to a commit and checked with `sbomSha256`, so no GitHub token is needed. A first-boot script trusts Intel's root certificates when the build's proxy is under `intel.com`.
+- **Added**: pinned downloads in the template. `packageRepositories[].downloads` lists `.deb` files (or archives of them) and, in overlay builds, `systemConfig.additionalFiles[].download` lists files that are fetched at build time from an `https://` URL and must match a `sha256`; an optional `tokenEnv`, `headers` and `caCert` cover private servers, and `unpack` extracts a tar archive into the destination directory. The settings are merged across `extends` layers in the order the layer lists them. Builds fetch both kinds of download, as described below.
 - **Added**: `overlayPolicy.allowDowngrade` permits baseline package downgrades
   selected by explicit APT `name_version` requests with
   `packageOperation: additive-and-upgrade`. It defaults to false and does not
@@ -23,6 +97,13 @@
   resolution and preflight, before the build begins. It lists resolver-selected
   dependency upgrades along with additions and approved removals; install-time
   cascade removals may differ from the plan and appear in the final statistics.
+- **Fixed**: the disk image SBOM reader (`inspect --sbom`, `build --inspect`) now reads only a regular `.json` file directly in `/usr/share/sbom`, with the same rule for every filesystem it supports. A symbolic link, or a file in a subdirectory, can no longer be chosen ahead of the regular manifest, and a name with a space or another unsafe character is not taken. The overlay build applies the same name rule to the manifest it replaces in place, so the SBOM it writes is the one the reader finds.
+- **Fixed**: an ISO overlay build now fails when the plan approves packages that `autoinstall.yaml` asks the installer for none of, instead of passing the pool check without simulating anything. Such packages were in the SBOM and missing from the installed system.
+- **Fixed**: an ISO overlay with `overlayPolicy.replaceKernel` no longer fails preflight because the ISO's squashfs stack has no GRUB directory. The ISO builder does not regenerate the baseline's GRUB configuration, so the GRUB2 requirement now applies to disk overlays only; the package checks still run for both.
+- **Fixed**: an ISO overlay build now stops when a downloaded `.deb` is not the package the plan asks for: its control file names another package, version or architecture. The package index is written from the archive's control file, but the installer is asked for the planned name and version, so a mismatch would leave it unable to find the package or installing another one.
+- **Fixed**: an ISO overlay build now stops when the plan installs a package of an architecture other than the ISO's own (and not `all`), such as an `i386` library the resolver pulled in for an `amd64` installer, or one requested as `name:i386`. The installed system is not set up for another architecture, so the installer could not use the package.
+- **Fixed**: an ISO overlay build now refuses an output directory (`<workDir>/<provider>/imagebuild/<systemConfig name>`) that, through a link on its way, leads outside the work directory, instead of publishing and replacing files there as root. To keep the output on another disk, set the work directory itself there.
+- **Fixed**: overlay builds (disk image and ISO) no longer read or write a special file in the baseline's SBOM directory. A named pipe, socket or device there is not taken as the inherited SBOM, so it cannot block the build or hide a regular SBOM, and the build stops with an error when the place the embedded SBOM is written to exists and is not a regular file or has more than one hard link. An inherited SBOM over 256 MiB, or one whose size changes while it is read, is no longer used as inventory: a warning is logged, the new inventory still replaces it under its own name, and the complete SBOM is built on `baseline.source.sbomPath` when it is valid, otherwise only the delta is embedded in the image and no `.complete.spdx.json` sidecar is published.
 - **Fixed**: the Debian package resolver no longer pulls in a lower-priority package when an unversioned dependency is already provided by a selected package from a higher-priority repository. Previously an exact-name match won over `Provides`, so a dependency such as `mesa-va-drivers` pulled in Ubuntu's own `mesa-va-drivers`, whose exact `mesa-libgallium` version then replaced the higher-priority repository's build and made the Ubuntu 26.04 EdgePack images fail to install. Versioned dependencies and providers of equal or lower priority resolve as before.
 - **Fixed**: the Debian package resolver now checks every selected package that may supply an alternative of an OR dependency (`a | b`), so the result no longer depends on map order. An OR dependency that is skipped because another alternative is already selected is checked again against the final selection, and resolution fails if that alternative was replaced by a build without it. A package that is replaced while still queued is no longer selected afterwards.
 - **Fixed**: raw image builds no longer fail when a package's post-install script builds for `uname -r`, as the Edge Pack 2026.3 `edge-*-dkms` packages do. Inside the build chroot `uname -r` reports the build host's kernel, so those scripts built for the wrong kernel, exited 1, and aborted the install before ICT's own `dkms autoinstall -k <target kernel>` step. While Debian packages are installed, ICT now swaps the image's `/usr/bin/uname` (with `dpkg-divert`) for a temporary wrapper that reports the newest installed kernel (under `/boot`, or `/lib/modules` when `/boot` is still empty) for `uname -r`, and restores the real `uname` when installation finishes. Every other `uname` call is unchanged, and before a kernel is installed `uname -r` still reports the host's. This is a stop-gap; the packages should stop assuming `uname -r` is the target kernel.

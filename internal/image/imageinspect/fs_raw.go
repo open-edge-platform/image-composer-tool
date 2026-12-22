@@ -543,7 +543,8 @@ func findSBOMFileInExtPartitionImage(partitionFilePath string) (string, string, 
 		return "", "", fmt.Errorf("debugfs rdump failed: %w", err)
 	}
 
-	jsonFiles := collectJSONFilesFromDir(dumpDir)
+	// rdump creates the directory's base name under the destination.
+	jsonFiles := collectJSONFilesFromDir(filepath.Join(dumpDir, path.Base(manifest.ImageSBOMPath)))
 	if len(jsonFiles) == 0 {
 		return "", "", fmt.Errorf("SBOM directory present but no SPDX JSON file found")
 	}
@@ -715,17 +716,28 @@ func extractPartitionToTempFile(img io.ReaderAt, partOff int64, partSize uint64)
 	return partitionFilePath, cleanup, nil
 }
 
-func collectJSONFilesFromDir(rootDir string) []string {
-	var files []string
-	_ = filepath.WalkDir(rootDir, func(filePath string, dirEntry os.DirEntry, walkErr error) error {
-		if walkErr != nil || dirEntry == nil || dirEntry.IsDir() {
-			return nil
-		}
-		if strings.HasSuffix(strings.ToLower(dirEntry.Name()), ".json") {
-			files = append(files, filePath)
-		}
+// collectJSONFilesFromDir lists the regular ".json" files directly in dir, sorted. debugfs
+// preserves links, and a file in a subdirectory is not at the path the caller builds from
+// its base name, so neither may be a candidate. A dir that is itself a link (the baseline's
+// /usr/share/sbom may be one) is refused: ReadDir would follow it out of the extraction directory.
+func collectJSONFilesFromDir(dir string) []string {
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
 		return nil
-	})
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var files []string
+	for _, entry := range entries {
+		// DirEntry.Info is an lstat: a link is not followed.
+		if info, err := entry.Info(); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if strings.HasSuffix(strings.ToLower(entry.Name()), ".json") {
+			files = append(files, filepath.Join(dir, entry.Name()))
+		}
+	}
 	sort.Strings(files)
 	return files
 }

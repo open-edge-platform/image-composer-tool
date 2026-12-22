@@ -142,6 +142,13 @@ func copyCachedPackagesByType(srcDir, dstDir, pkgType string) error {
 		if err := file.CopyFile(src, dst, "--preserve=mode", true); err != nil {
 			return fmt.Errorf("failed to copy initrd package %s to shared cache: %w", entry.Name(), err)
 		}
+		if pkgType == "deb" {
+			// A package of a local repository stays marked as one, so a later build
+			// that selects the upstream package of that name does not take it.
+			if err := debutils.CopyLocalOriginMarker(srcDir, dstDir, entry.Name()); err != nil {
+				return fmt.Errorf("failed to copy the origin of initrd package %s to shared cache: %w", entry.Name(), err)
+			}
+		}
 	}
 
 	return nil
