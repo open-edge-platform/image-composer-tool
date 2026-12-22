@@ -2695,6 +2695,65 @@ func TestReclaimStagingKeepsTheDirectoryOfARelativeInput(t *testing.T) {
 	}
 }
 
+// An output directory that is a link to a place outside the work directory is refused, and
+// nothing is written there: the build runs as root.
+func TestISOBuilderRefusesAnOutputDirectoryOutsideTheWorkDirectory(t *testing.T) {
+	r := newISOBuilderRig(t)
+	buildDir, err := overlayImageBuildDir(r.b.template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(buildDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, buildDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.b.Preprocess(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.b.Build(); err != nil {
+		t.Fatal(err)
+	}
+	err = r.b.Postprocess(nil)
+	if err == nil || !strings.Contains(err.Error(), "outside the work directory") {
+		t.Fatalf("Postprocess = %v, want the output directory to be refused", err)
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Errorf("%d files were written outside the work directory", len(entries))
+	}
+}
+
+// A work directory of "/" contains every path: the prefix is not built as "//".
+func TestCheckOutputDirConfinedAllowsTheRootAsWorkDirectory(t *testing.T) {
+	prev := config.Global()
+	cfg := *prev
+	cfg.WorkDir = "/"
+	config.SetGlobal(&cfg)
+	t.Cleanup(func() { config.SetGlobal(prev) })
+	if err := checkOutputDirConfined("/ubuntu-ubuntu26-x86_64/imagebuild/x"); err != nil {
+		t.Errorf("a directory under / was refused: %v", err)
+	}
+}
+
+// A work directory that is itself reached through a link is fine: both sides are resolved.
+func TestCheckOutputDirConfinedAllowsALinkedWorkDirectory(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "work")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	prev := config.Global()
+	cfg := *prev
+	cfg.WorkDir = link
+	config.SetGlobal(&cfg)
+	t.Cleanup(func() { config.SetGlobal(prev) })
+	if err := checkOutputDirConfined(filepath.Join(link, "provider", "imagebuild", "x")); err != nil {
+		t.Errorf("a directory in a linked work directory was refused: %v", err)
+	}
+}
+
 // What a move across file systems leaves in the staging directory (its lock, and the scratch
 // directory of a copy that was cut short) does not make the directory foreign.
 func TestReclaimStagingRemovesWhatAnInterruptedMoveLeft(t *testing.T) {

@@ -1056,6 +1056,44 @@ type stagedOutputs struct {
 	unlockOutput               func()   // lets go of the output directory's lock
 }
 
+// checkOutputDirConfined refuses an output directory whose real place, with every link on the
+// way resolved, is outside the work directory. Only the part that exists can be resolved, so
+// the check is made on the deepest existing directory on the way to dir.
+func checkOutputDirConfined(dir string) error {
+	workDir, err := config.WorkDir()
+	if err != nil {
+		return fmt.Errorf("resolve the work directory: %w", err)
+	}
+	realWork, err := filepath.EvalSymlinks(workDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // nothing exists yet, so no link can lead out of it
+	}
+	if err != nil {
+		return fmt.Errorf("resolve the work directory %s: %w", workDir, err)
+	}
+	existing := dir
+	for {
+		if _, err := os.Lstat(existing); err == nil {
+			break
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("check the image build directory %s: %w", dir, err)
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return nil
+		}
+		existing = parent
+	}
+	real, err := filepath.EvalSymlinks(existing)
+	if err != nil {
+		return fmt.Errorf("resolve the image build directory %s: %w", existing, err)
+	}
+	if rel, err := filepath.Rel(realWork, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("the image build directory %s leads to %s, outside the work directory %s; use the work directory setting to put the output elsewhere", dir, real, realWork)
+	}
+	return nil
+}
+
 // outputLockName is the lock file of an output directory. It is taken on the directory's
 // real path, so that two system configs whose build directories are links to one directory
 // still exclude each other from reclaiming, staging and publishing in it.
@@ -1077,6 +1115,11 @@ func (b *ISOBuilder) stageOutputs(out string, sbom *overlaySBOMArtifacts) (*stag
 	if err != nil {
 		return nil, err
 	}
+	// The build runs as root and publishes, replaces and removes files in this directory: it
+	// must be inside the work directory, not somewhere a link on its way leads to.
+	if err := checkOutputDirConfined(buildDir); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(buildDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create the image build directory %s: %w", buildDir, err)
 	}
@@ -1087,11 +1130,16 @@ func (b *ISOBuilder) stageOutputs(out string, sbom *overlaySBOMArtifacts) (*stag
 	if err != nil {
 		return nil, fmt.Errorf("resolve the image build directory %s: %w", buildDir, err)
 	}
+	if err := checkOutputDirConfined(realDir); err != nil {
+		return nil, err
+	}
 	unlock, err := lockFileIn(runctx.Context(), realDir, outputLockName)
 	if err != nil {
 		return nil, err
 	}
-	st, err := b.stageIn(buildDir, out, sbom)
+	// Staging and publishing go through the real directory that was checked and locked, not the
+	// name, which a link could be pointed elsewhere while the lock was waited for.
+	st, err := b.stageIn(realDir, out, sbom)
 	if err != nil {
 		unlock()
 		return nil, err
