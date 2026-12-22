@@ -61,6 +61,12 @@ func (b *ISOBuilder) verifyPool() error {
 		pins = append([]string{kernel}, packages...)
 	}
 	if len(pins) == 0 {
+		// Nothing is requested, so the installer installs nothing from the pool. That is only
+		// right when the layer already installed every approved package: any other one would
+		// be in the SBOM and not in the image.
+		if missing := withoutPackages(b.plan.ToInstall, b.layerPackages); len(missing) > 0 {
+			return emptyTransactionError(missing)
+		}
 		return nil
 	}
 	tree, err := b.session.mountMergedTree(b.stage)
@@ -79,6 +85,21 @@ func (b *ISOBuilder) verifyPool() error {
 		return errors.Join(problem, fmt.Errorf("verify the package pool: cleanup: %w", rerr))
 	}
 	return problem
+}
+
+// emptyTransactionError names the approved packages that no request of autoinstall.yaml
+// installs.
+func emptyTransactionError(missing []ResolvedPackage) error {
+	names := make([]string, 0, maxReportedPins)
+	for i, rp := range missing {
+		if i == maxReportedPins {
+			names = append(names, fmt.Sprintf("... and %d more", len(missing)-maxReportedPins))
+			break
+		}
+		names = append(names, rp.Name+" "+rp.Version)
+	}
+	return fmt.Errorf("the plan installs %d package(s) but autoinstall.yaml asks the installer for none of them, so the installed ISO would lack them:\n  %s",
+		len(missing), strings.Join(names, "\n  "))
 }
 
 // checkInstallable simulates the installation of pins in root, which has the pool at

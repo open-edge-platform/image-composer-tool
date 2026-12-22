@@ -95,6 +95,7 @@
   resolution and preflight, before the build begins. It lists resolver-selected
   dependency upgrades along with additions and approved removals; install-time
   cascade removals may differ from the plan and appear in the final statistics.
+- **Fixed**: an ISO overlay build now fails when the plan approves packages that `autoinstall.yaml` asks the installer for none of, instead of passing the pool check without simulating anything. Such packages were in the SBOM and missing from the installed system.
 - **Fixed**: an ISO overlay with `overlayPolicy.replaceKernel` no longer fails preflight because the ISO's squashfs stack has no GRUB directory. The ISO builder does not regenerate the baseline's GRUB configuration, so the GRUB2 requirement now applies to disk overlays only; the package checks still run for both.
 - **Fixed**: an ISO overlay build now stops when a downloaded `.deb` is not the package the plan asks for: its control file names another package, version or architecture. The package index is written from the archive's control file, but the installer is asked for the planned name and version, so a mismatch would leave it unable to find the package or installing another one.
 - **Fixed**: an ISO overlay build now stops when the plan installs a package of an architecture other than the ISO's own (and not `all`), such as an `i386` library the resolver pulled in for an `amd64` installer, or one requested as `name:i386`. The installed system is not set up for another architecture, so the installer could not use the package.
