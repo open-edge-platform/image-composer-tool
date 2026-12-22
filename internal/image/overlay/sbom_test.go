@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
@@ -1031,14 +1033,17 @@ func TestReadRegularFileNoFollow(t *testing.T) {
 	if err := os.WriteFile(regular, []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if data, err := readRegularFileNoFollow(regular); err != nil || string(data) != "{}" {
+	if data, err := readRegularFileNoFollow(regular, 1<<20); err != nil || string(data) != "{}" {
 		t.Errorf("regular file: %q, %v", data, err)
+	}
+	if _, err := readRegularFileNoFollow(regular, 1); err == nil {
+		t.Error("a file over the limit was read")
 	}
 	link := filepath.Join(dir, "link.json")
 	if err := os.Symlink(regular, link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readRegularFileNoFollow(link); err == nil {
+	if _, err := readRegularFileNoFollow(link, 1<<20); err == nil {
 		t.Error("a link was read")
 	}
 	pipe := filepath.Join(dir, "pipe.json")
@@ -1047,7 +1052,7 @@ func TestReadRegularFileNoFollow(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := readRegularFileNoFollow(pipe)
+		_, err := readRegularFileNoFollow(pipe, 1<<20)
 		done <- err
 	}()
 	select {
@@ -1057,6 +1062,161 @@ func TestReadRegularFileNoFollow(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the read blocked on a named pipe")
+	}
+}
+
+// A manifest over the size limit is not read, but it keeps its name: the new inventory
+// replaces it in place instead of being embedded beside it under the default name.
+func TestResolveOverlayBaseSBOM_KeepsTheNameOfAnOversizedManifest(t *testing.T) {
+	orig := maxBaselineSBOMFile
+	maxBaselineSBOMFile = 8
+	t.Cleanup(func() { maxBaselineSBOMFile = orig })
+	const name = "spdx_manifest_custom_name.json"
+	root := mkSBOMDir(t, map[string]string{name: `{"packages":[{"name":"libc6"}]}`})
+
+	base := resolveOverlayBaseSBOM(&config.ImageTemplate{}, root)
+	if base.found || base.data != nil {
+		t.Errorf("an oversized manifest was used: found=%v, %d bytes", base.found, len(base.data))
+	}
+	if base.name != name {
+		t.Errorf("name = %q, want %q so that the manifest is replaced in place", base.name, name)
+	}
+}
+
+// With an oversized inherited SBOM and a valid external base, the complete SBOM is still
+// written under the inherited name, holds the external and the overlay packages, and is not
+// the delta only.
+func TestStageOverlaySBOMArtifacts_OversizedInheritedWithExternalBase(t *testing.T) {
+	withOverlaySBOMTempDir(t)
+	orig := maxBaselineSBOMFile
+	maxBaselineSBOMFile = 8
+	t.Cleanup(func() { maxBaselineSBOMFile = orig })
+
+	const inheritedName = "spdx_manifest_custom_name.json"
+	root := mkSBOMDir(t, map[string]string{inheritedName: `{"packages":[{"name":"bash"}]}`})
+	extPath := filepath.Join(t.TempDir(), "external.spdx.json")
+	if err := os.WriteFile(extPath, []byte(`{"packages":[{"name":"libc6","versionInfo":"2.39"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &config.ImageTemplate{Baseline: &config.Baseline{Source: &config.BaselineSource{SBOMPath: extPath}}}
+	plan := &ResolutionPlan{ToInstall: []ResolvedPackage{{Name: "tree", Version: "2.1.1", Arch: "amd64", Type: "deb"}}}
+
+	arts, err := stageOverlaySBOMArtifacts(tmpl, &BaselineInfo{PackageType: "deb"}, root, plan, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if arts.completeIsDeltaOnly {
+		t.Error("the complete SBOM is marked as the delta only")
+	}
+	if arts.embedName != inheritedName {
+		t.Errorf("complete SBOM name in the image = %q, want the inherited %q", arts.embedName, inheritedName)
+	}
+	data, err := os.ReadFile(arts.completePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(spdxNames(t, data), ",")
+	if !strings.Contains(got, "libc6") || !strings.Contains(got, "tree") || strings.Contains(got, "bash") {
+		t.Errorf("complete SBOM packages = %s, want the external base and the overlay's, not the oversized one", got)
+	}
+}
+
+// With an oversized inherited manifest and no external base, the embed replaces the manifest
+// under its own name, and the document holds only the overlay's packages and is marked as the
+// delta only, so it is not published as a complete inventory.
+func TestGenerateOverlaySBOM_OversizedInheritedWithoutExternalBase(t *testing.T) {
+	withOverlaySBOMTempDir(t)
+	orig := maxBaselineSBOMFile
+	maxBaselineSBOMFile = 8
+	t.Cleanup(func() { maxBaselineSBOMFile = orig })
+	rec := &copyRecorder{}
+	stubShell(t, rec)
+
+	const inheritedName = "spdx_manifest_custom_name.json"
+	root := mkSBOMDir(t, map[string]string{inheritedName: `{"packages":[{"name":"bash"}]}`})
+	plan := &ResolutionPlan{ToInstall: []ResolvedPackage{{Name: "tree", Version: "2.1.1", Arch: "amd64", Type: "deb"}}}
+
+	defaultName := manifest.DefaultSPDXFile
+	arts, err := generateOverlaySBOM(&config.ImageTemplate{}, &BaselineInfo{PackageType: "deb"}, root, plan, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(arts.release)
+	if manifest.DefaultSPDXFile != defaultName {
+		t.Errorf("the shared default SBOM name was changed to %q", manifest.DefaultSPDXFile)
+	}
+	if !arts.completeIsDeltaOnly {
+		t.Error("completeIsDeltaOnly must be true: the oversized inventory was not merged")
+	}
+	if arts.embedName != inheritedName {
+		t.Errorf("complete SBOM name in the image = %q, want the inherited %q", arts.embedName, inheritedName)
+	}
+	data, err := os.ReadFile(arts.completePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := spdxNames(t, data); len(got) != 1 || got[0] != "tree" {
+		t.Errorf("complete SBOM packages = %v, want only the overlay's [tree]", got)
+	}
+	dst := filepath.Join(root, "usr", "share", "sbom", inheritedName)
+	found := false
+	for _, c := range rec.cmds {
+		if strings.HasPrefix(c, "cp ") && strings.Contains(c, shell.QuoteArg(arts.completePath)) && strings.HasSuffix(c, " "+shell.QuoteArg(dst)) {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no copy to %s among %q", dst, rec.cmds)
+	}
+}
+
+// stallingReader returns (0, nil) once before every byte after the first four.
+type stallingReader struct {
+	data    string
+	pos     int
+	stalled bool
+}
+
+func (r *stallingReader) Read(p []byte) (int, error) {
+	if r.pos >= len(r.data) {
+		return 0, io.EOF
+	}
+	if r.pos >= 4 && !r.stalled {
+		r.stalled = true
+		return 0, nil
+	}
+	n := copy(p[:1], r.data[r.pos:])
+	r.pos += n
+	return n, nil
+}
+
+// A file that shrank or grew after its size was checked is refused as a size change, not
+// returned as a short inventory.
+func TestReadExactSize(t *testing.T) {
+	got, err := readExactSize(strings.NewReader("abcd"), 4, "f")
+	if err != nil || string(got) != "abcd" {
+		t.Errorf("exact size: %q, %v", got, err)
+	}
+	if _, err := readExactSize(strings.NewReader("ab"), 4, "f"); !errors.Is(err, errBaselineFileSize) {
+		t.Errorf("shrunk file: err = %v, want errBaselineFileSize", err)
+	}
+	if _, err := readExactSize(strings.NewReader(""), 4, "f"); !errors.Is(err, errBaselineFileSize) {
+		t.Errorf("emptied file: err = %v, want errBaselineFileSize", err)
+	}
+	if _, err := readExactSize(strings.NewReader("abcde"), 4, "f"); !errors.Is(err, errBaselineFileSize) {
+		t.Errorf("grown file: err = %v, want errBaselineFileSize", err)
+	}
+	// An I/O error after the expected bytes is returned, not taken as EOF.
+	if got, err := readExactSize(io.MultiReader(strings.NewReader("abcd"), iotest.ErrReader(syscall.EIO)), 4, "f"); !errors.Is(err, syscall.EIO) || got != nil {
+		t.Errorf("I/O error after the expected bytes: %q, %v; want no data and EIO", got, err)
+	}
+	// A reader may return (0, nil) before more data: the prefix is not taken as the whole file.
+	if _, err := readExactSize(&stallingReader{data: "abcde"}, 4, "f"); !errors.Is(err, errBaselineFileSize) {
+		t.Errorf("reader that stalls before the extra byte: err = %v, want errBaselineFileSize", err)
+	}
+	// A zero-size regular file reads as empty.
+	if got, err := readExactSize(strings.NewReader(""), 0, "f"); err != nil || len(got) != 0 {
+		t.Errorf("empty file: %q, %v", got, err)
 	}
 }
 

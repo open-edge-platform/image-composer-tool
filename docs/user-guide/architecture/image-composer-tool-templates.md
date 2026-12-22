@@ -496,6 +496,11 @@ to delta-only); it does not fail the build. Omitting `sbomPath` entirely
 preserves the pre-existing base-resolution behavior. This applies to every
 overlay-capable provider (Ubuntu and Debian).
 
+An inherited SBOM larger than 256 MiB, or one whose size changes while it is read, is not used. It keeps its file name, so the new
+inventory still replaces it in place; the complete SBOM is then built on a valid
+`sbomPath` when there is one, and otherwise only the delta is embedded and the
+complete sidecar is skipped, as in item 3 above.
+
 The baseline's SBOM files are handled as untrusted input (these checks do not sandbox
 the build). When it picks the inherited SBOM, discovery skips symlinks, named pipes,
 sockets and devices in `/usr/share/sbom`, and files whose names contain a
