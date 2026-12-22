@@ -483,16 +483,27 @@ base is used follows this order:
 2. **`sbomPath` unset** — the SBOM the baseline image itself carries at
    `/usr/share/sbom` is used as the base and combined with the delta.
 3. **No base SBOM available** — `sbomPath` is unset or the file is
-   absent/unreadable/malformed **and** the baseline image embeds no SBOM — then
+   absent/unreadable/malformed **and** the baseline image has no usable embedded SBOM
+   (none, or only files the build does not accept, such as a non-regular file or
+   a name that is not valid UTF-8) — then
    there is no full inventory to build, so the **complete** sidecar is skipped
    (it would be identical to the delta) while the in-image `/usr/share/sbom`
-   manifest and the **delta** sidecar are still written. This is never an error:
-   the build succeeds.
+   manifest and the **delta** sidecar are still written. A missing base SBOM is
+   never an error by itself: the build succeeds.
 
 A missing or malformed `sbomPath` falls back to the baseline-embedded SBOM (then
 to delta-only); it does not fail the build. Omitting `sbomPath` entirely
 preserves the pre-existing base-resolution behavior. This applies to every
 overlay-capable provider (Ubuntu and Debian).
+
+The baseline's SBOM files are handled as untrusted input (these checks do not sandbox
+the build). When it picks the inherited SBOM, discovery skips symlinks, named pipes,
+sockets and devices in `/usr/share/sbom`, and files whose names contain a
+non-printable character or are not valid UTF-8; only a regular file is taken. The
+hard-link check is made only when the complete SBOM is embedded: the build stops with an
+error when the file it is embedded as already exists in the image and is not a regular
+file or has more than one hard link. This holds for the delta-only fallback too, and for
+disk and ISO overlays alike.
 
 To diff these artifacts against the baseline — the overlay RAW vs the baseline
 RAW, or the complete SBOM vs the baseline SBOM — see

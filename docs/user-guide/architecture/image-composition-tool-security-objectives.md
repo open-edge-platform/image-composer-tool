@@ -144,6 +144,13 @@ Packages are verified before they are installed into an image:
   names are restricted to the characters RPM package names use, and are quoted
   before they reach `rpm`; `inspect` skips SBOM files whose names or paths
   contain other characters.
+* The SBOM files of an overlay build's baseline (disk image or ISO) are handled as
+  untrusted input. These checks are about SBOM file handling only; they do not sandbox
+  the build, and the baseline's programs still run as root during it. The
+  inherited SBOM is taken only from a regular file: symlinks, named pipes, sockets and
+  devices in `/usr/share/sbom`, and names with non-printable characters, are skipped, so they cannot block the build or hide
+  a regular SBOM. The build stops before copying the embedded SBOM when the path it
+  is written to already holds a file that is not a regular file or has more than one hard link.
 * Commands run in the chroot or through `sudo` log the names of the proxy
   variables they pass on, never their values, which can carry credentials. The
   output of a configuration command (`systemConfig.configurations`) is logged

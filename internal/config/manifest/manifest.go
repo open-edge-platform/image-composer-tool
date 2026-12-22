@@ -549,7 +549,7 @@ func writeSPDXDocument(spdx SPDXDocument, outFile string) error {
 		log.Errorf("Failed to write SPDX file: %v", err)
 		return fmt.Errorf("failed to create SPDX output file: %w", err)
 	}
-	log.Infof("SPDX manifest written to staging %s", outFile)
+	log.Infof("SPDX manifest written to staging %q", outFile)
 
 	return nil
 }
@@ -644,6 +644,6 @@ func CopySBOMToChroot(chrootPath string) error {
 		return fmt.Errorf("failed to copy SBOM into image filesystem: %w", err)
 	}
 
-	log.Infof("Successfully copied SBOM into image filesystem at: %s", dstSBOM)
+	log.Infof("Successfully copied SBOM into image filesystem at: %q", dstSBOM)
 	return nil
 }

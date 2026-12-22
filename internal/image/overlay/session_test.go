@@ -30,7 +30,7 @@ type builderSeams struct {
 	grubRegen     func(*config.ImageTemplate, *BaselineInfo, string) error
 	addFiles      func(*config.ImageTemplate, string, string) error
 	resize        func(*config.ImageTemplate, *Context, *Layout, *ResolutionPlan) error
-	sbom          func(*config.ImageTemplate, *BaselineInfo, string, *ResolutionPlan, *PreflightReport) (*overlaySBOMArtifacts, error)
+	sbom          func(*config.ImageTemplate, *BaselineInfo, string, *ResolutionPlan, *PreflightReport, string) (*overlaySBOMArtifacts, error)
 	emit          func(*config.ImageTemplate, string, string, *overlaySBOMArtifacts) (string, error)
 	inspect       func(string) error
 	convert       func(string, *config.ImageTemplate) error
@@ -208,7 +208,7 @@ func installOverlayTestBuilder(t *testing.T, r *builderRecorder) *Builder {
 		r.note("resize")
 		return r.resizeErr
 	}
-	builderSBOMFn = func(*config.ImageTemplate, *BaselineInfo, string, *ResolutionPlan, *PreflightReport) (*overlaySBOMArtifacts, error) {
+	builderSBOMFn = func(*config.ImageTemplate, *BaselineInfo, string, *ResolutionPlan, *PreflightReport, string) (*overlaySBOMArtifacts, error) {
 		r.note("sbom")
 		if r.sbomErr != nil {
 			return nil, r.sbomErr
@@ -1234,4 +1234,55 @@ func equalStrings(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// The staged SBOM documents of a disk overlay are handed to emit, and their directory is removed
+// afterwards, whether the emit succeeds or fails.
+func TestBuilder_PostprocessRemovesTheStagedSBOMs(t *testing.T) {
+	for name, emitErr := range map[string]error{"success": nil, "failure": errors.New("emit failed")} {
+		t.Run(name, func(t *testing.T) {
+			defer saveBuilderSeams().restore()
+			r := &builderRecorder{emitErr: emitErr}
+			b := installOverlayTestBuilder(t, r)
+
+			stageDir := filepath.Join(t.TempDir(), "overlay-sbom-x")
+			builderSBOMFn = func(*config.ImageTemplate, *BaselineInfo, string, *ResolutionPlan, *PreflightReport, string) (*overlaySBOMArtifacts, error) {
+				if err := os.MkdirAll(stageDir, 0o700); err != nil {
+					return nil, err
+				}
+				delta := filepath.Join(stageDir, overlayStagedDeltaName)
+				if err := os.WriteFile(delta, []byte("{}"), 0o644); err != nil {
+					return nil, err
+				}
+				return &overlaySBOMArtifacts{deltaPath: delta, stageDir: stageDir}, nil
+			}
+			emitted := ""
+			inner := builderEmitFn
+			builderEmitFn = func(tmpl *config.ImageTemplate, copyPath, version string, sbom *overlaySBOMArtifacts) (string, error) {
+				// emit can still read what was staged
+				if data, err := os.ReadFile(sbom.deltaPath); err != nil || string(data) != "{}" {
+					t.Errorf("emit cannot read the staged SBOM: %q, %v", data, err)
+				}
+				emitted = sbom.deltaPath
+				return inner(tmpl, copyPath, version, sbom)
+			}
+
+			if err := b.Preprocess(); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.Build(); err != nil {
+				t.Fatal(err)
+			}
+			err := b.Postprocess(nil)
+			if (err != nil) != (emitErr != nil) {
+				t.Fatalf("Postprocess = %v, emit error = %v", err, emitErr)
+			}
+			if emitted == "" {
+				t.Fatal("emit never ran")
+			}
+			if _, serr := os.Stat(stageDir); !os.IsNotExist(serr) {
+				t.Errorf("the staged SBOMs were not removed: %v", serr)
+			}
+		})
+	}
 }
