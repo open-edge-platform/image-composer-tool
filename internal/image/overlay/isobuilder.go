@@ -418,13 +418,15 @@ func (b *ISOBuilder) Build() error {
 		{"Remove Baseline Packages", b.removeBaselinePackages},
 		{"Users", func() error { return builderCreateUsersFn(b.template, b.root()) }},
 		{"Configurations", func() error { return builderConfigureFn(b.template, b.root()) }},
-		{"Proxy", b.configureProxy},
 		{"Additional Files (pre-initramfs)", func() error {
 			return builderAddFilesFn(b.template, b.root(), config.AdditionalFileStagePreInitramfs)
 		}},
 		{"Additional Files", func() error {
 			return builderAddFilesFn(b.template, b.root(), config.AdditionalFileStageDefault)
 		}},
+		// The proxy follows, so it never reaches the build-time commands.
+		{"Kernel Modules", b.kernelModules},
+		{"Proxy", b.configureProxy},
 		{"Stage Package Pool", b.stagePool},
 		{"Boot Settings", b.writeBootSettings},
 	}

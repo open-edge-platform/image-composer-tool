@@ -577,6 +577,10 @@ const (
 	// Overlay builds run these commands after the GRUB configuration is regenerated and
 	// the additional files are copied, and write the deployment-site proxy after them.
 	ConfigurationStagePostBootloader = "post-bootloader"
+	// ConfigurationStageKernelModules builds modules for an ISO overlay, whose root has no
+	// kernel: the command runs once for each kernel in a throwaway copy of the root, with
+	// KERNEL_VERSION set. Only /lib/modules/<KERNEL_VERSION>/extra reaches the image.
+	ConfigurationStageKernelModules = "kernel-modules"
 )
 
 // ConfigurationInfo holds information about instructions to execute during system configuration
@@ -1753,6 +1757,11 @@ func validateDiskMaxSize(disk DiskConfig) error {
 	return nil
 }
 
+// errKernelModulesStage is the rejection of stage: kernel-modules outside an ISO overlay.
+var errKernelModulesStage = fmt.Errorf("systemConfig.configurations with stage %q are only supported when baseline.mode is %q "+
+	"and baseline.source.format is %q: only an ISO overlay has no kernel. Use the default stage",
+	ConfigurationStageKernelModules, BaselineModeOverlay, BaselineFormatISO)
+
 // validateBaseline enforces cross-field rules that the JSON schema cannot express:
 // mode/source coupling, format restrictions, and overlay policy invariants.
 // overlayPolicy is a top-level peer to baseline (per the image-extension ADR),
@@ -1779,6 +1788,9 @@ func (t *ImageTemplate) validateBaseline() error {
 		// which re-validates both the overlay and create-mode merge results).
 		if strings.TrimSpace(t.Disk.MaxSize) != "" && strings.TrimSpace(t.Extends) == "" {
 			return fmt.Errorf("disk.maxSize is only supported when baseline.mode is %q", BaselineModeOverlay)
+		}
+		if strings.TrimSpace(t.Extends) == "" && t.HasConfigurationStage(ConfigurationStageKernelModules) {
+			return errKernelModulesStage
 		}
 	case BaselineModeOverlay:
 		if t.Baseline.Source == nil {
@@ -1852,6 +1864,9 @@ func (t *ImageTemplate) ValidateISOOverlay() error {
 // format is the baseline format with its default applied.
 func (t *ImageTemplate) validateISOOverlay(format string) error {
 	isISO := format == BaselineFormatISO
+	if !isISO && t.HasConfigurationStage(ConfigurationStageKernelModules) {
+		return errKernelModulesStage
+	}
 	if !isISO {
 		if t.Target.ImageType == "iso" {
 			return fmt.Errorf("target.imageType %q with baseline.mode %q requires baseline.source.format %q",

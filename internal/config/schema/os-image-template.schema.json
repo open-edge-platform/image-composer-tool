@@ -764,8 +764,8 @@
               },
               "stage": {
                 "type": "string",
-                "description": "WHEN to run the command. '' (default) runs it with the system configuration, before the bootloader and initramfs are built. 'post-bootloader' runs it after they are built: the last point where the image's content can change (the SBOM, read-only root, encryption, UKI and signing follow). Overlay builds run these commands after the GRUB configuration is regenerated.",
-                "enum": ["", "post-bootloader"],
+                "description": "WHEN to run the command. '' (default) runs it with the system configuration, before the bootloader and initramfs are built. 'post-bootloader' runs it after they are built: the last point where the image's content can change (the SBOM, read-only root, encryption, UKI and signing follow). Overlay builds run these commands after the GRUB configuration is regenerated. 'kernel-modules' (ISO overlays only) runs the command once per kernel in a throwaway copy of the image with all the template's packages installed, with KERNEL_VERSION set; only what it leaves in /lib/modules/$KERNEL_VERSION/extra reaches the image.",
+                "enum": ["", "post-bootloader", "kernel-modules"],
                 "default": ""
               }
             },
