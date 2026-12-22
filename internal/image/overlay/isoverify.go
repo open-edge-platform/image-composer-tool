@@ -3,9 +3,14 @@ package overlay
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/shell"
 )
@@ -44,6 +49,13 @@ const (
 // installed from the pool.
 func (b *ISOBuilder) verifyPool() error {
 	kernel, packages := poolInstallSet(b.template, b.plan, b.report)
+	nativeArch := packagingArch(b.info.Arch, b.info.PackageManager)
+	// The installer installs the file's packages in the order it lists them: a baseline's own
+	// packages first, kept by the merge, then the overlay's. They are verified in that order.
+	packages, baseline, err := emittedPackages(b.stage, packages, nativeArch)
+	if err != nil {
+		return err
+	}
 	pins := packages
 	if kernel != "" {
 		pins = append([]string{kernel}, packages...)
@@ -62,7 +74,7 @@ func (b *ISOBuilder) verifyPool() error {
 	}
 	// The packages the layer installed are in the root already, at the planned version:
 	// apt does not install them again, and what it does with them is still checked.
-	problem := checkInstallable(root, b.pool.suite, pins, withoutPackages(b.plan.ToInstall, b.layerPackages), packagingArch(b.info.Arch, b.info.PackageManager))
+	problem := checkInstallableAfter(root, b.pool.suite, pins, baseline, withoutPackages(b.plan.ToInstall, b.layerPackages), b.layerPackages, nativeArch)
 	if rerr := release(); rerr != nil {
 		return errors.Join(problem, fmt.Errorf("verify the package pool: cleanup: %w", rerr))
 	}
@@ -78,6 +90,16 @@ func (b *ISOBuilder) verifyPool() error {
 // source the installer itself writes (Ubuntu 24.04), which has no Signed-By and so
 // relies on the key in trusted.gpg.d.
 func checkInstallable(root, suite string, pins []string, approved []ResolvedPackage, nativeArch string) error {
+	return checkInstallableAfter(root, suite, pins, nil, approved, nil, nativeArch)
+}
+
+// checkInstallableAfter is checkInstallable for pins of which baseline (a subset) are the
+// packages the baseline ISO's own autoinstall.yaml asks for. The approved plan does not have
+// them or what they pull in, so what apt installs for them alone is allowed when neither the
+// plan nor the layer (the packages the layer already installed) names it; a package they name
+// must still come at the planned version. The allowance is optional: it never makes a
+// package a requirement of the completeness check.
+func checkInstallableAfter(root, suite string, pins, baseline []string, approved, layer []ResolvedPackage, nativeArch string) error {
 	sources, err := readFileInRoot(root, isoCdromSourcesRel)
 	if err != nil {
 		return err
@@ -105,12 +127,49 @@ func checkInstallable(root, suite string, pins []string, approved []ResolvedPack
 	for i, p := range pins {
 		quoted[i] = shell.QuoteArg(p)
 	}
+	var allowed []ResolvedPackage
+	if len(baseline) > 0 {
+		// The pins before the baseline's (the replacement kernel) are installed first, and
+		// they can change what apt chooses for a baseline package, so they are part of every
+		// simulation; what they pull in on their own is not an allowance.
+		lead := 0
+		if at := slices.Index(pins, baseline[0]); at > 0 {
+			lead = at
+		}
+		var own []ResolvedPackage
+		if lead > 0 {
+			lout, lerr := isoChrootFn(root, aptOnlyCdrom+" -s install "+strings.Join(quoted[:lead], " "))
+			if lerr != nil {
+				return fmt.Errorf("the replacement kernel cannot be installed from the pool: %w%s", lerr, formatCommandOutput(lout))
+			}
+			own = baselineInstalls(lout, slices.Concat(approved, layer), nativeArch)
+		}
+		quotedBase := make([]string, len(baseline))
+		for i, p := range baseline {
+			quotedBase[i] = shell.QuoteArg(p)
+		}
+		// The installer installs them one after the other, and apt may choose another
+		// alternative for a package than it does for the whole list, so every prefix counts.
+		same := func(a, b ResolvedPackage) bool { return a.Name == b.Name && a.Version == b.Version && a.Arch == b.Arch }
+		for i := 1; i <= len(baseline); i++ {
+			bout, berr := isoChrootFn(root, aptOnlyCdrom+" -s install "+strings.Join(append(slices.Clone(quoted[:lead]), quotedBase[:i]...), " "))
+			if berr != nil {
+				return fmt.Errorf("the packages the ISO's own autoinstall.yaml asks for cannot be installed from the pool: %w%s", berr, formatCommandOutput(bout))
+			}
+			for _, rp := range baselineInstalls(bout, slices.Concat(approved, layer), nativeArch) {
+				if !slices.ContainsFunc(own, func(o ResolvedPackage) bool { return same(o, rp) }) &&
+					!slices.ContainsFunc(allowed, func(a ResolvedPackage) bool { return same(a, rp) }) {
+					allowed = append(allowed, rp)
+				}
+			}
+		}
+	}
 	out, err := isoChrootFn(root, aptOnlyCdrom+" -s install "+strings.Join(quoted, " "))
 	if err == nil {
-		if err := checkAgainstPlan(out, approved, nativeArch); err != nil {
+		if err := comparePlan(out, approved, allowed, nativeArch, true); err != nil {
 			return err
 		}
-		return checkInstallOrder(root, pins, quoted, approved, nativeArch)
+		return checkInstallOrder(root, pins, quoted, approved, allowed, nativeArch)
 	}
 	// Name the packages the installer would stop on: it installs them one by one.
 	var failing []string
@@ -146,14 +205,14 @@ func checkInstallable(root, suite string, pins []string, approved []ResolvedPack
 // A dependency that the order lets apt meet with an unapproved version, because the
 // package that pins the approved one comes later, is found here and not by the combined
 // simulation.
-func checkInstallOrder(root string, pins, quoted []string, approved []ResolvedPackage, nativeArch string) error {
+func checkInstallOrder(root string, pins, quoted []string, approved, allowed []ResolvedPackage, nativeArch string) error {
 	for i := 1; i < len(pins); i++ {
 		out, err := isoChrootFn(root, aptOnlyCdrom+" -s install "+strings.Join(quoted[:i], " "))
 		if err != nil {
 			return fmt.Errorf("the installer installs the packages one after the other, and it would stop at %s:\n      %s",
 				pins[i-1], strings.Join(aptProblemLines(out, 4), "\n      "))
 		}
-		if err := compareToPlan(out, approved, nativeArch, false); err != nil {
+		if err := comparePlan(out, approved, allowed, nativeArch, false); err != nil {
 			return fmt.Errorf("the installer installs the packages one after the other, and at %s (after %d before it):\n%w", pins[i-1], i-1, err)
 		}
 	}
@@ -212,9 +271,15 @@ func checkAgainstPlan(out string, approved []ResolvedPackage, nativeArch string)
 // compareToPlan is checkAgainstPlan; complete also requires every approved package to be
 // installed, which only the whole transaction does.
 func compareToPlan(out string, approved []ResolvedPackage, nativeArch string, complete bool) error {
+	return comparePlan(out, approved, nil, nativeArch, complete)
+}
+
+// comparePlan is compareToPlan with allowed packages: apt may install them (at their version
+// and architecture) although the plan does not name them, and none of them is required.
+func comparePlan(out string, approved, allowed []ResolvedPackage, nativeArch string, complete bool) error {
 	planned := map[string][]string{}
 	plannedArch := map[string][]string{} // name:version -> architectures
-	for _, rp := range approved {
+	for _, rp := range slices.Concat(approved, allowed) {
 		planned[rp.Name] = append(planned[rp.Name], rp.Version)
 		plannedArch[rp.Name+"|"+rp.Version] = append(plannedArch[rp.Name+"|"+rp.Version], rp.Arch)
 	}
@@ -334,4 +399,74 @@ func withoutPackages(all, drop []ResolvedPackage) []ResolvedPackage {
 		}
 	}
 	return out
+}
+
+// emittedPackages returns the packages of the staged autoinstall.yaml in the order the
+// installer installs them, and those of them that the baseline ISO's own file asked for
+// (the ones that are not in overlay). Without a staged file it returns overlay as it is; a file
+// that cannot be read or decoded is an error. The file is the one the build wrote, which can be
+// larger than the baseline's size limit once the overlay's settings are added, so it is read
+// without that limit.
+func emittedPackages(stage string, overlay []string, nativeArch string) (all, baseline []string, err error) {
+	data, err := os.ReadFile(filepath.Join(stage, isoAutoinstallRel))
+	if errors.Is(err, fs.ErrNotExist) {
+		return overlay, nil, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("verify the package pool: read the staged %s: %w", isoAutoinstallRel, err)
+	}
+	// The same scope mergeAutoinstall edits, selected before anything is decoded: the nested
+	// mapping when there is one, the top level otherwise.
+	var top map[string]yaml.Node
+	if err := yaml.Unmarshal(data, &top); err != nil {
+		return nil, nil, fmt.Errorf("verify the package pool: decode the staged %s: %w", isoAutoinstallRel, err)
+	}
+	scope := top
+	if inner, ok := top["autoinstall"]; ok && inner.Kind == yaml.MappingNode {
+		scope = nil
+		if err := inner.Decode(&scope); err != nil {
+			return nil, nil, fmt.Errorf("verify the package pool: decode the staged %s: %w", isoAutoinstallRel, err)
+		}
+	}
+	if list, ok := scope["packages"]; ok {
+		if err := list.Decode(&all); err != nil {
+			return nil, nil, fmt.Errorf("verify the package pool: decode the packages of the staged %s: %w", isoAutoinstallRel, err)
+		}
+	}
+	own := map[string]bool{}
+	for _, p := range overlay {
+		own[autoinstallPackageIdentity(p, nativeArch)] = true
+	}
+	for _, p := range all {
+		if !own[autoinstallPackageIdentity(p, nativeArch)] {
+			baseline = append(baseline, p)
+		}
+	}
+	return all, baseline, nil
+}
+
+// baselineInstalls lists what apt would install in out (a simulation of the baseline's
+// packages) that the plan does not name, so it can be allowed in the comparison. A package
+// is named by its name and architecture: a plan entry without one names any, and an "all"
+// package replaces the installed instance of any architecture (archReplaces).
+func baselineInstalls(out string, plan []ResolvedPackage, nativeArch string) []ResolvedPackage {
+	var extra []ResolvedPackage
+	for _, line := range strings.Split(out, "\n") {
+		m := aptInstLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		name, arch, foreign := strings.Cut(m[1], ":")
+		if sm := aptStanzaArch.FindStringSubmatch(line); sm != nil {
+			arch = sm[1]
+		} else if !foreign {
+			arch = nativeArch
+		}
+		if !slices.ContainsFunc(plan, func(rp ResolvedPackage) bool {
+			return rp.Name == name && archReplaces(arch, rp.Arch)
+		}) {
+			extra = append(extra, ResolvedPackage{Name: name, Version: m[2], Arch: arch})
+		}
+	}
+	return extra
 }

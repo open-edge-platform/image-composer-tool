@@ -46,7 +46,10 @@
   package set that cannot be installed fails the build and names the packages. The
   stage also compares the packages and versions apt would install with the approved
   plan, and fails the build if apt would install an unplanned package or another
-  version, or remove a package.
+  version, or remove a package. When the ISO keeps its own `autoinstall.yaml`, the
+  check installs that file's packages first, in its order, and allows what they pull
+  in even when the plan does not name it; a planned package must still come at its
+  planned version.
   `--inspect` is ignored with a warning. The build needs root and
   `xorriso`, `mksquashfs`, `gpg` and `dpkg-deb`. See the
   [ISO baselines](architecture/image-composer-tool-templates.md#iso-baselines) and
