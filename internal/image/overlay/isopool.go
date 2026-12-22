@@ -496,6 +496,9 @@ func (p *isoPool) stagePackage(d poolDeb) (stanza, rel string, err error) {
 	if err != nil {
 		return "", "", err
 	}
+	if err := checkDebMatchesPlan(control, d.pkg, p.archOrDefault()); err != nil {
+		return "", "", fmt.Errorf("%s: %w", filepath.Base(d.path), err)
+	}
 	md5sum, sha, size, err := debChecksums(d.path)
 	if err != nil {
 		return "", "", err
@@ -534,6 +537,35 @@ func (p *isoPool) stagePackage(d poolDeb) (stanza, rel string, err error) {
 		return "", "", fmt.Errorf("copy %s into the pool: %w", filepath.Base(d.path), err)
 	}
 	return packagesStanza(control, rel, size, md5sum, sha), rel, nil
+}
+
+// checkDebMatchesPlan refuses a deb whose control file names another package, version or
+// architecture than the plan: the index is built from the control file, but the installer is
+// asked for the planned package, so it would not find it or would install another one.
+func checkDebMatchesPlan(control string, pkg ResolvedPackage, poolArch string) error {
+	fields := map[string]string{}
+	for _, line := range strings.Split(control, "\n") {
+		if line == "" || line[0] == ' ' || line[0] == '\t' {
+			continue
+		}
+		if name, value, ok := strings.Cut(line, ":"); ok {
+			fields[strings.ToLower(name)] = strings.TrimSpace(value)
+		}
+	}
+	if got := fields["package"]; got != pkg.Name {
+		return fmt.Errorf("the archive is for package %q, but the plan asks for %q", got, pkg.Name)
+	}
+	if got := fields["version"]; got != pkg.Version {
+		return fmt.Errorf("the archive of %s is version %q, but the plan asks for %q", pkg.Name, got, pkg.Version)
+	}
+	got := fields["architecture"]
+	if pkg.Arch != "" && got != pkg.Arch {
+		return fmt.Errorf("the archive of %s is for architecture %q, but the plan asks for %q", pkg.Name, got, pkg.Arch)
+	}
+	if got != "all" && got != poolArch {
+		return fmt.Errorf("the archive of %s is for architecture %q, but the pool serves %q", pkg.Name, got, poolArch)
+	}
+	return nil
 }
 
 // poolPackageName is a Debian package name.

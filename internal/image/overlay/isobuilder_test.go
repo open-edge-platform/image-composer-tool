@@ -157,7 +157,12 @@ func (r *isoBuilderRig) installSeams(sandbox string) {
 	}
 	debControlFn = func(path string) (string, error) {
 		name := strings.SplitN(filepath.Base(path), "_", 2)[0]
-		return "Package: " + name + "\nVersion: 1\nArchitecture: amd64\n", nil
+		for _, p := range plan.ToInstall {
+			if p.Name == name {
+				return "Package: " + name + "\nVersion: " + p.Version + "\nArchitecture: " + p.Arch + "\n", nil
+			}
+		}
+		return "", fmt.Errorf("no planned package %q", name)
 	}
 
 	builderDetectFn = func(root string, _ config.TargetInfo) (*BaselineInfo, []BaselinePackage, error) {
@@ -334,6 +339,13 @@ func (r *isoBuilderRig) checkStage(t *testing.T) {
 	} {
 		if _, ok := r.staged[rel]; !ok {
 			t.Errorf("%s was not staged; staged: %v", rel, keys(r.staged))
+		}
+	}
+	// The index offers exactly the versions the plan pins, so the installer finds them.
+	index := r.staged["dists/resolute/main/binary-amd64/Packages"]
+	for _, want := range []string{"Package: hello\nVersion: 2.10\n", "Package: libgreet1\nVersion: 1\n", "Package: linux-image-7.3-intel\nVersion: 7.3.1\n"} {
+		if !strings.Contains(index, want) {
+			t.Errorf("the staged index lacks %q:\n%s", want, index)
 		}
 	}
 	if !strings.HasPrefix(r.staged["dists/resolute/Release.gpg"], "-----BEGIN PGP SIGNATURE-----") {
