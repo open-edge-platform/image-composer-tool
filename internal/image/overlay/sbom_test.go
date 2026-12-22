@@ -15,6 +15,7 @@ import (
 
 	"github.com/open-edge-platform/image-composer-tool/internal/config"
 	"github.com/open-edge-platform/image-composer-tool/internal/config/manifest"
+	"github.com/open-edge-platform/image-composer-tool/internal/image/imageinspect"
 	"github.com/open-edge-platform/image-composer-tool/internal/utils/shell"
 )
 
@@ -105,6 +106,37 @@ func TestPickBaselineSBOMName_PrefersSpdxManifestOverOtherJSON(t *testing.T) {
 	name, ok := pickBaselineSBOMName(entries)
 	if !ok || name != "spdx_manifest_deb_ubuntu_20260101_120000.json" {
 		t.Fatalf("pick = (%q,%v), want the spdx_manifest file", name, ok)
+	}
+}
+
+// The overlay replaces the manifest it inherits under its own name, so it must only take a
+// name the disk inspector accepts: otherwise `build --inspect` would miss the merged SBOM.
+func TestPickBaselineSBOMName_OnlyTakesANameTheDiskInspectorAccepts(t *testing.T) {
+	root := mkSBOMDir(t, map[string]string{
+		"spdx_manifest_a build.json": "{}",
+		"spdx_manifest_b;id.json":    "{}",
+		"spdx_manifest_\u00e9.json":  "{}",
+		"zzz-other.json":             "{}",
+	})
+	entries, err := os.ReadDir(filepath.Join(root, "usr", "share", "sbom"))
+	if err != nil {
+		t.Fatalf("read dir: %v", err)
+	}
+	name, ok := pickBaselineSBOMName(entries)
+	if !ok || name != "zzz-other.json" {
+		t.Fatalf("pick = (%q,%v), want the only name the inspector accepts", name, ok)
+	}
+	if !imageinspect.IsSBOMFileName(name) {
+		t.Fatalf("%q is not accepted by the disk inspector", name)
+	}
+	// With none acceptable, there is no inherited manifest and the default name is used.
+	only := mkSBOMDir(t, map[string]string{"spdx_manifest_a build.json": "{}"})
+	entries, err = os.ReadDir(filepath.Join(only, "usr", "share", "sbom"))
+	if err != nil {
+		t.Fatalf("read dir: %v", err)
+	}
+	if name, ok := pickBaselineSBOMName(entries); ok {
+		t.Fatalf("pick = %q, want none", name)
 	}
 }
 
