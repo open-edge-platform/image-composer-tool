@@ -188,7 +188,8 @@ In `manual` mode, expect one passphrase prompt per encrypted volume.
 4. Plan for recovery: the passphrase keyslot is kept as a fallback even in `auto`
    mode.
 
-> **Note:** When ICT logs the merged template at debug level, the
+> [!NOTE]
+> When ICT logs the merged template at debug level, the
 > `systemConfig.fde.passphraseFile` and resolved passphrase values are redacted as `[REDACTED]`, so they do not
 > leak into build logs.
 

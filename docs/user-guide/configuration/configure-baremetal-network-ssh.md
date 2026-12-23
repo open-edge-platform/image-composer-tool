@@ -167,6 +167,7 @@ account itself. Password SSH is useless without one, so add a login user — see
       groups: ["sudo"]
 ```
 
+> [!WARNING]
 > **Insecure bring-up.** This flow enables **password** SSH auth with a known
 > credential purely to get a first shell. For any real deployment switch to
 > key-based auth (drop an `authorized_keys` via `additionalFiles`) and remove
