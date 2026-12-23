@@ -8,8 +8,9 @@ your host. The host needs only Docker and a checkout of this repository: the
 ICT container image carries the tool and every program a build runs, such as
 `debootstrap`, `mkfs`, and `grub`.
 
-> **Warning: the build container is privileged, and therefore root-equivalent
-> on the host.** Building an OS image creates loop devices, mounts filesystems,
+> [!WARNING]
+> **The build container is privileged, and therefore root-equivalent on the host.**
+> Building an OS image creates loop devices, mounts filesystems,
 > and chroots into them, so the container runs with `--privileged` and the
 > host's `/dev` mounted. Build only templates, and files they reference, that
 > you trust.
