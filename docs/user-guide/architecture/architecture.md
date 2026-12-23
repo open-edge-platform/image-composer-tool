@@ -43,6 +43,7 @@ The **Provider** component takes data from **Config** as its input, then orchest
 The Provider component is the orchestrator of the image build process. Each supported operating system (Azure Linux, EMT, eLxr, Ubuntu, RCD) has its own provider implementation that understands the specific requirements and package management for that OS.
 
 **Provider Interface:**
+
 - `Init(dist, arch string)` - Initialize the provider with distribution and architecture
 - `PreProcess(template *ImageTemplate)` - Validate template and prepare environment
 - `BuildImage(template *ImageTemplate)` - Execute the complete build process
@@ -51,6 +52,7 @@ The Provider component is the orchestrator of the image build process. Each supp
 The provider encapsulates all OS-specific logic while maintaining a consistent interface for the build command to use.
 
 **Supported Providers:**
+
 - **Azure Linux** (azl3) - RPM-based distribution
 - **Edge Microvisor Toolkit** (emt3) - Specialized edge OS
 - **eLxr** (elxr12) - Wind River embedded Linux
@@ -62,6 +64,7 @@ The provider encapsulates all OS-specific logic while maintaining a consistent i
 The ICT tool generates a `chroot` environment, which is used for the image composition and creation process, isolated from the host operating system's file system. The chroot environment is reused across builds for the same provider, while packages are fetched and cached locally.
 
 **Key Responsibilities:**
+
 - Create and manage isolated chroot environments
 - Mount necessary filesystems (proc, sys, dev)
 - Install packages within the chroot
