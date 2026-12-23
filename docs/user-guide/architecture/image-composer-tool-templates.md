@@ -247,7 +247,7 @@ target:
 ```
 
 For a complete Ubuntu 24 WSL example, see
-[`image-templates/ubuntu24/ubuntu24-x86_64-agentic-wsl2.yml`](../../image-templates/ubuntu24/ubuntu24-x86_64-agentic-wsl2.yml).
+[`image-templates/ubuntu24/ubuntu24-x86_64-agentic-wsl2.yml`](../../../image-templates/ubuntu24/ubuntu24-x86_64-agentic-wsl2.yml).
 
 ---
 
@@ -1079,7 +1079,7 @@ packageRepositories:
         tokenEnv: "ARTIFACTS_TOKEN"
 ```
 
-##### `packageRepositories[].downloads`
+#### `packageRepositories[].downloads`
 
 For developmental builds that are not published in an apt repository. Each entry is
 downloaded over https, checked against its SHA-256, and added to a local repository
@@ -2285,7 +2285,7 @@ disk:
 ```
 
 See the full end-to-end example at
-[`image-templates/ubuntu24/ubuntu24-x86_64-agentic-wsl2.yml`](../../image-templates/ubuntu24/ubuntu24-x86_64-agentic-wsl2.yml).
+[`image-templates/ubuntu24/ubuntu24-x86_64-agentic-wsl2.yml`](../../../image-templates/ubuntu24/ubuntu24-x86_64-agentic-wsl2.yml).
 
 ## Best Practices
 

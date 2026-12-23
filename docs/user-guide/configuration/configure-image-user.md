@@ -100,7 +100,8 @@ When configuring users, assign only groups that exist in a minimal Linux OS inst
 - **`video`** – Access to video devices
 - **`dialout`** – Access to serial ports
 
-> **Note:** The availability and purpose of groups can vary by distribution. Avoid specifying groups like `docker`, `plugdev`, or `systemd-journal` unless you know they exist in your target OS.
+> [!NOTE]
+> The availability and purpose of groups can vary by distribution. Avoid specifying groups like `docker`, `plugdev`, or `systemd-journal` unless you know they exist in your target OS.
 
 ## Step 5: Build Your OS Image
 

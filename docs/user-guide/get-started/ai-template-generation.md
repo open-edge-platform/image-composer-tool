@@ -5,6 +5,7 @@ Retrieval-Augmented Generation (RAG). The AI feature searches existing
 templates semantically, then uses an LLM to generate a new template grounded
 in real, working examples.
 
+> [!NOTE]
 > **Phase 1** - This guide covers the current implementation: core RAG
 > with basic CLI (semantic search, template generation, embedding cache).
 > See the [ADR](https://github.com/open-edge-platform/image-composer-tool/blob/main/docs/architecture-decision-record/adr-template-enriched-rag.md) for the full
@@ -58,7 +59,8 @@ ollama pull llama3.1:8b        # default chat/generation model
 ollama list
 ```
 
-> **Tip:** Alternative embedding models are supported:
+> [!TIP]
+> Alternative embedding models are supported:
 > `mxbai-embed-large` (1024 dims) and `all-minilm` (384 dims). Change the
 > model in `image-composer-tool.yml` if needed.
 

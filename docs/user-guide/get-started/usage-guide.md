@@ -117,6 +117,7 @@ For the full details on every command — including `inspect`, `compare`, and
 
 ## Building an Image
 
+> [!NOTE]
 > **ISO images require the `live-installer` binary.** Build it before starting
 > an ISO build:
 >
@@ -370,7 +371,8 @@ The equality classes are `binary_identical` (only with `--hash-images`, when the
 SHA256s match), `semantically_identical` / `semantically_identical_unverified`
 (no meaningful diffs), or `different`.
 
-> **Note:** In the default image modes the compare tool reports SBOM *metadata*
+> [!NOTE]
+> In the default image modes the compare tool reports SBOM *metadata*
 > (package count, canonical hash) only. For a package-by-package breakdown, use
 > the SBOM comparison below.
 

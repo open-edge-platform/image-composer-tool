@@ -49,7 +49,8 @@ go build -buildmode=pie -o ./build/live-installer -ldflags "-s -w" ./cmd/live-in
 go run ./cmd/image-composer-tool --help
 ```
 
-> **Note:** Development builds show default version information (e.g.,
+> [!NOTE]
+> Development builds show default version information (e.g.,
 > `Version: 0.1.0`, `Build Date: unknown`). This is expected.
 
 ### Including Version Information in Dev Builds
@@ -156,7 +157,8 @@ sudo dpkg -i dist/ict_1.0.0_amd64.deb
 sudo apt-get install -y mmdebstrap || sudo apt-get install -y debootstrap
 ```
 
-> **Tip:** If `dpkg -i` reports dependency errors, run
+> [!TIP]
+> If `dpkg -i` reports dependency errors, run
 > `sudo apt-get install -f` to resolve them.
 
 ### Install from a GitHub Release with One Script
@@ -224,7 +226,8 @@ image-composer-tool version
 - `mmdebstrap` (preferred, version 1.4.3+ required)
 - `debootstrap` (alternative)
 
-> **Important:** `mmdebstrap` version 0.8.x (included in Ubuntu 22.04) has
+> [!IMPORTANT]
+> `mmdebstrap` version 0.8.x (included in Ubuntu 22.04) has
 > known issues. For Ubuntu 22.04, install version 1.4.3+ manually — see
 > [mmdebstrap instructions](./prerequisites.md#mmdebstrap).
 
