@@ -960,6 +960,12 @@
               "pattern": "^[a-z0-9][a-z0-9-]{0,31}$",
               "default": "ict"
             },
+            "installMode": {
+              "type": "string",
+              "description": "Whether the installer on the output ISO asks the user. 'interactive' (the default) keeps it asking for every setting, as the stock Ubuntu ISO does, although the overlay adds an autoinstall file for its source, kernel and packages. 'unattended' makes the installer apply its defaults to every setting the file does not give, including erasing a disk it picks itself. An autoinstall file that the baseline ISO already carries is left as its author wrote it unless 'interactive' is set explicitly.",
+              "enum": ["interactive", "unattended"],
+              "default": "interactive"
+            },
             "source": {
               "type": "string",
               "description": "Id of the installer source the overlay is built on, as listed in the ISO's casper/install-sources.yaml (for example 'ubuntu-desktop' for the full desktop instead of the default 'ubuntu-desktop-minimal'). The source must be of type fsimage-layered. When omitted, the ISO's default source is used. The output ISO offers only the overlay's own source.",

@@ -361,8 +361,8 @@ func (r *isoBuilderRig) checkStage(t *testing.T) {
 			t.Errorf("autoinstall.yaml lacks %q:\n%s", want, autoinstall)
 		}
 	}
-	if strings.Contains(autoinstall, "interactive-sections") {
-		t.Errorf("a desktop ISO's autoinstall.yaml must not set interactive-sections:\n%s", autoinstall)
+	if !strings.Contains(autoinstall, "interactive-sections:\n- '*'") && !strings.Contains(autoinstall, "interactive-sections:\n    - '*'") {
+		t.Errorf("without installMode the installer must ask for every section, as the stock ISO does:\n%s", autoinstall)
 	}
 	if strings.Contains(autoinstall, "libgreet1") {
 		t.Errorf("a dependency must not be pinned in autoinstall.yaml:\n%s", autoinstall)
@@ -384,6 +384,27 @@ func keys(m map[string]string) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+func TestISOBuilderUnattendedInstallModeLeavesTheInstallerItsDefaults(t *testing.T) {
+	r := newISOBuilderRig(t)
+	r.b.template.OverlayPolicy.ISO = &config.OverlayISO{InstallMode: config.OverlayISOInstallModeUnattended}
+	if err := r.b.Preprocess(); err != nil {
+		t.Fatalf("Preprocess: %v", err)
+	}
+	if err := r.b.Build(); err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if err := r.b.Postprocess(nil); err != nil {
+		t.Fatalf("Postprocess: %v", err)
+	}
+	autoinstall := r.staged["autoinstall.yaml"]
+	if !strings.Contains(autoinstall, "hello=2.10") {
+		t.Errorf("autoinstall.yaml lacks the overlay's packages:\n%s", autoinstall)
+	}
+	if strings.Contains(autoinstall, "interactive-sections") {
+		t.Errorf("an unattended ISO's autoinstall.yaml must not set interactive-sections:\n%s", autoinstall)
+	}
 }
 
 func TestISOBuilderWritesTheGrubDropInAndTrustedSources(t *testing.T) {

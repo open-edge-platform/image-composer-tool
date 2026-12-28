@@ -247,21 +247,29 @@ installed system may end up with. Two rules matter for an ISO.
   number or `saved`, a package family other than apt, or no readable kernel
   release in the package names.
 
-### The server installer
+### Interactive or unattended installer
 
-The live-server installer reads `/autoinstall.yaml` on the media as a complete,
-unattended configuration. A file that only names the source, kernel and packages
-made it stop with "neither identity nor user-data provided", where the desktop
-installer takes what it finds and asks for the rest. For a source whose `variant` is
-`server`, the generated file therefore also sets `interactive-sections: ["*"]`: the
-installer asks for language, keyboard, network, storage and the user as it would for
-a stock ISO, with the overlay's source preselected, and installs the kernel and
-pins named in the file. This applies when the baseline has no `/autoinstall.yaml`.
-When it has one, the overlay merges into it instead of replacing it: the baseline's
-settings (including its `interactive-sections`) stay, `source.id` becomes the overlay's
-source, a replacement kernel replaces the baseline's `kernel` choice, and the overlay's
-packages are added to its `packages` list. So an unattended baseline stays unattended.
-A template cannot supply the unattended sections for a baseline that has none.
+The stock Ubuntu ISOs carry no `/autoinstall.yaml` and ask for everything. The overlay
+has to add one, to name its source, kernel and packages, and an installer that finds
+that file applies its own defaults to every section the file does not set. On a
+desktop ISO that included erasing a disk the installer picked itself, with no disk page
+(seen on a board with three NVMe disks). The live-server installer is stricter: it
+stops with "neither identity nor user-data provided" on a partial file.
+
+So when the baseline has no `/autoinstall.yaml`, the generated file also sets
+`interactive-sections: ["*"]` for every source. The installer asks for language,
+keyboard, network, storage and the user as it would for a stock ISO, with the overlay's
+source preselected, and installs the kernel and pins named in the file.
+`overlayPolicy.iso.installMode: unattended` leaves out that line, for a template that
+wants the installer's defaults; the build then logs a warning, because a live-server
+installer stops on that file.
+
+When the baseline has an `/autoinstall.yaml`, the overlay merges into it instead of
+replacing it: the baseline's settings (including its `interactive-sections`) stay,
+`source.id` becomes the overlay's source, a replacement kernel replaces the baseline's
+`kernel` choice, and the overlay's packages are added to its `packages` list. So an
+unattended baseline stays unattended, unless the template sets `installMode:
+interactive`, which replaces the baseline's `interactive-sections` with `["*"]`.
 
 ### Writing the ISO
 

@@ -322,7 +322,22 @@ type OverlayISO struct {
 	// desktop instead of "ubuntu-desktop-minimal"). Empty means the ISO's default
 	// source. The output ISO offers only the overlay's source.
 	Source string `yaml:"source,omitempty"`
+
+	// InstallMode selects whether the installer on the output ISO asks the user.
+	// "interactive" (the default) keeps the installer asking for every setting, as the
+	// stock ISO does, even though the overlay adds an autoinstall file for its source,
+	// kernel and packages. "unattended" makes the installer apply its defaults to every
+	// setting the file does not give, including erasing a disk that it picks itself.
+	// An autoinstall file that the baseline ISO carries is left as its author wrote it
+	// unless this is set to "interactive" explicitly.
+	InstallMode string `yaml:"installMode,omitempty"`
 }
+
+// The values of overlayPolicy.iso.installMode.
+const (
+	OverlayISOInstallModeInteractive = "interactive"
+	OverlayISOInstallModeUnattended  = "unattended"
+)
 
 // TemplateMetadata is the AI-searchable discovery block most curated templates
 // open with ($defs.Metadata in the schema; it is optional, and a number of
@@ -1945,7 +1960,20 @@ func (o *OverlayISO) validate() error {
 		return fmt.Errorf("overlayPolicy.iso.source %q must be the id of an installer source: letters, digits, dots, underscores and hyphens, starting with a letter or digit, at most 64 characters",
 			o.Source)
 	}
+	o.InstallMode = strings.ToLower(strings.TrimSpace(o.InstallMode))
+	if o.InstallMode != "" && o.InstallMode != OverlayISOInstallModeInteractive && o.InstallMode != OverlayISOInstallModeUnattended {
+		return fmt.Errorf("overlayPolicy.iso.installMode must be %q or %q (got %q)", OverlayISOInstallModeInteractive, OverlayISOInstallModeUnattended, o.InstallMode)
+	}
 	return nil
+}
+
+// ISOInstallMode returns overlayPolicy.iso.installMode: "interactive", "unattended", or ""
+// when the template does not set it.
+func (t *ImageTemplate) ISOInstallMode() string {
+	if t != nil && t.OverlayPolicy != nil && t.OverlayPolicy.ISO != nil {
+		return t.OverlayPolicy.ISO.InstallMode
+	}
+	return ""
 }
 
 // ISOSource returns the installer source an ISO overlay is built on, or "" for the

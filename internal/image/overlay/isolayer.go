@@ -472,9 +472,10 @@ type autoinstallKernel struct {
 // renderAutoinstall writes /autoinstall.yaml. The live-server installer reads that
 // file as a complete, unattended configuration and stops with "neither identity nor
 // user-data provided" when it is partial; the desktop installer only takes the
-// settings it finds. With interactive set (server sources), every section is marked
-// interactive, so the server installer asks for what the file does not give, as the
-// desktop installer does, and still installs the source, kernel and packages named.
+// settings it finds. With interactive set, every section is marked interactive, so the
+// installer asks for what the file does not give and still installs the source, kernel
+// and packages named. Without it the installer applies its defaults to every section the
+// file does not set, a whole-disk erase included.
 func renderAutoinstall(sourceID, kernelPkg string, packages []string, interactive bool) ([]byte, error) {
 	doc := autoinstallDoc{Version: 1, Source: autoinstallSource{ID: sourceID}, Packages: packages}
 	if interactive {
@@ -500,7 +501,7 @@ func renderAutoinstall(sourceID, kernelPkg string, packages []string, interactiv
 // requested (requested, which also holds the ones the source already has). A baseline entry
 // for a package the replacement removes (removed) is dropped, so it cannot bring it back. Settings nested under a top-level "autoinstall"
 // mapping are merged inside it.
-func mergeAutoinstall(base []byte, sourceID, kernelPkg string, packages, requested, removed []string, nativeArch string) ([]byte, error) {
+func mergeAutoinstall(base []byte, sourceID, kernelPkg string, packages, requested, removed []string, nativeArch string, interactive bool) ([]byte, error) {
 	var doc yaml.Node
 	dec := yaml.NewDecoder(bytes.NewReader(base))
 	if err := dec.Decode(&doc); err != nil {
@@ -538,6 +539,11 @@ func mergeAutoinstall(base []byte, sourceID, kernelPkg string, packages, request
 		kernel := autoinstallMapping(root, "kernel")
 		autoinstallDelete(kernel, "flavor")
 		autoinstallSet(kernel, "package", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: kernelPkg})
+	}
+	if interactive {
+		if err := askForEverySection(root); err != nil {
+			return nil, err
+		}
 	}
 	// The kernel is installed separately, so a baseline entry for the kernel package is
 	// dropped like one for an overlay package.
@@ -587,6 +593,17 @@ func mergeAutoinstall(base []byte, sourceID, kernelPkg string, packages, request
 		return nil, fmt.Errorf("encode autoinstall.yaml: %w", err)
 	}
 	return []byte(out.String()), nil
+}
+
+// askForEverySection sets interactive-sections to "*" in the baseline's file, so the
+// installer asks for what the file does not give. A list the baseline has is replaced.
+func askForEverySection(root *yaml.Node) error {
+	if list := autoinstallKey(root, "interactive-sections"); list != nil && list.Kind != yaml.SequenceNode {
+		return fmt.Errorf("the ISO's autoinstall.yaml has interactive-sections (line %d) that is not a list", list.Line)
+	}
+	autoinstallSet(root, "interactive-sections", &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq",
+		Content: []*yaml.Node{{Kind: yaml.ScalarNode, Tag: "!!str", Value: "*"}}})
+	return nil
 }
 
 // autoinstallPackageIdentity is the package an entry ("name", "name=version",

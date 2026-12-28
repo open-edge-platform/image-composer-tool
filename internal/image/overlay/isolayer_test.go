@@ -1018,7 +1018,7 @@ interactive-sections:
 // and packages.
 func TestMergeAutoinstallKeepsTheBaselineSettings(t *testing.T) {
 	t.Parallel()
-	out, err := mergeAutoinstall([]byte(unattendedBase), "ubuntu-server-minimal-ict", "linux-image-7.3-intel", []string{"hello=2.10-5build1", "git"}, nil, nil, "amd64")
+	out, err := mergeAutoinstall([]byte(unattendedBase), "ubuntu-server-minimal-ict", "linux-image-7.3-intel", []string{"hello=2.10-5build1", "git"}, nil, nil, "amd64", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1058,7 +1058,7 @@ func TestMergeAutoinstallKeepsTheBaselineSettings(t *testing.T) {
 // Without a replacement kernel the baseline's kernel choice stays.
 func TestMergeAutoinstallKeepsTheKernelWithoutAReplacement(t *testing.T) {
 	t.Parallel()
-	out, err := mergeAutoinstall([]byte(unattendedBase), "s", "", nil, nil, nil, "amd64")
+	out, err := mergeAutoinstall([]byte(unattendedBase), "s", "", nil, nil, nil, "amd64", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1070,7 +1070,7 @@ func TestMergeAutoinstallKeepsTheKernelWithoutAReplacement(t *testing.T) {
 // A baseline file that sets no version, source or packages gets them.
 func TestMergeAutoinstallAddsWhatTheBaselineLacks(t *testing.T) {
 	t.Parallel()
-	out, err := mergeAutoinstall([]byte("identity:\n  username: ict\n"), "s", "", []string{"git"}, nil, nil, "amd64")
+	out, err := mergeAutoinstall([]byte("identity:\n  username: ict\n"), "s", "", []string{"git"}, nil, nil, "amd64", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1101,7 +1101,7 @@ func TestMergeAutoinstallRejectsAFileItCannotMerge(t *testing.T) {
 		"packages scalar, nothing to merge": "packages: vim\n",
 		"nested empty":                      "autoinstall:\n",
 	} {
-		if _, err := mergeAutoinstall([]byte(in), "s", "", []string{"git"}, nil, nil, "amd64"); err == nil {
+		if _, err := mergeAutoinstall([]byte(in), "s", "", []string{"git"}, nil, nil, "amd64", false); err == nil {
 			t.Errorf("%s: want an error", name)
 		}
 	}
@@ -1149,7 +1149,7 @@ func TestISOBuilderAutoinstallFile(t *testing.T) {
 func TestMergeAutoinstallNestedBaseline(t *testing.T) {
 	t.Parallel()
 	in := "autoinstall:\n  version: 1\n  identity:\n    username: ict\n  source:\n    id: ubuntu-server-minimal\n  packages:\n    - vim\n"
-	out, err := mergeAutoinstall([]byte(in), "ubuntu-server-ict", "linux-image-7.3-intel", []string{"git"}, nil, nil, "amd64")
+	out, err := mergeAutoinstall([]byte(in), "ubuntu-server-ict", "linux-image-7.3-intel", []string{"git"}, nil, nil, "amd64", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1180,7 +1180,7 @@ func TestMergeAutoinstallNestedBaseline(t *testing.T) {
 func TestMergeAutoinstallComparesPackagesByNativeArchitecture(t *testing.T) {
 	t.Parallel()
 	in := "packages:\n  - hello=1\n  - libfoo:i386\n  - libbar:amd64=1\n  - libbaz/resolute\n"
-	out, err := mergeAutoinstall([]byte(in), "s", "", []string{"hello:amd64=2", "libfoo=3", "libbar", "libbaz=4"}, nil, nil, "amd64")
+	out, err := mergeAutoinstall([]byte(in), "s", "", []string{"hello:amd64=2", "libfoo=3", "libbar", "libbaz=4"}, nil, nil, "amd64", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1214,7 +1214,7 @@ func TestMergeAutoinstallDropsTheBaselineEntryForTheReplacementKernel(t *testing
 	t.Parallel()
 	in := "packages:\n  - vim\n  - linux-image-7.3-intel=1\n"
 	for name, pkgs := range map[string][]string{"no overlay packages": nil, "overlay packages": {"git"}} {
-		out, err := mergeAutoinstall([]byte(in), "s", "linux-image-7.3-intel=2", pkgs, nil, nil, "amd64")
+		out, err := mergeAutoinstall([]byte(in), "s", "linux-image-7.3-intel=2", pkgs, nil, nil, "amd64", false)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -1222,7 +1222,7 @@ func TestMergeAutoinstallDropsTheBaselineEntryForTheReplacementKernel(t *testing
 			t.Errorf("%s: the old kernel pin must go and vim stay:\n%s", name, out)
 		}
 	}
-	out, err := mergeAutoinstall([]byte("identity: {}\n"), "s", "linux-image-7.3-intel=2", nil, nil, nil, "amd64")
+	out, err := mergeAutoinstall([]byte("identity: {}\n"), "s", "linux-image-7.3-intel=2", nil, nil, nil, "amd64", false)
 	if err != nil || strings.Contains(string(out), "packages") {
 		t.Fatalf("a kernel alone must not add a packages list: %v\n%s", err, out)
 	}
@@ -1234,14 +1234,14 @@ func TestMergeAutoinstallDropsTheBaselineEntryForTheReplacementKernel(t *testing
 func TestMergeAutoinstallDropsBaselineEntriesForRemovedPackages(t *testing.T) {
 	t.Parallel()
 	in := "packages:\n  - vim\n  - linux-generic\n  - linux-headers-7.3-intel=2\n"
-	out, err := mergeAutoinstall([]byte(in), "s", "linux-image-7.3-intel=2", []string{"git"}, nil, []string{"linux-generic", "linux-image-generic"}, "amd64")
+	out, err := mergeAutoinstall([]byte(in), "s", "linux-image-7.3-intel=2", []string{"git"}, nil, []string{"linux-generic", "linux-image-generic"}, "amd64", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(out), "linux-generic") || !strings.Contains(string(out), "linux-headers-7.3-intel=2") || !strings.Contains(string(out), "vim") {
 		t.Fatalf("the removed meta package must go; the replacement's headers and vim stay:\n%s", out)
 	}
-	kept, err := mergeAutoinstall([]byte(in), "s", "", []string{"git"}, nil, nil, "amd64")
+	kept, err := mergeAutoinstall([]byte(in), "s", "", []string{"git"}, nil, nil, "amd64", false)
 	if err != nil || !strings.Contains(string(kept), "linux-generic") {
 		t.Fatalf("without a removal the baseline's entries stay: %v\n%s", err, kept)
 	}
@@ -1251,7 +1251,7 @@ func TestMergeAutoinstallDropsBaselineEntriesForRemovedPackages(t *testing.T) {
 // for another version of it must not survive and upgrade it.
 func TestMergeAutoinstallDropsBaselineEntriesForAlreadyPresentRequests(t *testing.T) {
 	t.Parallel()
-	out, err := mergeAutoinstall([]byte("packages:\n  - hello=2\n  - vim\n"), "s", "", nil, []string{"hello"}, nil, "amd64")
+	out, err := mergeAutoinstall([]byte("packages:\n  - hello=2\n  - vim\n"), "s", "", nil, []string{"hello"}, nil, "amd64", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1267,7 +1267,7 @@ func TestMergeAutoinstallKeepsANativeEntryForAForeignRequest(t *testing.T) {
 	if strings.Join(requested, ",") != "libfoo:i386,hello" {
 		t.Fatalf("requested = %v", requested)
 	}
-	out, err := mergeAutoinstall([]byte("packages:\n  - libfoo:amd64=1\n  - libfoo:i386=1\n  - hello=2\n"), "s", "", nil, requested, nil, "amd64")
+	out, err := mergeAutoinstall([]byte("packages:\n  - libfoo:amd64=1\n  - libfoo:i386=1\n  - hello=2\n"), "s", "", nil, requested, nil, "amd64", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1327,7 +1327,7 @@ func TestRequestedIdentitiesMatchTheWayThePackagesAreChosen(t *testing.T) {
 
 func TestMergeAutoinstallTreatsAnArchIndependentEntryAsThePlainName(t *testing.T) {
 	t.Parallel()
-	out, err := mergeAutoinstall([]byte("autoinstall:\n  version: 1\n  packages:\n    - docs:all=1\n"), "ubuntu-server", "", []string{"docs=2"}, nil, nil, "amd64")
+	out, err := mergeAutoinstall([]byte("autoinstall:\n  version: 1\n  packages:\n    - docs:all=1\n"), "ubuntu-server", "", []string{"docs=2"}, nil, nil, "amd64", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1396,5 +1396,51 @@ func TestCheckPoolArchitectures(t *testing.T) {
 		case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
 			t.Errorf("%s: err = %v, want it to name %s", c.name, err, c.wantErr)
 		}
+	}
+}
+
+func TestMergeAutoinstallInteractiveAsksForEverySectionAndKeepsTheRest(t *testing.T) {
+	t.Parallel()
+	out, err := mergeAutoinstall([]byte(unattendedBase), "s", "", nil, nil, nil, "amd64", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Interactive []string `yaml:"interactive-sections"`
+		Identity    struct{ Username string }
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Interactive) != 1 || doc.Interactive[0] != "*" {
+		t.Errorf("interactive-sections = %v, want [*]", doc.Interactive)
+	}
+	if doc.Identity.Username != "ict" {
+		t.Errorf("the baseline's identity must stay:\n%s", out)
+	}
+}
+
+func TestMergeAutoinstallLeavesTheBaselinesInteractiveSectionsAloneByDefault(t *testing.T) {
+	t.Parallel()
+	out, err := mergeAutoinstall([]byte(unattendedBase), "s", "", nil, nil, nil, "amd64", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "'*'") {
+		t.Errorf("a baseline's own interactive-sections must stay as written:\n%s", out)
+	}
+	plain, err := mergeAutoinstall([]byte("identity:\n  username: ict\n"), "s", "", nil, nil, nil, "amd64", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(plain), "interactive-sections") {
+		t.Errorf("an unattended baseline must stay unattended:\n%s", plain)
+	}
+}
+
+func TestMergeAutoinstallInteractiveRefusesInteractiveSectionsThatAreNotAList(t *testing.T) {
+	t.Parallel()
+	if _, err := mergeAutoinstall([]byte("interactive-sections: storage\n"), "s", "", nil, nil, nil, "amd64", true); err == nil {
+		t.Error("interactive-sections that is not a list must be refused")
 	}
 }

@@ -891,9 +891,18 @@ func (b *ISOBuilder) autoinstallFile(sourceID, kernel string, packages []string)
 		if b.report != nil {
 			removed = b.report.ApprovedRemovals
 		}
-		return mergeAutoinstall(base, sourceID, kernel, packages, requested, removed, nativeArch)
+		// The baseline's own settings stay as its author chose unless the template says "interactive".
+		return mergeAutoinstall(base, sourceID, kernel, packages, requested, removed, nativeArch,
+			b.template.ISOInstallMode() == config.OverlayISOInstallModeInteractive)
 	case err == nil || errors.Is(err, fs.ErrNotExist):
-		return renderAutoinstall(sourceID, kernel, packages, b.session.source.Variant == isoServerVariant)
+		// Without an autoinstall file the stock installer asks for everything. The file the overlay
+		// writes would turn that into the installer's defaults, so it asks for every section unless
+		// the template says "unattended".
+		unattended := b.template.ISOInstallMode() == config.OverlayISOInstallModeUnattended
+		if unattended {
+			log.Warnf("ISO overlay: the ISO has no /%s and installMode is unattended, so the installer applies its defaults to every setting the overlay's file does not give; a live-server installer stops on this file (it needs identity or user-data), so use unattended only with a desktop ISO or an ISO whose own /%s sets them", isoAutoinstallRel, isoAutoinstallRel)
+		}
+		return renderAutoinstall(sourceID, kernel, packages, !unattended)
 	default:
 		return nil, fmt.Errorf("read the ISO's /%s: %w", isoAutoinstallRel, err)
 	}
