@@ -127,8 +127,11 @@ systemConfig:
 
     # ── Intel OpenVINO 2025 (pinned to 2025.3.0) ─────────────────────
     - openvino_2025.3.0.19807
-    - ros-jazzy-openvino-wrapper-lib
-    - ros-jazzy-openvino-node
+    # The ROS wrappers are pinned to ECI's build for OpenVINO 2025.3.0. The
+    # AMR repository also publishes builds for OpenVINO 2026, whose libraries
+    # are in a repository this template does not configure, and it outranks ECI.
+    - ros-jazzy-openvino-wrapper-lib_2025.3.0-0~0.11.0eci10
+    - ros-jazzy-openvino-node_2025.3.0-0~0.11.0eci10
 
     # ── Gazebo Harmonic physics simulator ───────────────────────────
     - gz-harmonic
