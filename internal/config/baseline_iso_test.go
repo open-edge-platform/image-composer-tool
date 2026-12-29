@@ -128,6 +128,25 @@ func TestValidateISOOverlay(t *testing.T) {
 			wantErr: "layerName",
 		},
 		{
+			name: "install mode interactive passes",
+			mutate: func(tmpl *ImageTemplate) {
+				tmpl.OverlayPolicy = &OverlayPolicy{ISO: &OverlayISO{InstallMode: " Interactive "}}
+			},
+		},
+		{
+			name: "install mode unattended passes",
+			mutate: func(tmpl *ImageTemplate) {
+				tmpl.OverlayPolicy = &OverlayPolicy{ISO: &OverlayISO{InstallMode: "unattended"}}
+			},
+		},
+		{
+			name: "unknown install mode is rejected",
+			mutate: func(tmpl *ImageTemplate) {
+				tmpl.OverlayPolicy = &OverlayPolicy{ISO: &OverlayISO{InstallMode: "silent"}}
+			},
+			wantErr: "installMode must be",
+		},
+		{
 			name: "a source id passes",
 			mutate: func(tmpl *ImageTemplate) {
 				tmpl.OverlayPolicy = &OverlayPolicy{ISO: &OverlayISO{Source: " ubuntu-desktop "}}
@@ -398,5 +417,24 @@ func TestKernelModulesStageIsOnlyForAnISOOverlay(t *testing.T) {
 	}
 	if err := raw.validateBaseline(); err == nil || !strings.Contains(err.Error(), "kernel-modules") {
 		t.Errorf("disk overlay: err = %v, want the stage rejected", err)
+	}
+}
+
+func TestISOInstallModeIsEmptyUntilTheTemplateSetsIt(t *testing.T) {
+	t.Parallel()
+	var none *ImageTemplate
+	if got := none.ISOInstallMode(); got != "" {
+		t.Errorf("a nil template = %q, want empty", got)
+	}
+	tmpl := isoOverlayTemplate("iso")
+	if got := tmpl.ISOInstallMode(); got != "" {
+		t.Errorf("without a policy = %q, want empty", got)
+	}
+	tmpl.OverlayPolicy = &OverlayPolicy{ISO: &OverlayISO{InstallMode: " Unattended "}}
+	if err := tmpl.validateBaseline(); err != nil {
+		t.Fatal(err)
+	}
+	if got := tmpl.ISOInstallMode(); got != OverlayISOInstallModeUnattended {
+		t.Errorf("ISOInstallMode() = %q, want %q", got, OverlayISOInstallModeUnattended)
 	}
 }
